@@ -1,0 +1,38 @@
+[project]
+name = "explainer-studio"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = [
+    "manim>=0.22.1",
+    "soundfile>=0.14.0",
+]
+
+[project.scripts]
+explainer = "explainer.cli:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["explainer"]
+
+[dependency-groups]
+dev = [
+    "ruff>=0.17.6",
+]
+
+[tool.ruff]
+line-length = 140
+target-version = "py312"
+extend-exclude = [".agents", "voice_kit/models", "voice_kit/tools"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP"]
+ignore = ["E501", "E731", "E741", "B905"]
+
+[tool.ruff.lint.per-file-ignores]
+"videos/**/*.py" = ["F403", "F405"]
+"templates/**/*.py" = ["F403", "F405"]
+"docs/assets/*.py" = ["F403", "F405"]
+"voice_kit/engines/*.py" = ["E402"]

@@ -1,0 +1,43 @@
+# Contributing
+
+Thanks for your interest! Bug reports, ideas, new visual styles, and voice-engine integrations are all welcome.
+
+## Development setup
+
+```bash
+make setup
+make check
+```
+
+`make setup` installs dependencies and creates `config.env`. `make check` runs lint, a format check, an import test, and shell syntax checks; CI runs the same thing.
+
+You don't need a GPU or a voice model to work on most of the project:
+- `make draft video=attention` renders silently, at estimated line lengths.
+- The `explainer` package, templates, and scripts can all be developed locally.
+- GPU-host code (`voice_kit/narrate.py`, `voice_kit/engines/`) needs an NVIDIA GPU to run, but not to lint.
+
+## Conventions
+
+- **Python environments:** uv only (`uv add`, `uv run`). No pip, no `requirements.txt`.
+- **Style:** `make format` (Ruff, 140 columns). Code is written without comments; explain the why in commit messages and docs.
+- **Manim text:** use `Text(..., disable_ligatures=True)`, and `MathTex` for math.
+- **Narration:** spell symbols as they're spoken ("W Q", not "W_Q").
+- **Never commit** voice recordings, clips, checkpoints, generated audio or video, or `config.env`. `.gitignore` already excludes them; please keep it that way.
+
+## Adding a visual style
+
+See [`docs/STYLES.md`](docs/STYLES.md#adding-a-new-style). In short: use `explainer.voice.tts()` for per-line audio, add a template under `templates/<style>/`, add a case to `scripts/new_video.sh`, and document it.
+
+## Adding a voice engine
+
+1. Create a uv project in `gpu/engines/<name>/` (`pyproject.toml` + `uv.lock`). Use the `pytorch-cu132` index pattern from the existing engines.
+2. Add `voice_kit/engines/<name>*.py`, which reads a pending JSON list of `{key, text, ref, ...}` and writes `<out_dir>/<key>.wav`.
+3. Add the engine to `voice_kit/run_pending.sh` and to `ENGINES` in `explainer/voice.py`.
+4. Evaluate it against the current voice (similarity, pitch spread, Whisper accuracy). See `voice_kit/README.md`.
+5. Add its licence to the README table.
+
+## Pull requests
+
+- Keep changes focused, and describe what you changed and why.
+- Run `make check` before opening a PR.
+- For changes to visuals or voice, include a short clip or screenshot if you can.

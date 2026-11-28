@@ -1,0 +1,36 @@
+import json
+import sys
+import time
+from pathlib import Path
+
+import soundfile as sf
+from chatterbox.tts import ChatterboxTTS
+
+sys.path.insert(0, str(next(p for p in Path(__file__).resolve().parents if (p / "refs.py").exists())))
+from refs import build_ref
+
+EXAGGERATION = 0.5
+CFG_WEIGHT = 0.5
+
+
+def main(items_path, out_dir):
+    items = json.loads(Path(items_path).read_text())
+    out = Path(out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    model = ChatterboxTTS.from_pretrained(device="cuda")
+    refs = {}
+    for i, item in enumerate(items, 1):
+        target = out / f"{item['key']}.wav"
+        if target.exists():
+            continue
+        spec = item["ref"]
+        if spec not in refs:
+            refs[spec] = build_ref(spec)[0]
+        start = time.time()
+        wav = model.generate(item["text"], audio_prompt_path=refs[spec], exaggeration=EXAGGERATION, cfg_weight=CFG_WEIGHT)
+        sf.write(target, wav.squeeze(0).cpu().numpy(), model.sr, subtype="PCM_16")
+        print(f"[{i}/{len(items)}] {time.time() - start:.1f}s {item['text'][:70]}", flush=True)
+
+
+if __name__ == "__main__":
+    main(sys.argv[1], sys.argv[2])

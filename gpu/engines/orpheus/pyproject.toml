@@ -1,0 +1,23 @@
+[project]
+name = "orpheus-engine"
+version = "0.1.0"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "accelerate>=1.16.0",
+    "librosa>=1.0.1",
+    "peft>=0.22.0",
+    "snac>=1.2.1",
+    "soundfile>=0.14.0",
+    "torch>=2.15.0",
+    "torchaudio>=2.11.1",
+    "transformers>=5.24.1",
+]
+
+[[tool.uv.index]]
+name = "pytorch-cu132"
+url = "https://download.pytorch.org/whl/cu132"
+explicit = true
+
+[tool.uv.sources]
+torch = { index = "pytorch-cu132" }
+torchaudio = { index = "pytorch-cu132" }

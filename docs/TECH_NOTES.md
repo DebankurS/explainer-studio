@@ -1,0 +1,298 @@
+# Technical notes
+
+The reference for how everything works and why. The READMEs explain how to use the platform; this document records internals, formats, parameters, versions, decisions, and fixes. The state described here is as of 2026-11-29.
+
+## 1. Architecture
+
+```
+┌─────────────────────── Local machine (repo, source of truth) ────────────────────────┐
+│ <video>/<video>.py ── NarratedScene.vo(text) ── explainer.tts()                        │
+│        │                       │ cached? ── yes ─► <video>/voice/<key>.wav ─► render     │
+│        │                       └─ no ─► <video>/voice/pending.json                      │
+│        ▼                                                                               │
+│ manim --dry_run (collects all missing lines)                                           │
+│        │ rsync                                                                         │
+└────────┼───────────────────────────────────────────────────────────────────────────────┘
+         ▼
+┌──────────────────── GPU host (~/voice_kit, deployment target) ────────────────────────┐
+│ run_pending.sh ── engine=f5 ──────► narrate.py (F5-TTS + trained_3000.pt)              │
+│                └─ engine=chatterbox ► engines/chatterbox/chatterbox_gen.py              │
+│        │ writes <key>.wav (24 kHz, 16-bit, mono)                                       │
+└────────┼───────────────────────────────────────────────────────────────────────────────┘
+         ▼ rsync
+┌──────── Local machine ────────────────────────────────────────────────────────────────┐
+│ trim_leak.py (cut reference leak) ─► verify.py (Whisper, must print []) ─► voice/ ─► render │
+└───────────────────────────────────────────────────────────────────────────────────────┘
+```
+
+Voice model lifecycle:
+
+```
+sessions/NN/ ─process.py─► clips/ ─rsync─► train.sh vK ─► ckpts/mine_vK/model_N.pt
+                                                          │ export_trained.py
+                                                          ▼
+                                                trained_N.pt ─► eval_ckpts.py ─► listen ─► VOICE_MINE
+```
+
+## 2. Versions
+
+| Component | Version | Where |
+|---|---|---|
+| macOS | 27.2.1 | GPU host |
+| uv | 0.13.5 | both |
+| Python | 3.12.14 (local machine), 3.12.3 (GPU host) | uv-managed |
+| Manim Community | 0.22.1 | local machine |
+| numpy | 2.5.5 | local machine |
+| TeX Live (MacTeX) | 2026, pdfTeX 1.40.29 | local machine |
+| ffmpeg | 9.1 | local machine (Homebrew) |
+| whisper.cpp | 1.9.6, model `ggml-large-v3-turbo.bin` (1.6 GB) | local machine (Homebrew formula `whisper.cpp`, formerly `whisper-cpp`) |
+| DeepFilterNet | `deep-filter` 0.5.6, aarch64-apple-darwin binary | local machine, `voice_kit/tools/` |
+| Audacity | 4.x | local machine |
+| Ubuntu | 24.04.5 LTS | GPU host |
+| GPU | RTX 5060 Ti 16 GB, driver 620.70.10, CUDA 13.5, compute capability 12.0 | GPU host |
+| PyTorch | 2.15.0+cu132 (CUDA 13.2) | GPU host, both environments |
+| torchaudio | 2.11.1+cu132 (the newest release; works with torch 2.15) | GPU host |
+| F5-TTS | 1.2.0, base `F5TTS_v1_Base` (`model_1250000`) | GPU host `~/voice_kit` |
+| resemblyzer / librosa | 0.1.4 / 1.0.1 | GPU host (evaluation) |
+| Chatterbox | `chatterbox-tts` 0.1.7 | GPU host `~/voice_kit/engines/chatterbox` |
+| setuptools | 80.10.2 (pinned below 81) | GPU host, both environments |
+
+## 3. `explainer` package
+
+The package is installed editable through `[build-system]` hatchling in `pyproject.toml`, and `[project.scripts]` registers the `explainer` CLI.
+
+| Module | Depends on | Role |
+|---|---|---|
+| `explainer/voice.py` | numpy, soundfile (no Manim) | **voice core**, independent of visual style: config, voice strings, `tts()` cache, script parsing, voice-over assembly |
+| `explainer/manim_style.py` | manim | `NarratedScene`, the Manim adapter |
+| `explainer/cli.py` | voice core | `explainer collect` and `explainer assemble` for the voice-over style |
+| `explainer/__init__.py` | — | re-exports the voice core; `NarratedScene` loads lazily, so importing `explainer` doesn't require Manim |
+
+### Voice-over style (`voice.parse_script`, `voice.assemble`)
+
+- **Script:** paragraphs become narration lines (consecutive lines join with spaces). `#` headings and `<!-- -->` comments are skipped; `[pause N]` on its own line becomes N seconds of silence.
+- **Assembly:** 0.5 s lead-in, each line's audio, then a 0.6 s gap (`--gap`). Pauses add silence. All lines must share one sample rate (one voice per script).
+- **Outputs** (in `out/`):
+  - `voiceover.wav` (16-bit);
+  - `timeline.json`: `[{index, start, end, text, file}]`, times in seconds from the start of the track;
+  - `subtitles.srt`: one cue per line, `HH:MM:SS,mmm`.
+
+### `NarratedScene(Scene)`
+
+- `VOICE` is a class attribute that defaults to `VOICE_MINE`. Override it per scene.
+- `voice_dir` is the `voice/` folder next to the scene's own `.py` file, found through `sys.modules[type(self).__module__].__file__`.
+- `vo(text, pad=0.45)` is a context manager:
+  1. `tts()` returns `(path, duration)`.
+  2. If the audio exists, `add_sound(path)` puts it on the soundtrack at the current time.
+  3. The animations inside the block run.
+  4. On exit it waits for `duration + pad - elapsed` if that's positive.
+  - If the animations run longer than the narration, the next line simply starts later; nothing is cut.
+- `clear_scene(run_time=0.8)` fades out every mobject, then calls `clear()`.
+
+### `tts(text, voice, voice_dir)`
+
+- **Cache key:** `md5(f"{voice}|{text}")[:12]`. Changing either the voice string or the text means a new key and new audio. Renaming `VOICE_MINE` would orphan every cached line.
+- **Hit:** returns the WAV path and its duration, read from the WAV header.
+- **Miss:** appends `{key, text, **voice_item(voice)}` to `voice_dir/pending.json`, without duplicates. It returns `(None, max(1.0, words / 2.6))`, a placeholder duration so drafts and dry runs keep realistic timing.
+
+### Voice strings
+
+| String | Parsed item |
+|---|---|
+| `mine:ft3000:s02+s05:tuned` | `{"engine": "f5", "model": "ft3000", "ref": "s02+s05", "preset": "tuned"}` |
+| `mine:s05` | `{"engine": "f5", "model": "base", "ref": "s05", "preset": "default"}` |
+| `chatterbox:s02+s05` | `{"engine": "chatterbox", "ref": "s02+s05"}` |
+
+## 4. File formats
+
+### `pending.json` (narration batch)
+
+```json
+[{"key": "a8959681c310", "text": "But how does creature know…", "engine": "f5",
+  "model": "ft3000", "ref": "s02+s05", "preset": "tuned"}]
+```
+
+Optional per-item fields read by `narrate.py`:
+- `seed` (default 42)
+- `clips` (reference folder, default `clips`)
+
+### `voice_kit/clips/manifest.csv`
+
+| Column | Meaning |
+|---|---|
+| `id` | clip id: `s05` (session 01 sentence), `f03` (session 01 free talk), `02_s05` (later sessions are prefixed) |
+| `session` | session folder name |
+| `status` | `OK` (match ≥ 0.95), `CHECK` (0.6–0.95), `MISSING`, or `FREE` (free-talk segment) |
+| `score` | similarity of the best take to the script sentence |
+| `takes` | how many takes of the sentence were found |
+| `duration` | clip length in seconds |
+| `file` | WAV filename in `clips/` |
+| `text` | script text for scripted clips, or Whisper's text for free talk. This is what training and references use. |
+| `heard` | what Whisper heard (normalised) |
+
+`metadata.csv` is written by `train.sh` on the GPU host: `audio_file|text`, with absolute paths. That's F5's `prepare_csv_wavs.py` input format.
+
+### Audio formats by stage
+
+| Stage | Format |
+|---|---|
+| Session recordings | WAV, mono, 48 kHz, 24-bit PCM |
+| `cleaned/` (denoised) | WAV, mono, 48 kHz, 24-bit |
+| `clips/` | WAV, mono, 48 kHz, 24-bit |
+| Combined reference (`generated/refs/`) | clips joined with 0.35 s gaps, 24-bit |
+| Generated narration (F5 and Chatterbox) | WAV, mono, 24 kHz, 16-bit (read with the stdlib `wave` module, so 16-bit is required) |
+| Whisper input | resampled on the fly to 16 kHz mono |
+| Final video | H.264 1920×1080 at 30 fps, AAC audio (Manim through PyAV) |
+
+## 5. Pipeline parameters
+
+### `process.py` (sessions → clips)
+
+| Step | Parameter | Value | Why |
+|---|---|---|---|
+| Denoise | DeepFilterNet attenuation limit | none (full) | gentle (24 dB) left an audible room hum that the clone copied |
+| Denoise | input conversion | 24-bit → 32-bit float | `deep-filter` panics on 24-bit ("TooWide") |
+| Transcribe | whisper.cpp | `-ml 1 -sow -oj` | word-level segments with timestamps |
+| Normalise | text | lowercase, digits → words ("175" → "one hundred and seventy five"), hyphens split | Whisper writes digits and joins compounds |
+| Match | similarity | `difflib` ratio on space-stripped characters | "seashells" = "sea shells", "multilayer" = "multi layer" |
+| Match | window | sentence length −4 to +5 words; threshold 0.6 | tolerates fillers and small slips |
+| Takes | selection | highest score, then the later take | the retake after a flub is usually the good one |
+| Cut | padding | 0.30 s before, 0.80 s after, then energy-trim to the floor + 18 dB, keeping 0.08 s lead and 0.5 s tail | F5 leaks words when a reference ends abruptly |
+| Free talk | segments | Whisper sentence segments 2–12 s, edges snapped to the quietest 10 ms within ±0.35 s | avoids cutting mid-word |
+| Cache | `cleaned/` | reused when newer than the recording | reprocessing every session stays fast |
+
+### F5-TTS narration (`narrate.py`)
+
+| Parameter | Value |
+|---|---|
+| Model | `F5TTS_v1_Base` architecture, weights `ckpts/mine/trained_3000.pt`, vocab `train_data/mine_pinyin/vocab.txt` (the pretrained vocab, 2,545 tokens) |
+| Reference | `s02+s05`: "Let's start with something simple…" plus "At first, this might feel completely arbitrary. But stick with me." (about 10.5 s) |
+| Preset `tuned` | `nfe_step=64`, `cfg_strength=1.5` (defaults: 32 and 2.0). Lower cfg reduced exaggerated emphasis; more steps raised quality. |
+| Seed | 42, for reproducible output |
+| Speed | about 2–7 s per line once loaded; 37 lines in about 1.5–3 min |
+
+F5 strips leading and trailing silence from references before use, so padding a reference has no effect.
+
+### Chatterbox (`engines/chatterbox_gen.py`)
+
+| Parameter | Value |
+|---|---|
+| Model | `ResembleAI/chatterbox` (`ChatterboxTTS.from_pretrained`), sample rate `model.sr` |
+| Reference | the same `s02+s05` file from `refs.py` |
+| `exaggeration` / `cfg_weight` | 0.5 / 0.5 (defaults). Raise exaggeration for more expressive delivery. |
+| Watermark | Perth implicit watermark on every output (inaudible). It needs `pkg_resources`, hence `setuptools<81`. |
+
+### `trim_leak.py`
+
+The fine-tuned F5 often starts a line with the end of its reference ("But stick with me, …"). For each generated file:
+1. Whisper gives word timestamps.
+2. A 3-word probe made from the expected start of the text is compared with each position among the first 12 heard words.
+3. If the best match is at position > 0 with a score of at least 0.8, the audio is cut 80 ms before that word, with a 10 ms linear fade-in.
+
+Otherwise the file is copied unchanged. In the attention video, 31 of 37 lines were trimmed (by 1.4–2.1 s).
+
+### `verify.py`
+
+Each line is transcribed with Whisper and compared with its text (same normalisation and similarity as `process.py`). Threshold: **0.93**. It prints `OK` or `BAD` per line, with what was heard for failures, then a JSON list of failed keys, which must be `[]` before rendering.
+
+## 6. Fine-tuning
+
+### v1 run
+
+| Setting | Value |
+|---|---|
+| Data | session 01: 30 sentences + 6 free-talk segments = 36 clips, 4.6 min, fully denoised |
+| Tool | `f5-tts_finetune-cli --exp_name F5TTS_v1_Base --finetune --tokenizer pinyin` |
+| Optimiser | lr 1e-5, warmup 100 updates, `batch_size_per_gpu` 3200 frames, `max_samples` 64, grad accumulation 1 |
+| Length | 300 epochs ≈ 3,000 updates (10 updates per epoch) |
+| Checkpoints | every 300 updates; each `model_N.pt` is 5.4 GB (weights + EMA + optimiser) |
+| Speed and memory | about 2 updates per second, about 13 GB VRAM, about 30 min in total |
+| Paths | F5 resolves `files("f5_tts")/../../data` and `../../ckpts`, so `.venv/lib/python3.12/{data,ckpts}` are symlinks to `train_data/` and `ckpts/` |
+| Vocabulary | `Emilia_ZH_EN_pinyin/vocab.txt`, fetched from `hf://SWivid/F5-TTS/F5TTS_v1_Base/vocab.txt`. `prepare_csv_wavs.py` copies it for fine-tunes. |
+
+### The EMA trap
+
+F5's trainer keeps an EMA copy with `beta ≈ 0.9999`, and inference loads `ema_model_state_dict` by default. The EMA's step counter is inherited from pretraining (1,253,000), so it updates at full decay from the first fine-tuning step. Measured on one weight matrix after 3,000 updates:
+- the trained weights had moved 0.94% from the pretrained ones;
+- the EMA copy had moved 0.02%.
+
+So the first evaluation showed no change at all (similarity 0.907–0.909 across every checkpoint).
+
+`export_trained.py` fixes it by writing `{"ema_model_state_dict": {"ema_model."+k: v.half() for k, v in model_state_dict}}`, 0.67 GB. The `initted` and `step` keys must not be included, because F5's loader only filters them out without a prefix.
+
+### Evaluation (`eval_ckpts.py`)
+
+- **Test lines:** 3 fixed lines (a technical sentence, a question, a short punchy ending).
+- **Similarity:** Resemblyzer d-vector cosine similarity between each generated line and the centroid of the owner's 30 scripted clips.
+- **Pitch spread:** pYIN f0 (60–400 Hz) on voiced frames; the standard deviation of `12·log2(f0/median)` in semitones. The owner's real clips: **7.62**. Lower values sound flatter (more robotic); much higher values mean odd emphasis.
+- **Word accuracy:** checked separately with `verify.py` logic.
+
+### v1 results
+
+| Voice | Similarity | Pitch spread | Words |
+|---|---|---|---|
+| F5 base, zero-shot | 0.908 | 6.67 | 95.6% |
+| v1 trained_600 / 1200 / 1800 / 2400 / 3000 | 0.901 / 0.915 / 0.918 / 0.906 / **0.921** | 5.46 / 6.72 / 5.82 / 4.82 / 5.82 | about 95% |
+| Qwen3-TTS 1.7B, zero-shot (removed) | 0.893 | 5.38 | 99.7% |
+| Chatterbox, zero-shot | 0.893 | 7.63 | 99.5% |
+
+Chosen by ear: **v1 trained_3000** for personal videos and **Chatterbox** for publishing.
+
+## 7. Rendering
+
+| Mode | Command flags | Time (6.5 min video, Apple Silicon) |
+|---|---|---|
+| Draft | `-ql --disable_caching` (480p15) | about 2 min |
+| Final | `-r 1920,1080 --frame_rate 30` | about 8–10 min |
+| Dry run | `--dry_run` (no output; collects pending lines) | about 1 min |
+
+- Manim caches LaTeX and text SVGs in `<video>/media/`. It's safe to delete; it regenerates.
+- **Contact-sheet check:** `ffmpeg -i video.mp4 -vf "fps=1/5,scale=640:-1,tile=3x3" sheet_%02d.png`.
+- `--disable_caching` avoids stale partial movies when only the audio changed.
+
+## 8. Decision log
+
+| Decision | Why | Alternatives considered |
+|---|---|---|
+| Manim Community (not ManimGL) | pip-installable, maintained, good docs, a Claude skill exists | ManimGL (3b1b's own fork; less stable for others) |
+| uv project mode | lockfile, reproducible on both machines | `uv venv` + `uv pip` (used at first, then replaced) |
+| The owner's own cloned voice | personal touch; macOS and Kokoro voices sounded generic | ElevenLabs (cloud, paid, uploads the voice); cloning another person's voice (rejected: no consent) |
+| F5-TTS for the owner's voice | strong zero-shot cloning, fine-tunable on 16 GB | XTTS-v2 (older, non-commercial), StyleTTS2 (needs more data) |
+| Fine-tuning | zero-shot clones sounded slightly robotic | longer references and tuned sampling helped, but not enough |
+| Full denoise for training and references | gentle denoise left an audible hum that the model reproduced | raw audio (worst), gentle (hum) |
+| `ft3000` over `ft1200` | preferred by ear; highest similarity | `ft1200` had livelier pitch but sounded less like the owner |
+| Chatterbox for publishing | MIT licence, natural pitch, 99.5% accuracy | Qwen3-TTS (Apache-2.0, but flat; removed) |
+| Leak trimming after generation | the leak was deterministic across seeds and reference padding | different reference clips (would change the chosen voice) |
+| Sessions and versioned training | lets the voice model grow without breaking existing videos | a single monolithic recording folder |
+| GPU host for voice, local machine for rendering | the GPU is needed for TTS; Manim is CPU-bound and LaTeX lives on the local machine | rendering on the GPU host (would need LaTeX and Manim there) |
+
+## 9. Troubleshooting
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| `nvidia-smi`: "Driver/library version mismatch" | partial NVIDIA driver update (kernel module 620.70.10, libraries .06) | upgrade only the user-space libraries (`libnvidia-compute`, `libnvidia-cfg1`, `libnvidia-gpucomp`, `nvidia-persistenced`) with `--no-install-recommends`; no reboot needed if the kernel module is newer |
+| A fine-tuned checkpoint sounds like the base model | EMA weights loaded | `export_trained.py`, then use `trained_N.pt` |
+| Narration starts with "But stick with me" | F5 reference leak | `trim_leak.py` (part of the batch flow) |
+| Generated speech has a background hum | noisy reference or training audio | references and training data from `clips/` (fully denoised) |
+| Stray words from one reference clip | the clip repeats a word ("matrix" ×3 in s13) | use a different reference clip |
+| `ModuleNotFoundError: pkg_resources` | setuptools 81 or later removed it | `uv add "setuptools<81"` |
+| Chatterbox: `'NoneType' object is not callable` at load | the Perth watermarker failed to import (the same `pkg_resources` issue) | `setuptools<81` in the Chatterbox environment |
+| `uv add chatterbox-tts` fails: torch==2.6.0 | Chatterbox pins old torch, which can't run on RTX 50-series | `[tool.uv] override-dependencies = ["torch>=2.15", "torchaudio>=2.11"]` |
+| `deep-filter` panics with "TooWide" | it can't read 24-bit WAV | convert to `pcm_f32le` first (`process.py` does) |
+| Words split wrongly ("fluffy b", "lue c") | Pango ligatures ("fl", "ff") change the glyph count | `Text(..., disable_ligatures=True)`; spaces then count as submobjects |
+| A `Text` glyph shows as a box | the font lacks the glyph (`ₖ`) | use `MathTex` |
+| A remote job always looks like it's still running | `pgrep -f name` inside `ssh '...'` matches its own command line | wait on a command that exits with the job, or check `nvidia-smi` |
+| The whole render is silent or wrongly timed | `pending.json` lines weren't generated | run the batch flow; a leftover `pending.json` after the render means missing audio |
+| `brew install whisper-cpp` warns about a rename | the formula is now `whisper.cpp` | `brew install whisper.cpp` |
+
+## 10. Sizes and costs
+
+| Item | Size |
+|---|---|
+| F5 environment (GPU host `.venv`) | 1.8 GB |
+| Chatterbox environment | about 3 GB; model cache 13 GB (the full repository, including multilingual variants) |
+| `trained_3000.pt` | 0.67 GB |
+| A raw training checkpoint | 5.4 GB each (delete after exporting) |
+| Whisper model (local machine) | 1.6 GB |
+| Session 01 recordings | 41 MB (4 files, 4.6 min of usable speech) |
+| Narration cache (attention) | about 15 MB (37 lines) |

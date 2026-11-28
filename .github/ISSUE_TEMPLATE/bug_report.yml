@@ -1,0 +1,35 @@
+name: Bug report
+description: Something doesn't work as documented
+labels: [bug]
+body:
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Manim style / rendering
+        - Voice-over style
+        - Narration pipeline (narrate.sh, trim, verify)
+        - Voice training (process, train, export, eval)
+        - GPU host setup (deploy_gpu.sh)
+        - Docs
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: The command you ran and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: Output
+      description: Error messages or logs (please remove any personal paths or hostnames).
+      render: shell
+  - type: input
+    id: env
+    attributes:
+      label: Environment
+      placeholder: macOS 15 / Ubuntu 24.04, GPU model, uv version

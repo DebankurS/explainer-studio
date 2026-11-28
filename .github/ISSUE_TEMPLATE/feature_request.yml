@@ -1,0 +1,23 @@
+name: Feature request
+description: A new visual style, voice engine, or improvement
+labels: [enhancement]
+body:
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Kind
+      options:
+        - New visual style
+        - New voice engine
+        - Workflow / tooling
+        - Docs
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like?
+      description: The problem it solves, and how you'd imagine using it.
+    validations:
+      required: true

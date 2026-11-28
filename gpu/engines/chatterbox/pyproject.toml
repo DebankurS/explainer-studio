@@ -1,0 +1,23 @@
+[project]
+name = "chatterbox-engine"
+version = "0.1.0"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "chatterbox-tts>=0.1.7",
+    "setuptools<81",
+    "soundfile>=0.14.0",
+    "torch>=2.15.0",
+    "torchaudio>=2.11.1",
+]
+
+[[tool.uv.index]]
+name = "pytorch-cu132"
+url = "https://download.pytorch.org/whl/cu132"
+explicit = true
+
+[tool.uv.sources]
+torch = { index = "pytorch-cu132" }
+torchaudio = { index = "pytorch-cu132" }
+
+[tool.uv]
+override-dependencies = ["torch>=2.15", "torchaudio>=2.11"]

@@ -1,0 +1,36 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: System libraries for Manim
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libcairo2-dev libpango1.0-dev pkg-config
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: uv sync --locked
+      - name: Lint
+        run: uv run ruff check .
+      - name: Format
+        run: uv run ruff format --check .
+      - name: Imports
+        run: uv run python -c "import explainer, explainer.cli, explainer.manim_style"
+      - name: Script parsing
+        run: |
+          uv run python - <<'EOF'
+          from explainer.voice import parse_script
+          entries = parse_script("videos/hello_voiceover/script.md")
+          assert sum("text" in e for e in entries) == 3, entries
+          assert any("pause" in e for e in entries), entries
+          print("script parsing ok:", entries)
+          EOF
+      - name: Shell syntax
+        run: bash -n scripts/*.sh voice_kit/*.sh
