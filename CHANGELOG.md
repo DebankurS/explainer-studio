@@ -18,7 +18,7 @@
 - Every line a video uses is recorded in `voice/lines.json`, so retakes can find it. Chatterbox now honours per-line seeds.
 
 ### CI
-- Updated to Node 24 action versions (`actions/checkout@v7`, `astral-sh/setup-uv@v10`), which clears GitHub's Node.js 20 deprecation warning.
+- Updated to Node 24 action versions (`actions/checkout@v7`, `astral-sh/setup-uv@v10.4.0`), which clears GitHub's Node.js 20 deprecation warning.
 
 ### Remote fine-tuning
 - `make train`, `make train-status`, and `make train-eval` drive fine-tuning on any SSH-reachable GPU host, including rented cloud GPUs.
