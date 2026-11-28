@@ -4,7 +4,7 @@ set -euo pipefail
 VERSION="${1:?usage: train.sh <version, e.g. v2> [epochs]}"
 EPOCHS="${2:-300}"
 NAME="mine_${VERSION}"
-VK="$HOME/voice_kit"
+VK="$(cd "$(dirname "$0")" && pwd)"
 export PATH="$HOME/.local/bin:$PATH"
 cd "$VK"
 

@@ -12,7 +12,12 @@ EOF
 
 [[ $# -ge 1 ]] || usage
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
-set -a; source "$REPO/config.env"; set +a
+if [[ -f "$REPO/config.env" ]]; then
+  while IFS='=' read -r key value; do
+    [[ -z "$key" || "$key" == \#* ]] && continue
+    [[ -n "${!key:-}" ]] || export "$key=$value"
+  done < "$REPO/config.env"
+fi
 export PATH="/Library/TeX/texbin:$PATH"
 
 TARGET="$1"
@@ -35,11 +40,19 @@ case "$TARGET" in
 esac
 
 if [[ -f "$PENDING" ]]; then
-  echo "$(python3 -c "import json,sys; print(len(json.load(open(sys.argv[1]))))" "$PENDING") lines to generate on $GPU_HOST"
-  rsync -a "$PENDING" "$GPU_HOST:$GPU_DIR/generated/${NAME}_pending.json"
-  ssh "$GPU_HOST" "$GPU_DIR/run_pending.sh $GPU_DIR/generated/${NAME}_pending.json $GPU_DIR/generated/${NAME}_raw" | grep -aE "^\[|rror" || true
+  ENGINE="$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))[0]['engine'])" "$PENDING")"
+  COUNT="$(python3 -c "import json,sys; print(len(json.load(open(sys.argv[1]))))" "$PENDING")"
   mkdir -p "$RAW"
-  rsync -a "$GPU_HOST:$GPU_DIR/generated/${NAME}_raw/" "$RAW/"
+  if [[ "$ENGINE" == "kokoro" ]]; then
+    echo "$COUNT lines to generate locally with Kokoro"
+    uv run --project "$REPO" python "$REPO/voice_kit/engines/kokoro_gen.py" "$PENDING" "$RAW"
+  else
+    [[ -n "${GPU_HOST:-}" ]] || { echo "voice engine '$ENGINE' needs a GPU host: set GPU_HOST in config.env (or use EXPLAINER_VOICE=kokoro:af_heart)" >&2; exit 1; }
+    echo "$COUNT lines to generate on $GPU_HOST ($ENGINE)"
+    rsync -a "$PENDING" "$GPU_HOST:$GPU_DIR/generated/${NAME}_pending.json"
+    ssh "$GPU_HOST" "$GPU_DIR/run_pending.sh $GPU_DIR/generated/${NAME}_pending.json $GPU_DIR/generated/${NAME}_raw" | grep -aE "^\[|rror" || true
+    rsync -a "$GPU_HOST:$GPU_DIR/generated/${NAME}_raw/" "$RAW/"
+  fi
   (
     cd "$REPO/voice_kit"
     uv run python trim_leak.py "$PENDING" "$RAW" "$VIDEO_DIR/voice" > /dev/null

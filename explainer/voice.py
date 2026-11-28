@@ -9,7 +9,9 @@ import numpy as np
 import soundfile as sf
 
 CONFIG_FILE = Path(__file__).resolve().parents[1] / "config.env"
-ENGINES = ("mine", "chatterbox")
+ENGINES = ("kokoro", "mine", "chatterbox")
+LOCAL_ENGINES = ("kokoro",)
+STARTER_VOICE = "kokoro:af_heart"
 WORDS_PER_SECOND = 2.6
 PAUSE = re.compile(r"^\[pause\s+([0-9.]+)\s*s?\]$", re.IGNORECASE)
 
@@ -25,14 +27,16 @@ def load_config():
 
 
 CONFIG = load_config()
-VOICE_MINE = CONFIG.get("EXPLAINER_VOICE", "mine:base:s05:default")
-VOICE_PUBLISH = CONFIG.get("EXPLAINER_PUBLISH_VOICE", "chatterbox:s05")
+VOICE_MINE = CONFIG.get("EXPLAINER_VOICE", STARTER_VOICE)
+VOICE_PUBLISH = CONFIG.get("EXPLAINER_PUBLISH_VOICE", STARTER_VOICE)
 
 
 def voice_item(voice):
     engine, *parts = voice.split(":")
     if engine not in ENGINES:
         raise ValueError(f"unknown voice {voice!r}; expected one of {ENGINES}")
+    if engine == "kokoro":
+        return {"engine": "kokoro", "voice": parts[0], "speed": float(parts[1]) if len(parts) > 1 else 1.0}
     if engine == "mine":
         model, ref, preset = parts if len(parts) == 3 else ("base", parts[0], "default")
         return {"engine": "f5", "model": model, "ref": ref, "preset": preset}

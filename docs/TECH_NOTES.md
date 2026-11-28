@@ -161,6 +161,16 @@ Optional per-item fields read by `narrate.py`:
 | Free talk | segments | Whisper sentence segments 2–12 s, edges snapped to the quietest 10 ms within ±0.35 s | avoids cutting mid-word |
 | Cache | `cleaned/` | reused when newer than the recording | reprocessing every session stays fast |
 
+### Kokoro starter voice (`engines/kokoro_gen.py`)
+
+| Parameter | Value |
+|---|---|
+| Model | Kokoro-82M via `kokoro-onnx` (ONNX, CPU), files in `voice_kit/models/kokoro/` (`make models`) |
+| Voice string | `kokoro:<voice>[:<speed>]`, e.g. `kokoro:af_heart`. A voice prefix `a` means US English and `b` means UK English. |
+| Where it runs | locally, in the main uv project. `narrate.sh` never contacts the GPU host for Kokoro. |
+| Speed | about 0.3–1 s per line on Apple Silicon |
+| Output | 24 kHz, 16-bit WAV; then the same leak trim (a no-op here) and Whisper verification as other engines |
+
 ### F5-TTS narration (`narrate.py`)
 
 | Parameter | Value |

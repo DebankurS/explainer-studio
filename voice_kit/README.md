@@ -85,44 +85,49 @@ Clip ids:
 
 Every sentence should come out `OK`. `CHECK` means the take differed slightly from the script (fine if you said it differently on purpose). `MISSING` means the sentence wasn't found.
 
-### 3. Train a new version (GPU host)
+### 3. Train a new version (GPU host, from your laptop)
+
+The GPU host can be any Linux machine with an NVIDIA GPU that you can reach over SSH: your own workstation, or a rented cloud GPU (RunPod, Lambda, Vast.ai, …). Set `GPU_HOST` (an SSH host alias) and `GPU_DIR` in `config.env`, run `make deploy-gpu` once, then:
 
 ```bash
-scripts/deploy_gpu.sh
-ssh "$GPU_HOST" '~/voice_kit/train.sh v2'
+make train version=v2
+make train-status version=v2
 ```
 
-`deploy_gpu.sh` syncs the clips and scripts. `train.sh v2` then:
-1. Builds `clips/metadata.csv` from the manifest.
-2. Prepares the dataset `mine_v2`.
-3. Starts fine-tuning in the background: 300 epochs by default (`train.sh v2 400` to change), learning rate 1e-5, a checkpoint every 300 updates.
+- `make train` syncs the clips and scripts, then starts fine-tuning in the background on the GPU host. Add `epochs=400` to change the length.
+- `make train-status` shows GPU usage, the latest update, and the saved checkpoints.
 
-On a 16 GB RTX 50-series GPU, 4.6 minutes of data trains at about 2 updates per second, about 30 minutes for 3,000 updates. More data takes proportionally longer. Progress is in `~/voice_kit/train_mine_v2.log`. Training is finished when `nvidia-smi` shows the GPU idle.
+Under the hood, `train.sh v2` builds `clips/metadata.csv`, prepares the dataset `mine_v2`, and runs F5-TTS fine-tuning: 300 epochs by default, learning rate 1e-5, a checkpoint every 300 updates. On a 16 GB RTX 50-series GPU, 4.6 minutes of data trains at about 2 updates per second, about 30 minutes for 3,000 updates. Training is finished when `make train-status` shows the GPU idle.
 
-A new version never touches the old one: checkpoints go to `ckpts/mine_v2/`.
+A new version never touches the old one: checkpoints go to `ckpts/mine_v2/` on the GPU host.
 
-### 4. Pick the best checkpoint (GPU host)
+**Cloud GPU tips:**
+- At least 16 GB of VRAM; any recent NVIDIA card works.
+- Install uv on the box, add its SSH host to `~/.ssh/config`, and run `make deploy-gpu`. That installs every engine and checks the GPU.
+- Copy back what you need (`trained_N.pt`, about 0.7 GB) before shutting the instance down: `rsync -a $GPU_HOST:$GPU_DIR/ckpts/ backup/`.
+
+### 4. Pick the best checkpoint
 
 ```bash
-cd ~/voice_kit
-VK_DATASET=mine_v2 uv run python export_trained.py 1200 1800 2400 3000
-VK_DATASET=mine_v2 uv run python eval_ckpts.py trained_1200 trained_1800 trained_2400 trained_3000
+make train-eval version=v2 ckpts="1200 1800 2400 3000"
 ```
 
-> ⚠️ **Always export before using an F5 checkpoint.** F5-TTS inference loads the checkpoint's EMA weights, a slow average whose step counter is inherited from pretraining. After a short fine-tune they've barely moved (0.02%, against 0.94% for the real weights), so a raw `model_N.pt` sounds just like the original model. `export_trained.py` writes the real weights to `trained_N.pt` (0.67 GB).
+This exports each checkpoint, scores it on the GPU host, and copies the samples to `voice_kit/generated/eval/mine_v2/` on your laptop.
 
-`eval_ckpts.py` scores each checkpoint on 3 test lines:
+> ⚠️ **Exporting is required before using an F5 checkpoint.** F5-TTS inference loads the checkpoint's EMA weights, a slow average whose step counter is inherited from pretraining. After a short fine-tune they've barely moved (0.02%, against 0.94% for the real weights), so a raw `model_N.pt` sounds just like the original model. `export_trained.py` (run by `make train-eval`) writes the real weights to `trained_N.pt` (0.67 GB).
+
+Each checkpoint is scored on 3 test lines:
 
 | Score | Measures | Good |
 |---|---|---|
 | similarity | speaker-embedding similarity to your real clips | higher |
 | pitch spread | pitch variation in semitones | close to your real recordings' value (7.62 in the reference setup); lower sounds flat or robotic |
 
-Then listen. The numbers only shortlist; your ear decides. Samples are in `~/voice_kit/generated/eval/mine_v2/`.
+Then listen. The numbers only shortlist; your ear decides.
 
 ### 5. Switch to the new voice
 
-Set `EXPLAINER_VOICE=mine:ftv2-<N>:s02+s05:tuned` in `config.env`. A newer session's clips can serve as references too (for example `02_s04`). Then run `scripts/narrate.sh` for each video you want re-narrated.
+Set `EXPLAINER_VOICE=mine:ftv2-<N>:s02+s05:tuned` in `config.env` (for example `mine:ftv2-2400:s02+s05:tuned`). A newer session's clips can serve as references too (for example `02_s04`). Then run `scripts/narrate.sh` for each video you want re-narrated.
 
 Delete raw checkpoints you don't need. Each `model_N.pt` is 5.4 GB; keep the exported `trained_N.pt` you use.
 

@@ -27,6 +27,7 @@
 - [What it does](#what-it-does)
 - [How it works](#how-it-works)
 - [Quick start](#quick-start)
+- [Use it with an AI agent](#use-it-with-an-ai-agent)
 - [Make your first video](#make-your-first-video)
 - [Your voice](#your-voice)
 - [Commands](#commands)
@@ -71,29 +72,55 @@ Two machines are involved. One machine can do both if it has an NVIDIA GPU.
 
 ## Quick start
 
-**Local machine** (macOS shown):
+Everything up to a finished, narrated video works **on a laptop, with no GPU**. The starter voice (Kokoro) runs locally. Your own fine-tuned voice is an upgrade you can add later.
 
 ```bash
 brew install uv ffmpeg whisper.cpp && brew install --cask mactex
 git clone https://github.com/DebankurS/explainer-studio.git && cd explainer-studio
 make setup
+make models
+make narrate video=attention
+make render video=attention
 ```
 
-`make setup` installs the Python dependencies and creates `config.env`.
+- `make setup` installs the dependencies and creates `config.env` (starter voice: Kokoro).
+- `make models` downloads Whisper (for verification) and the Kokoro voice, about 2 GB.
+- `make narrate` narrates the example video with the starter voice; every line is verified.
+- `make render` renders it at 1080p.
 
-You'll also need:
-- the Whisper model `ggml-large-v3-turbo.bin`, saved to `voice_kit/models/`;
-- the `deep-filter` binary from [DeepFilterNet releases](https://github.com/Rikorose/DeepFilterNet/releases), saved to `voice_kit/tools/`.
+The example commands are for macOS. On Linux, install the same tools with your package manager (TeX Live instead of MacTeX).
 
-**GPU host:** an NVIDIA driver, [uv](https://docs.astral.sh/uv/), and passwordless SSH from the local machine. Set `GPU_HOST` and `GPU_DIR` in `config.env`, then:
+**Upgrade to your own voice** (optional): you need a GPU host, meaning any Linux machine with an NVIDIA GPU that you can reach over SSH. That can be your own workstation or a rented cloud GPU. Set `GPU_HOST` in `config.env`, then:
 
 ```bash
+make models training=1
 make deploy-gpu
 ```
 
-This syncs the scripts, installs every voice engine, and checks the GPU. It's safe to rerun.
+- `make models training=1` adds the denoiser used for training data.
+- `make deploy-gpu` installs the voice engines on the GPU host and checks the GPU.
 
-**Your voice:** record the starter script and train a model. See [Your voice](#your-voice) and [`voice_kit/README.md`](voice_kit/README.md).
+Then record, train, and switch. See [Your voice](#your-voice).
+
+## Use it with an AI agent
+
+The repo is set up for AI coding agents. [`AGENTS.md`](AGENTS.md) is a step-by-step playbook (script, then visuals, then a silent draft, then a frame check, then narration, then render) with quality gates that Claude Code, Codex, Cursor, Gemini CLI, and others read automatically.
+
+There's also an installable skill for skill-aware agents:
+
+```bash
+npx skills add DebankurS/explainer-studio
+```
+
+Then just ask. For example:
+
+> *Make a 3-minute Manim explainer on how gradient descent works, for beginners. Show me the script before building the animations.*
+
+> *Turn `notes/kubernetes-intro.md` into a voice-over with subtitles. I'll record the screen myself.*
+
+> *The attention video says "W Q" too fast in chapter 3. Slow that part down and re-render.*
+
+> *Make a 60-second explainer on binary search with my publish voice, ready for YouTube.*
 
 ## Make your first video
 
@@ -143,10 +170,13 @@ More on both, and on adding new styles: [`docs/STYLES.md`](docs/STYLES.md).
 
 Every new recording session can feed a new model version. The full guide is [`voice_kit/README.md`](voice_kit/README.md).
 
-| Setting (`config.env`) | Default | Use for |
-|---|---|---|
-| `EXPLAINER_VOICE` | `mine:ft3000:s02+s05:tuned` (fine-tuned F5-TTS) | personal and non-commercial videos |
-| `EXPLAINER_PUBLISH_VOICE` | `chatterbox:s02+s05` (Chatterbox zero-shot clone) | anything published or monetised |
+| Voice string | Engine | Runs on | Use for |
+|---|---|---|---|
+| `kokoro:af_heart` (**default for new setups**) | Kokoro: 54 stock voices (`af_heart`, `am_michael`, `bm_george`, …) | your laptop, CPU | getting started; publishing (Apache-2.0) |
+| `mine:ft3000:s02+s05:tuned` | F5-TTS fine-tuned on your voice | GPU host | personal and non-commercial videos in your voice |
+| `chatterbox:s02+s05` | Chatterbox zero-shot clone of your voice | GPU host | published or monetised videos in your voice |
+
+Set `EXPLAINER_VOICE` (default voice) and `EXPLAINER_PUBLISH_VOICE` (used with `publish=1` or `VOICE_PUBLISH`) in `config.env`. A one-off override also works, e.g. `EXPLAINER_VOICE=kokoro:bm_george make narrate video=attention`.
 
 Two more engines, **Orpheus 3B** (LoRA fine-tuning) and **Dia 1.6B** (zero-shot cloning), are installed as experiments and not yet evaluated. See [`voice_kit/engines/`](voice_kit/engines/).
 
@@ -155,6 +185,7 @@ Two more engines, **Orpheus 3B** (LoRA fine-tuning) and **Dia 1.6B** (zero-shot 
 | Command | What it does |
 |---|---|
 | `make setup` | install dependencies, create `config.env` |
+| `make models [training=1]` | download Whisper and the Kokoro starter voice (plus the denoiser for training) |
 | `make deploy-gpu` | set up or update the GPU host |
 | `make new name=<n> [style=voiceover]` | scaffold a new video |
 | `make draft video=<n>` | quick silent preview (Manim) |
@@ -162,6 +193,9 @@ Two more engines, **Orpheus 3B** (LoRA fine-tuning) and **Dia 1.6B** (zero-shot 
 | `make render video=<n>` | final 1080p render (Manim) |
 | `make voiceover video=<n> [publish=1]` | voice-over track, timeline, and subtitles |
 | `make voice-process` | recording sessions → training clips |
+| `make train version=v2 [epochs=300]` | fine-tune your voice on the GPU host (runs in the background) |
+| `make train-status version=v2` | GPU usage, progress, saved checkpoints |
+| `make train-eval version=v2 ckpts="1800 3000"` | export and score checkpoints, then copy the samples back |
 | `make check` | lint, format check, imports, and shell syntax |
 
 ## Project layout
@@ -192,12 +226,13 @@ This project's code is released under the **[MIT License](LICENSE)**: use, modif
 | Chatterbox (code and weights), Perth watermarker | MIT | ✅ (output carries an inaudible watermark) |
 | Orpheus 3B (experimental) | Apache-2.0, built on Llama 3.2, so the Llama 3.2 Community Licence also applies | ✅ with conditions ("Built with Llama", acceptable-use policy) |
 | Dia 1.6B (experimental) | Apache-2.0 | ✅ |
+| Kokoro-82M (starter voice), kokoro-onnx | Apache-2.0 / MIT | ✅ |
 | SNAC codec, Whisper, whisper.cpp | MIT | ✅ |
 | DeepFilterNet | MIT / Apache-2.0 | ✅ |
 | Resemblyzer | Apache-2.0 | ✅ |
 | Manim | MIT | ✅ |
 
-Use `VOICE_PUBLISH` (Chatterbox) for monetised videos. Voice recordings, clips, and checkpoints are excluded by `.gitignore`; never publish them. They're personal biometric data.
+For monetised videos, use Kokoro or Chatterbox (set as `EXPLAINER_PUBLISH_VOICE`). Voice recordings, clips, and checkpoints are excluded by `.gitignore`; never publish them. They're personal biometric data.
 
 Only clone voices you have consent to use: your own, or someone who has explicitly agreed.
 
