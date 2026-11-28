@@ -109,7 +109,7 @@ The repo is set up for AI coding agents. [`AGENTS.md`](AGENTS.md) is a step-by-s
 There's also an installable skill for skill-aware agents:
 
 ```bash
-npx skills add DebankurS/explainer-studio
+npx skills add DebankurS/explainer-studio --skill make-explainer-video
 ```
 
 Then just ask. For example:
