@@ -79,6 +79,12 @@ make render video=<topic>
 
 🔍 Contact-sheet the final render too, and check the duration and audio track with `ffprobe`.
 
+**Fixing individual lines.** The same text always produces the same audio (a fixed seed), so regenerating alone changes nothing.
+- **Bad take** (odd emphasis, glitch): `make redo video=<topic> match="<phrase from the line>"` gives only those lines a new take with a new seed, verifies them, and you re-render.
+- **Mispronounced word:** reword it, or spell it phonetically, then `make narrate`.
+- **Regenerate everything:** `make narrate video=<topic> fresh=1`.
+- Kokoro is deterministic: reword instead of redoing.
+
 ### 2b. Voice-over style
 
 ```bash

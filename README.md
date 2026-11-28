@@ -191,6 +191,8 @@ Two more engines, **Orpheus 3B** (LoRA fine-tuning) and **Dia 1.6B** (zero-shot 
 | `make draft video=<n>` | quick silent preview (Manim) |
 | `make narrate video=<n>` | generate and verify narration (Manim) |
 | `make render video=<n>` | final 1080p render (Manim) |
+| `make redo video=<n> match="<phrase>"` | new take (new seed) of just the lines containing the phrase; both styles |
+| `make narrate video=<n> fresh=1` | regenerate every line |
 | `make voiceover video=<n> [publish=1]` | voice-over track, timeline, and subtitles |
 | `make voice-process` | recording sessions → training clips |
 | `make train version=v2 [epochs=300]` | fine-tune your voice on the GPU host (runs in the background) |

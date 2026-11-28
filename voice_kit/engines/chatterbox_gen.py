@@ -4,6 +4,7 @@ import time
 from pathlib import Path
 
 import soundfile as sf
+import torch
 from chatterbox.tts import ChatterboxTTS
 
 sys.path.insert(0, str(next(p for p in Path(__file__).resolve().parents if (p / "refs.py").exists())))
@@ -26,6 +27,7 @@ def main(items_path, out_dir):
         spec = item["ref"]
         if spec not in refs:
             refs[spec] = build_ref(spec)[0]
+        torch.manual_seed(item.get("seed", 42))
         start = time.time()
         wav = model.generate(item["text"], audio_prompt_path=refs[spec], exaggeration=EXAGGERATION, cfg_weight=CFG_WEIGHT)
         sf.write(target, wav.squeeze(0).cpu().numpy(), model.sr, subtype="PCM_16")

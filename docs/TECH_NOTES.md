@@ -91,7 +91,7 @@ The package is installed editable through `[build-system]` hatchling in `pyproje
 
 ### `tts(text, voice, voice_dir)`
 
-- **Cache key:** `md5(f"{voice}|{text}")[:12]`. Changing either the voice string or the text means a new key and new audio. Renaming `VOICE_MINE` would orphan every cached line.
+- **Cache key:** `md5(f"{voice}|{text}")[:12]` for take 0, and `md5(f"{voice}|{text}|take{N}")[:12]` for take N. Changing either the voice string or the text means a new key and new audio. Renaming `VOICE_MINE` would orphan every cached line.
 - **Hit:** returns the WAV path and its duration, read from the WAV header.
 - **Miss:** appends `{key, text, **voice_item(voice)}` to `voice_dir/pending.json`, without duplicates. It returns `(None, max(1.0, words / 2.6))`, a placeholder duration so drafts and dry runs keep realistic timing.
 

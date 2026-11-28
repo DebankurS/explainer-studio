@@ -1,8 +1,19 @@
 import argparse
+import json
 import sys
 from pathlib import Path
 
-from explainer.voice import VOICE_MINE, VOICE_PUBLISH, assemble, collect
+from explainer.voice import VOICE_MINE, VOICE_PUBLISH, assemble, collect, parse_script, retake
+
+
+def video_lines(video_dir):
+    script = video_dir / "script.md"
+    if script.exists():
+        return [e["text"] for e in parse_script(script) if "text" in e]
+    recorded = video_dir / "voice" / "lines.json"
+    if recorded.exists():
+        return json.loads(recorded.read_text())
+    return None
 
 
 def main(argv=None):
@@ -17,8 +28,28 @@ def main(argv=None):
         p.add_argument("--publish", action="store_true", help="use EXPLAINER_PUBLISH_VOICE instead of EXPLAINER_VOICE")
         if name == "assemble":
             p.add_argument("--gap", type=float, default=0.6, help="silence between lines, in seconds")
+    p = sub.add_parser("redo", help="give matching lines a new take (new seed) so the next narration regenerates them")
+    p.add_argument("video_dir", type=Path, help="videos/<name>")
+    p.add_argument("match", help="case-insensitive text that the lines to retake contain")
+    p.add_argument("--publish", action="store_true", help="the video uses EXPLAINER_PUBLISH_VOICE")
     args = parser.parse_args(argv)
     voice = VOICE_PUBLISH if args.publish else VOICE_MINE
+
+    if args.command == "redo":
+        lines = video_lines(args.video_dir)
+        if lines is None:
+            print("no narration lines recorded yet: run `make narrate` (or `make draft`) once first", file=sys.stderr)
+            return 1
+        hits = retake(args.video_dir / "voice", args.match, lines)
+        if not hits:
+            print(f"no line contains {args.match!r}", file=sys.stderr)
+            return 1
+        for text, take in hits:
+            print(f"take {take + 1}: {text[:90]}")
+        if voice.startswith("kokoro:"):
+            print("note: Kokoro is deterministic, so a new take sounds the same; reword the line instead", file=sys.stderr)
+        return 0
+
     voice_dir = args.script.resolve().parent / "voice"
     if args.command == "collect":
         entries, missing = collect(args.script, voice, voice_dir)

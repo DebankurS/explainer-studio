@@ -12,6 +12,14 @@
 - An installable skill, `skills/make-explainer-video` (`npx skills add DebankurS/explainer-studio`).
 - Example prompts in the README.
 
+### Retakes
+- `make redo video=<n> match="<phrase>"` gives the matching lines a new take: a new seed and a new cache key, stored in `voice/retakes.json`. Only those lines are regenerated and verified. It works for both styles.
+- `make narrate|voiceover video=<n> fresh=1` regenerates every line.
+- Every line a video uses is recorded in `voice/lines.json`, so retakes can find it. Chatterbox now honours per-line seeds.
+
+### CI
+- Updated to Node 24 action versions (`actions/checkout@v7`, `astral-sh/setup-uv@v10`), which clears GitHub's Node.js 20 deprecation warning.
+
 ### Remote fine-tuning
 - `make train`, `make train-status`, and `make train-eval` drive fine-tuning on any SSH-reachable GPU host, including rented cloud GPUs.
 - GPU-host scripts no longer assume `~/voice_kit`.

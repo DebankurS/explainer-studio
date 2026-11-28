@@ -50,7 +50,7 @@ if [[ -f "$PENDING" ]]; then
     [[ -n "${GPU_HOST:-}" ]] || { echo "voice engine '$ENGINE' needs a GPU host: set GPU_HOST in config.env (or use EXPLAINER_VOICE=kokoro:af_heart)" >&2; exit 1; }
     echo "$COUNT lines to generate on $GPU_HOST ($ENGINE)"
     rsync -a "$PENDING" "$GPU_HOST:$GPU_DIR/generated/${NAME}_pending.json"
-    ssh "$GPU_HOST" "$GPU_DIR/run_pending.sh $GPU_DIR/generated/${NAME}_pending.json $GPU_DIR/generated/${NAME}_raw" | grep -aE "^\[|rror" || true
+    ssh "$GPU_HOST" "$GPU_DIR/run_pending.sh $GPU_DIR/generated/${NAME}_pending.json $GPU_DIR/generated/${NAME}_raw" 2>&1 | grep -aE "^\[|Error|error:" || true
     rsync -a "$GPU_HOST:$GPU_DIR/generated/${NAME}_raw/" "$RAW/"
   fi
   (

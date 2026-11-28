@@ -43,14 +43,38 @@ def voice_item(voice):
     return {"engine": engine, "ref": parts[0]}
 
 
-def line_key(text, voice):
-    return hashlib.md5(f"{voice}|{text}".encode()).hexdigest()[:12]
+DEFAULT_SEED = 42
+
+
+def load_takes(voice_dir):
+    path = Path(voice_dir) / "retakes.json"
+    return json.loads(path.read_text()) if path.exists() else {}
+
+
+def save_takes(voice_dir, takes):
+    Path(voice_dir).mkdir(exist_ok=True)
+    (Path(voice_dir) / "retakes.json").write_text(json.dumps(takes, indent=1, ensure_ascii=False))
+
+
+def line_key(text, voice, take=0):
+    base = f"{voice}|{text}" + (f"|take{take}" if take else "")
+    return hashlib.md5(base.encode()).hexdigest()[:12]
+
+
+def record_line(voice_dir, text):
+    path = Path(voice_dir) / "lines.json"
+    lines = json.loads(path.read_text()) if path.exists() else []
+    if text not in lines:
+        lines.append(text)
+        path.write_text(json.dumps(lines, indent=1, ensure_ascii=False))
 
 
 def tts(text, voice, voice_dir):
     voice_dir = Path(voice_dir)
     voice_dir.mkdir(exist_ok=True)
-    key = line_key(text, voice)
+    record_line(voice_dir, text)
+    take = load_takes(voice_dir).get(text, 0)
+    key = line_key(text, voice, take)
     path = voice_dir / f"{key}.wav"
     if path.exists():
         with wave.open(str(path)) as w:
@@ -58,9 +82,23 @@ def tts(text, voice, voice_dir):
     pending = voice_dir / "pending.json"
     items = json.loads(pending.read_text()) if pending.exists() else []
     if all(item["key"] != key for item in items):
-        items.append({"key": key, "text": text, **voice_item(voice)})
+        item = {"key": key, "text": text, **voice_item(voice)}
+        if take:
+            item["seed"] = DEFAULT_SEED + take
+        items.append(item)
         pending.write_text(json.dumps(items, indent=1))
     return None, max(1.0, len(text.split()) / WORDS_PER_SECOND)
+
+
+def retake(voice_dir, match, lines):
+    needle = match.lower()
+    hits = [t for t in lines if needle in t.lower()]
+    takes = load_takes(voice_dir)
+    for text in hits:
+        takes[text] = takes.get(text, 0) + 1
+    if hits:
+        save_takes(voice_dir, takes)
+    return [(t, takes[t]) for t in hits]
 
 
 def parse_script(path):
@@ -112,12 +150,13 @@ def assemble(script, voice, voice_dir, out_dir, gap=0.6, lead=0.5):
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     chunks, timeline, sr, t = [], [], None, lead
+    takes = load_takes(voice_dir)
     for entry in entries:
         if "pause" in entry:
             t += entry["pause"]
             chunks.append(("pause", entry["pause"]))
             continue
-        path = Path(voice_dir) / f"{line_key(entry['text'], voice)}.wav"
+        path = Path(voice_dir) / f"{line_key(entry['text'], voice, takes.get(entry['text'], 0))}.wav"
         if not path.exists():
             raise FileNotFoundError(f"no audio for line: {entry['text'][:60]!r}; run scripts/narrate.sh first")
         audio, rate = sf.read(path, dtype="float32")

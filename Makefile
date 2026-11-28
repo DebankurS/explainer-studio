@@ -8,7 +8,7 @@ REMOTE = ssh $(GPU_HOST) 'export PATH=$$HOME/.local/bin:$$PATH; cd $(GPU_DIR) &&
 NEED_GPU = @[ -n "$(GPU_HOST)" ] || { echo "set GPU_HOST in config.env (any SSH-reachable Linux machine with an NVIDIA GPU)"; exit 1; }
 NEED_VERSION = @[ -n "$(version)" ] || { echo "usage: make $@ version=v2 ..."; exit 1; }
 
-.PHONY: help setup models new draft narrate render voiceover deploy-gpu voice-process train train-status train-eval lint format check
+.PHONY: help setup models new draft narrate render voiceover redo deploy-gpu voice-process train train-status train-eval lint format check
 
 help:
 	@echo "Setup"
@@ -20,6 +20,8 @@ help:
 	@echo "  make draft video=<name>            quick 480p preview"
 	@echo "  make narrate video=<name>          generate + verify narration with your configured voice"
 	@echo "  make render video=<name>           final 1080p render"
+	@echo "  make narrate video=<name> fresh=1  regenerate every line"
+	@echo "  make redo video=<name> match=\"<phrase>\"   new take of the lines containing <phrase> (works for both styles)"
 	@echo "Videos (voice-over only, any visual style)"
 	@echo "  make new name=<name> style=voiceover"
 	@echo "  make voiceover video=<name>        voiceover.wav + timeline.json + subtitles.srt"
@@ -52,6 +54,7 @@ draft:
 
 narrate:
 	@[ -n "$(video)" ] || { echo "usage: make narrate video=<name>"; exit 1; }
+	$(if $(fresh),rm -f videos/$(video)/voice/*.wav,)
 	scripts/narrate.sh $(SCENE_FILE) $(SCENE_CLASS)
 
 render:
@@ -60,6 +63,7 @@ render:
 
 voiceover:
 	@[ -n "$(video)" ] || { echo "usage: make voiceover video=<name> [publish=1]"; exit 1; }
+	$(if $(fresh),rm -f videos/$(video)/voice/*.wav,)
 	scripts/narrate.sh videos/$(video)/script.md $(if $(publish),--publish,)
 
 voice-process:
@@ -98,3 +102,15 @@ train-eval:
 	mkdir -p voice_kit/generated/eval/mine_$(version)
 	rsync -a $(GPU_HOST):$(GPU_DIR)/generated/eval/mine_$(version)/ voice_kit/generated/eval/mine_$(version)/
 	@echo "samples: voice_kit/generated/eval/mine_$(version)/ (listen, then set EXPLAINER_VOICE=mine:ft$(version)-<N>:s02+s05:tuned)"
+
+redo:
+	@[ -n "$(video)" ] && [ -n "$(match)" ] || { echo "usage: make redo video=<name> match=\"<phrase>\" [publish=1]"; exit 1; }
+	@if [ -f videos/$(video)/script.md ]; then \
+		uv run explainer redo videos/$(video) "$(match)" $(if $(publish),--publish,) && \
+		scripts/narrate.sh videos/$(video)/script.md $(if $(publish),--publish,); \
+	else \
+		[ -f videos/$(video)/voice/lines.json ] || (cd videos/$(video) && $(TEX) uv run manim --dry_run --progress_bar none $(video).py $(SCENE_CLASS) > /dev/null); \
+		uv run explainer redo videos/$(video) "$(match)" && \
+		scripts/narrate.sh $(SCENE_FILE) $(SCENE_CLASS) && \
+		echo "re-render to hear it in the video: make render video=$(video)"; \
+	fi
