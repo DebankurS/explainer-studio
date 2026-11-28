@@ -163,7 +163,7 @@ More on both, and on adding new styles: [`docs/STYLES.md`](docs/STYLES.md).
 
 ## Your voice
 
-1. **Record** a session (about 5 minutes) from the starter script in `voice_kit/sessions/`.
+1. **Record** a session: `make session name=02_general`, then `make record …` for each take. It's mostly unscripted free talk, about 10 minutes, with a level check after every take.
 2. **Process** it with `make voice-process`: denoise, transcribe, and cut it into verified clips.
 3. **Train** on the GPU host with `train.sh v1`: fine-tune F5-TTS, about 30 minutes on a 16 GB GPU.
 4. **Choose** a checkpoint: score each one, listen, and set `EXPLAINER_VOICE` in `config.env`.
@@ -194,6 +194,8 @@ Two more engines, **Orpheus 3B** (LoRA fine-tuning) and **Dia 1.6B** (zero-shot 
 | `make redo video=<n> match="<phrase>"` | new take (new seed) of just the lines containing the phrase; both styles |
 | `make narrate video=<n> fresh=1` | regenerate every line |
 | `make voiceover video=<n> [publish=1]` | voice-over track, timeline, and subtitles |
+| `make session name=<n> [packs=… talk=…]` | new recording session script: mostly free-talk prompts plus short packs |
+| `make record session=<n> take=<id>` | record one take from your mic, with an instant level check (Audacity optional) |
 | `make voice-process` | recording sessions → training clips |
 | `make train version=v2 [epochs=300]` | fine-tune your voice on the GPU host (runs in the background) |
 | `make train-status version=v2` | GPU usage, progress, saved checkpoints |

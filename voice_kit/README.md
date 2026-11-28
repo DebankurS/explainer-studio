@@ -22,9 +22,11 @@ sessions/NN_name/  ──process.py──►  clips/ (+ manifest.csv)  ──dep
 
 ```
 voice_kit/
+  scripts/            reusable script packs: core, conversational, emphasis, numbers, freetalk prompts
+  new_session.py      assembles a session script from packs (`make session`)
   sessions/
     01_initial/       script.md + recordings (recordings are git-ignored)
-    02_expand/        script.md, ready to record   ← next session
+    02_general/       script.md, ready to record (mostly free talk)   ← next session
   clips/              processed clips from all sessions + manifest.csv   (generated, git-ignored)
   cleaned/            denoised session audio                             (generated, git-ignored)
   generated/          narration batches and evaluation output            (generated, git-ignored)
@@ -52,20 +54,50 @@ This section stays open. Each new session adds more of your voice, and retrainin
 
 ### 1. Record a new session
 
-1. Edit `sessions/02_expand/script.md`, or copy it to `sessions/03_<topic>/script.md`. Keep the `## Part N` headings and the `N. sentence` format. Add the vocabulary, phrasing, and styles your future videos will need.
-2. Record with a decent USB mic, using the same setup every time:
-   - Speak from a consistent distance, about 10 cm.
-   - Set the input level so peaks reach about -12 dB, never clipping.
-   - Mono, 48 kHz, export as **WAV, 24-bit PCM**.
-   - Turn off noise suppression and voice processing.
-   - 2 s of silence first, about 1 s between sentences. Don't read the numbers. Repeat flubbed lines; the best take is kept automatically.
-3. Save `part1.wav`, `part2.wav`, … and `freetalk.wav` (2–3 min unscripted) into the session folder.
+**Free talk is the main ingredient.** Unscripted speech teaches the model your natural rhythm, phrasing, and emphasis, and it works for any topic. Short scripted packs fill in sounds, numbers, and formats you might not hit by chance. Aim for at least two-thirds free talk.
 
-Tips for a better model:
-- Variety beats volume: questions, emphasis, asides, excitement, slow careful explanation.
-- Unscripted free talk is the most valuable minute for minute.
-- Keep the mic setup identical across sessions so the model learns one consistent voice.
-- About 10–15 minutes in total is a good next target; 30 minutes or more should be a big step up.
+**Create the session:**
+
+```bash
+make session name=03_weekend
+make session name=03_weekend packs="core conversational" talk=6
+make session name=03_weekend prompts="explain story compare"
+```
+
+The default is the `core` and `numbers` packs (about 3 minutes of reading) plus 5 random free-talk prompts (about 8 minutes). The other forms choose the packs, the number of prompts, or the exact prompts.
+
+This writes `sessions/03_weekend/script.md`, with the sentences to read and the free-talk prompts, each with its take id.
+
+| Packs (`voice_kit/scripts/`) | Content |
+|---|---|
+| `core` | 25 everyday sentences covering the sounds of English |
+| `conversational` | transitions, asides, and questions ("Okay, so here's where it gets interesting.") |
+| `emphasis` | contrast and stress ("This step is cheap. That one is expensive.") |
+| `numbers` | numbers, dates, units, acronyms, names |
+| `freetalk.md` | 15 open prompts: explain, story, process, opinion, describe, compare, teach, problem, excited, calm, questions, numbers, summary, advice, reflect |
+
+Add your own pack by dropping a Markdown file with numbered sentences into `voice_kit/scripts/`. Domain packs (your field's vocabulary) are a good idea once you know what your videos will cover.
+
+**Record each take** with the built-in recorder (no extra app needed):
+
+```bash
+make record session=03_weekend take=part1
+make record session=03_weekend take=freetalk_story
+```
+
+- **Choosing the mic:** the first time, it offers your system's default microphone ("Record from 'Your Mic'? [Y/n]"). Press Enter to accept, or `n` to pick another from a list. The choice is saved as `REC_DEVICE` in `config.env`, so later takes just start. Switch any time with `make record … mic=change`.
+- Stay silent for 2 seconds, speak, then press Enter to stop.
+- It saves mono, 48 kHz, 24-bit WAV, then **checks the levels immediately**: clipping, too quiet, or a noisy room.
+- Re-recording a take keeps the previous one as `<take>.prev.wav`.
+- macOS asks for microphone permission for your terminal app the first time.
+
+Any recorder that saves WAV into the session folder works too (Audacity, GarageBand…).
+
+Recording tips:
+- Same mic, same distance (about 10 cm), same input level across all sessions, so the model learns one consistent voice.
+- Turn off noise suppression and voice processing.
+- Scripted parts: 2 s of silence first, about 1 s between sentences. Don't read the numbers. Repeat flubbed lines; the best take is kept automatically.
+- About 15–20 minutes in total (across sessions) is a good target; 30 minutes or more should be a big step up.
 
 ### 2. Process (local machine)
 

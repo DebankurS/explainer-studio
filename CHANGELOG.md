@@ -12,6 +12,11 @@
 - An installable skill, `skills/make-explainer-video` (`npx skills add DebankurS/explainer-studio`).
 - Example prompts in the README.
 
+### Generic, free-talk-first voice sessions
+- Reusable script packs in `voice_kit/scripts/` (core, conversational, emphasis, numbers) and 15 open free-talk prompts, all originally written and topic-neutral.
+- `make session name=<n>` assembles a session that's mostly free talk (about 8 minutes) plus short packs (about 3 minutes). `02_general` replaces the unrecorded, ML-specific `02_expand`.
+- `make record session=<n> take=<id>`: a built-in ffmpeg recorder with an instant level check. It confirms your system's default mic (or lets you pick another), remembers the choice, and switches with `mic=change`. Audacity is now optional.
+
 ### Retakes
 - `make redo video=<n> match="<phrase>"` gives the matching lines a new take: a new seed and a new cache key, stored in `voice/retakes.json`. Only those lines are regenerated and verified. It works for both styles.
 - `make narrate|voiceover video=<n> fresh=1` regenerates every line.

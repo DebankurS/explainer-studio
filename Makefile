@@ -8,7 +8,7 @@ REMOTE = ssh $(GPU_HOST) 'export PATH=$$HOME/.local/bin:$$PATH; cd $(GPU_DIR) &&
 NEED_GPU = @[ -n "$(GPU_HOST)" ] || { echo "set GPU_HOST in config.env (any SSH-reachable Linux machine with an NVIDIA GPU)"; exit 1; }
 NEED_VERSION = @[ -n "$(version)" ] || { echo "usage: make $@ version=v2 ..."; exit 1; }
 
-.PHONY: help setup models new draft narrate render voiceover redo deploy-gpu voice-process train train-status train-eval lint format check
+.PHONY: help setup models new draft narrate render voiceover redo session record deploy-gpu voice-process train train-status train-eval lint format check
 
 help:
 	@echo "Setup"
@@ -26,6 +26,8 @@ help:
 	@echo "  make new name=<name> style=voiceover"
 	@echo "  make voiceover video=<name>        voiceover.wav + timeline.json + subtitles.srt"
 	@echo "Voice model (training runs on the GPU host over SSH)"
+	@echo "  make session name=02_general [packs=\"core numbers\"] [talk=4]   new recording session (mostly free talk)"
+	@echo "  make record session=02_general take=<id> [mic=change]   record one take with level check (e.g. part1, freetalk_story)"
 	@echo "  make voice-process                 recording sessions -> clips"
 	@echo "  make train version=v2 [epochs=300] sync clips + start fine-tuning in the background"
 	@echo "  make train-status version=v2       GPU usage, latest update, saved checkpoints"
@@ -114,3 +116,11 @@ redo:
 		scripts/narrate.sh $(SCENE_FILE) $(SCENE_CLASS) && \
 		echo "re-render to hear it in the video: make render video=$(video)"; \
 	fi
+
+session:
+	@[ -n "$(name)" ] || { echo "usage: make session name=02_general [packs=\"core conversational numbers\"] [talk=4] [prompts=\"story explain\"]"; exit 1; }
+	uv run python voice_kit/new_session.py $(name) $(if $(packs),--packs "$(packs)",) $(if $(talk),--talk $(talk),) $(if $(prompts),--prompts "$(prompts)",)
+
+record:
+	@[ -n "$(session)" ] && [ -n "$(take)" ] || { echo "usage: make record session=<name> take=<id>   (ids are listed in the session's script.md)"; exit 1; }
+	$(if $(mic),REC_CHOOSE=1,) scripts/record.sh $(session) $(take)
