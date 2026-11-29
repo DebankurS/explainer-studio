@@ -10,6 +10,7 @@
 ### AI agents
 - `AGENTS.md`: a step-by-step playbook with quality gates for any coding agent. `CLAUDE.md` imports it.
 - An installable skill, `skills/make-explainer-video` (`npx skills add DebankurS/explainer-studio --skill make-explainer-video`).
+- A Claude Code plugin and marketplace (`.claude-plugin/`) that carries the same skill (`/plugin install explainer-studio --marketplace DebankurS/explainer-studio`).
 - Example prompts in the README.
 
 ### Generic, free-talk-first voice sessions

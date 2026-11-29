@@ -1,0 +1,13 @@
+{
+  "name": "explainer-studio",
+  "owner": {
+    "name": "Debankur Saha"
+  },
+  "plugins": [
+    {
+      "name": "explainer-studio",
+      "source": "./",
+      "description": "Make narrated explainer videos with explainer-studio."
+    }
+  ]
+}
