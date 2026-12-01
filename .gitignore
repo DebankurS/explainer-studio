@@ -21,3 +21,7 @@ voice_kit/tools/
 CLAUDE.local.md
 config.env
 docs/private/
+
+**/node_modules/
+videos/*/public/timeline.json
+videos/*/public/captions.json

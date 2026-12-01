@@ -6,9 +6,10 @@ SCENE_FILE = videos/$(video)/$(video).py
 SCENE_CLASS = $(shell sed -n 's/^class \([A-Za-z0-9_]*\)(NarratedScene).*/\1/p' $(SCENE_FILE) 2>/dev/null | head -1)
 REMOTE = ssh $(GPU_HOST) 'export PATH=$$HOME/.local/bin:$$PATH; cd $(GPU_DIR) &&
 NEED_GPU = @[ -n "$(GPU_HOST)" ] || { echo "set GPU_HOST in config.env (any SSH-reachable Linux machine with an NVIDIA GPU)"; exit 1; }
+IS_REMOTION = $(wildcard videos/$(video)/package.json)
 NEED_VERSION = @[ -n "$(version)" ] || { echo "usage: make $@ version=v2 ..."; exit 1; }
 
-.PHONY: help setup models new draft narrate render voiceover redo session record deploy-gpu voice-process train train-status train-eval lint format check
+.PHONY: help setup models new draft narrate render voiceover studio sheet redo session record deploy-gpu voice-process train train-status train-eval lint format check
 
 help:
 	@echo "Setup"
@@ -24,7 +25,14 @@ help:
 	@echo "  make redo video=<name> match=\"<phrase>\"   new take of the lines containing <phrase> (works for both styles)"
 	@echo "Videos (voice-over only, any visual style)"
 	@echo "  make new name=<name> style=voiceover"
-	@echo "  make voiceover video=<name>        voiceover.wav + timeline.json + subtitles.srt"
+	@echo "  make voiceover video=<name>        voiceover.wav + timeline.json (with word times) + subtitles.srt + captions.json"
+	@echo "Videos (Remotion style: React visuals timed to the voice-over)"
+	@echo "  make new name=<name> style=remotion   Remotion project + script.md"
+	@echo "  make voiceover video=<name>        narration, copied into the project's public/"
+	@echo "  make studio video=<name>           live preview (long-running)"
+	@echo "  make draft video=<name> | make render video=<name>"
+	@echo "Checking"
+	@echo "  make sheet video=<name> [every=5] [file=<mp4>]   contact sheets of the newest render, plus duration and audio"
 	@echo "Voice model (training runs on the GPU host over SSH)"
 	@echo "  make session name=02_general [packs=\"core numbers\"] [talk=4]   new recording session (mostly free talk)"
 	@echo "  make record session=02_general take=<id> [mic=change]   record one take with level check (e.g. part1, freetalk_story)"
@@ -52,16 +60,33 @@ new:
 
 draft:
 	@[ -n "$(video)" ] || { echo "usage: make draft video=<name>"; exit 1; }
+ifneq ($(IS_REMOTION),)
+	cd videos/$(video) && npx remotion render Video out/draft.mp4 --scale=0.25 --jpeg-quality=60 --log=error
+else
 	cd videos/$(video) && $(TEX) uv run manim -ql --disable_caching $(video).py $(SCENE_CLASS)
+endif
 
 narrate:
 	@[ -n "$(video)" ] || { echo "usage: make narrate video=<name>"; exit 1; }
+	@[ -z "$(IS_REMOTION)$(wildcard videos/$(video)/script.md)" ] || { echo "videos/$(video) is narrated from script.md: use make voiceover video=$(video)"; exit 1; }
 	$(if $(fresh),rm -f videos/$(video)/voice/*.wav,)
 	scripts/narrate.sh $(SCENE_FILE) $(SCENE_CLASS)
 
 render:
 	@[ -n "$(video)" ] || { echo "usage: make render video=<name>"; exit 1; }
+ifneq ($(IS_REMOTION),)
+	cd videos/$(video) && npx remotion render Video out/$(video).mp4 --log=error
+else
 	cd videos/$(video) && $(TEX) uv run manim -r 1920,1080 --frame_rate 30 $(video).py $(SCENE_CLASS)
+endif
+
+studio:
+	@[ -n "$(IS_REMOTION)" ] || { echo "usage: make studio video=<name> (Remotion-style videos only)"; exit 1; }
+	cd videos/$(video) && npx remotion studio
+
+sheet:
+	@[ -n "$(video)" ] || { echo "usage: make sheet video=<name> [every=5] [file=<mp4>]"; exit 1; }
+	scripts/sheet.sh $(video) "$(file)" $(or $(every),5)
 
 voiceover:
 	@[ -n "$(video)" ] || { echo "usage: make voiceover video=<name> [publish=1]"; exit 1; }

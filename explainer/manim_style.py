@@ -2,13 +2,36 @@ import sys
 from contextlib import contextmanager
 from pathlib import Path
 
-from manim import FadeOut, Scene
+from manim import FadeOut, MathTex, Scene, SingleStringMathTex, Tex, Text, config
 
 from explainer.voice import VOICE_MINE, tts
+from explainer.words import estimate_words, load_words, norm
+
+SAFE_MARGIN = 0.5
+MIN_FONT_SIZE = 24
+
+
+class Line(float):
+    def __new__(cls, duration, scene, start, words):
+        line = super().__new__(cls, duration)
+        line.scene, line.start, line.words = scene, start, words
+        return line
+
+    def at(self, word, n=1):
+        hits = [w for w in self.words if norm(w["text"]) == norm(word)]
+        if len(hits) < n:
+            raise ValueError(f"{word!r} (occurrence {n}) is not in the line: {' '.join(w['text'] for w in self.words)}")
+        return hits[n - 1]["start"]
+
+    def cue(self, word, n=1):
+        left = self.at(word, n) - (self.scene.renderer.time - self.start)
+        if left > 0.02:
+            self.scene.wait(left)
 
 
 class NarratedScene(Scene):
     VOICE = VOICE_MINE
+    CHECK_LAYOUT = True
 
     @property
     def voice_dir(self):
@@ -19,8 +42,11 @@ class NarratedScene(Scene):
         path, duration = tts(text, self.VOICE, self.voice_dir)
         if path:
             self.add_sound(path)
+        words = (load_words(path) if path else None) or estimate_words(text, duration)
         start = self.renderer.time
-        yield duration
+        yield Line(duration, self, start, words)
+        if self.CHECK_LAYOUT:
+            self.check_layout(text)
         left = duration + pad - (self.renderer.time - start)
         if left > 0.05:
             self.wait(left)
@@ -30,3 +56,34 @@ class NarratedScene(Scene):
         if mobs:
             self.play(*[FadeOut(m) for m in mobs], run_time=run_time)
         self.clear()
+
+    def check_layout(self, line):
+        reported = self.__dict__.setdefault("_layout_reported", set())
+        half_w, half_h = config.frame_width / 2 - SAFE_MARGIN, config.frame_height / 2 - SAFE_MARGIN
+        outside, small = [], []
+        for top in self.mobjects:
+            for mob in top.get_family():
+                if not isinstance(mob, Text | MathTex | Tex | SingleStringMathTex) or id(mob) in reported:
+                    continue
+                if not any(m.has_points() and (m.get_fill_opacity() > 0 or m.get_stroke_opacity() > 0) for m in mob.get_family()):
+                    continue
+                label = repr(str(getattr(mob, "original_text", None) or getattr(mob, "tex_string", None) or type(mob).__name__)[:30])
+                over = max(
+                    mob.get_right()[0] - half_w, -half_w - mob.get_left()[0], mob.get_top()[1] - half_h, -half_h - mob.get_bottom()[1]
+                )
+                if over > 0.01:
+                    outside.append(f"{label} by {over:.2f}")
+                if mob.font_size < MIN_FONT_SIZE - 0.5:
+                    small.append((mob.font_size, label))
+                if over > 0.01 or mob.font_size < MIN_FONT_SIZE - 0.5:
+                    reported.update(id(m) for m in mob.get_family())
+        problems = []
+        if outside:
+            problems.append(
+                f"outside the safe area: {', '.join(outside[:3])}" + (f" (+{len(outside) - 3} more)" if len(outside) > 3 else "")
+            )
+        if small:
+            size, label = min(small)
+            problems.append(f"{len(small)} text(s) below font_size {MIN_FONT_SIZE} (smallest {size:.0f}: {label})")
+        if problems:
+            print(f"layout [{line[:45]!r}]: " + "; ".join(problems), file=sys.stderr)

@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Remotion style, word timing, layout checks
+- **Remotion style:** `make new name=<n> style=remotion` scaffolds a Remotion project that plays the voice-over. Each narration line becomes a `<Sequence>`, scenes are matched to lines by phrase in `src/scenes.tsx`, and the video re-times itself when the narration changes. `make studio`, `make draft` and `make render` work for it.
+- **Word timing:** narration now gets per-word times from Whisper (DTW token timestamps, `explainer words`). `timeline.json` gains a `words` list, and `captions.json` holds word-level captions in Remotion's `Caption` format.
+- **Word cues in Manim:** `with self.vo(...) as line:` and `line.cue("word")` start an animation exactly when a word is spoken.
+- **Layout checks in Manim:** every `vo()` block warns about text outside a 0.5-unit safe margin or below `font_size` 24.
+- **`make sheet video=<n>`** makes contact sheets of the newest render and prints its duration and audio track, replacing the hand-typed ffmpeg command.
+- The voice-over template's "Explain the next idea." line failed Kokoro verification; it's reworded.
+
 ### Getting started without a GPU
 - **Kokoro starter voice** (`kokoro:af_heart`, Apache-2.0) runs locally on the CPU and is the default for new setups, so a narrated video works on day one, with no GPU and no training.
 - `make models` downloads Whisper and Kokoro (`training=1` adds the DeepFilterNet denoiser).

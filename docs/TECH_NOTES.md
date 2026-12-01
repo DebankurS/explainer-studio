@@ -64,7 +64,8 @@ The package is installed editable through `[build-system]` hatchling in `pyproje
 | Module | Depends on | Role |
 |---|---|---|
 | `explainer/voice.py` | numpy, soundfile (no Manim) | **voice core**, independent of visual style: config, voice strings, `tts()` cache, script parsing, voice-over assembly |
-| `explainer/manim_style.py` | manim | `NarratedScene`, the Manim adapter |
+| `explainer/manim_style.py` | manim | `NarratedScene`, the Manim adapter: `vo()` yields a `Line` with word cues, and checks the layout |
+| `explainer/words.py` | numpy, soundfile, whisper-cli (no Manim) | word timing: Whisper DTW token times (`-dtw large.v3.turbo -nfa`) grouped into words, aligned to the script's words with difflib, cached as `voice/<key>.words.json` |
 | `explainer/cli.py` | voice core | `explainer collect` and `explainer assemble` for the voice-over style |
 | `explainer/__init__.py` | — | re-exports the voice core; `NarratedScene` loads lazily, so importing `explainer` doesn't require Manim |
 
@@ -76,6 +77,12 @@ The package is installed editable through `[build-system]` hatchling in `pyproje
   - `voiceover.wav` (16-bit);
   - `timeline.json`: `[{index, start, end, text, file}]`, times in seconds from the start of the track;
   - `subtitles.srt`: one cue per line, `HH:MM:SS,mmm`.
+
+### Word timing (`explainer/words.py`)
+
+- `tts()` records `voice/index.json` (`{key: text}`), so every cached clip knows its text. `explainer words <voice_dir>` (run at the end of `scripts/narrate.sh`) adds `<key>.words.json` to clips that lack it.
+- Whisper's default segment timestamps (`-ml 1`) lag by about one word, so token-level DTW times are used instead. A word's end is its last token's DTW time, its start is the previous word's end, and the first word starts where the audio first rises above -50 dBFS.
+- Script words are aligned to heard words with `difflib`. Words Whisper wrote differently ("voice-over" and "voiceover") or missed get times spread across the gap by character count. Lines without word files (no Whisper model) get estimated times.
 
 ### `NarratedScene(Scene)`
 
