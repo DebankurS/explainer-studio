@@ -3,7 +3,10 @@ import json
 import sys
 from pathlib import Path
 
+import soundfile as sf
+
 from explainer.voice import VOICE_MINE, VOICE_PUBLISH, assemble, collect, parse_script, retake
+from explainer.words import ensure_words, load_words, whisper_available
 
 
 def video_lines(video_dir):
@@ -14,6 +17,26 @@ def video_lines(video_dir):
     if recorded.exists():
         return json.loads(recorded.read_text())
     return None
+
+
+def add_words(voice_dir):
+    index_path = voice_dir / "index.json"
+    index = json.loads(index_path.read_text()) if index_path.exists() else {}
+    todo = [(voice_dir / f"{key}.wav", text) for key, text in index.items() if (voice_dir / f"{key}.wav").exists()]
+    todo = [(wav, text) for wav, text in todo if load_words(wav) is None]
+    if not todo:
+        print("word timings up to date")
+        return 0
+    if not whisper_available():
+        print(
+            f"{len(todo)} lines without word timings; whisper-cli or its model is missing (make models), so word times are estimated",
+            file=sys.stderr,
+        )
+        return 0
+    for wav, text in todo:
+        ensure_words(wav, text, sf.info(str(wav)).duration)
+    print(f"word timings added for {len(todo)} lines")
+    return 0
 
 
 def main(argv=None):
@@ -32,7 +55,11 @@ def main(argv=None):
     p.add_argument("video_dir", type=Path, help="videos/<name>")
     p.add_argument("match", help="case-insensitive text that the lines to retake contain")
     p.add_argument("--publish", action="store_true", help="the video uses EXPLAINER_PUBLISH_VOICE")
+    p = sub.add_parser("words", help="add Whisper word timings to every narrated line that lacks them")
+    p.add_argument("voice_dir", type=Path, help="videos/<name>/voice")
     args = parser.parse_args(argv)
+    if args.command == "words":
+        return add_words(args.voice_dir)
     voice = VOICE_PUBLISH if args.publish else VOICE_MINE
 
     if args.command == "redo":

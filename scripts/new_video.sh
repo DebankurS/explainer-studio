@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-NAME="${1:?usage: scripts/new_video.sh <name> [manim|voiceover]}"
+NAME="${1:?usage: scripts/new_video.sh <name> [manim|voiceover|remotion]}"
 STYLE="${2:-manim}"
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 DIR="$REPO/videos/$NAME"
@@ -26,6 +26,20 @@ case "$STYLE" in
     echo "next:"
     echo "  make voiceover video=$NAME          # voiceover.wav + timeline.json + subtitles.srt in videos/$NAME/out/"
     ;;
+  remotion)
+    command -v npm > /dev/null || { rmdir "$DIR"; echo "the remotion style needs Node.js 20.19+ (npm)" >&2; exit 1; }
+    cp -R "$REPO/templates/remotion/." "$DIR/"
+    sed -i.bak "s/NAME/$NAME/g" "$DIR/package.json" && rm "$DIR/package.json.bak"
+    sed -e "s/TITLE/$NAME/" "$REPO/templates/voiceover/script.md" > "$DIR/script.md"
+    mkdir -p "$DIR/public"
+    (cd "$DIR" && npm install --no-fund --no-audit --loglevel=error)
+    echo "created videos/$NAME (Remotion project + script.md)"
+    echo "next:"
+    echo "  make voiceover video=$NAME          # narration + timeline, copied into public/"
+    echo "  make studio video=$NAME             # live preview"
+    echo "  make draft video=$NAME              # quick low-res render"
+    echo "  make render video=$NAME             # final 1080p in videos/$NAME/out/$NAME.mp4"
+    ;;
   *)
-    rmdir "$DIR"; echo "style must be manim or voiceover" >&2; exit 1 ;;
+    rmdir "$DIR"; echo "style must be manim, voiceover or remotion" >&2; exit 1 ;;
 esac

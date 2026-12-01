@@ -8,6 +8,8 @@ from pathlib import Path
 import numpy as np
 import soundfile as sf
 
+from explainer.words import estimate_words, load_words
+
 CONFIG_FILE = Path(__file__).resolve().parents[1] / "config.env"
 ENGINES = ("kokoro", "mine", "chatterbox")
 LOCAL_ENGINES = ("kokoro",)
@@ -69,12 +71,21 @@ def record_line(voice_dir, text):
         path.write_text(json.dumps(lines, indent=1, ensure_ascii=False))
 
 
+def record_key(voice_dir, key, text):
+    path = Path(voice_dir) / "index.json"
+    index = json.loads(path.read_text()) if path.exists() else {}
+    if index.get(key) != text:
+        index[key] = text
+        path.write_text(json.dumps(index, indent=1, ensure_ascii=False))
+
+
 def tts(text, voice, voice_dir):
     voice_dir = Path(voice_dir)
     voice_dir.mkdir(exist_ok=True)
     record_line(voice_dir, text)
     take = load_takes(voice_dir).get(text, 0)
     key = line_key(text, voice, take)
+    record_key(voice_dir, key, text)
     path = voice_dir / f"{key}.wav"
     if path.exists():
         with wave.open(str(path)) as w:
@@ -165,8 +176,16 @@ def assemble(script, voice, voice_dir, out_dir, gap=0.6, lead=0.5):
         if rate != sr:
             raise ValueError(f"mixed sample rates ({rate} vs {sr}); use one voice per script")
         duration = len(audio) / sr
+        words = load_words(path) or estimate_words(entry["text"], duration)
         timeline.append(
-            {"index": len(timeline) + 1, "start": round(t, 3), "end": round(t + duration, 3), "text": entry["text"], "file": path.name}
+            {
+                "index": len(timeline) + 1,
+                "start": round(t, 3),
+                "end": round(t + duration, 3),
+                "text": entry["text"],
+                "file": path.name,
+                "words": [{**w, "start": round(t + w["start"], 3), "end": round(t + w["end"], 3)} for w in words],
+            }
         )
         chunks.append(("audio", audio))
         t += duration + gap
@@ -183,4 +202,16 @@ def assemble(script, voice, voice_dir, out_dir, gap=0.6, lead=0.5):
     (out_dir / "timeline.json").write_text(json.dumps(timeline, indent=1))
     srt = [f"{e['index']}\n{srt_time(e['start'])} --> {srt_time(e['end'])}\n{e['text']}\n" for e in timeline]
     (out_dir / "subtitles.srt").write_text("\n".join(srt))
+    (out_dir / "captions.json").write_text(json.dumps(captions(timeline), indent=1, ensure_ascii=False))
     return out_dir, len(timeline), len(track) / sr
+
+
+def captions(timeline):
+    out = []
+    for entry in timeline:
+        for i, w in enumerate(entry["words"]):
+            ms = (round(w["start"] * 1000), round(w["end"] * 1000))
+            out.append({"text": (" " if i else "") + w["text"], "startMs": ms[0], "endMs": ms[1], "timestampMs": ms[0], "confidence": None})
+        if out:
+            out[-1]["pageBreakAfter"] = True
+    return out

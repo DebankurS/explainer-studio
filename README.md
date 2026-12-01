@@ -187,13 +187,15 @@ Two more engines, **Orpheus 3B** (LoRA fine-tuning) and **Dia 1.6B** (zero-shot 
 | `make setup` | install dependencies, create `config.env` |
 | `make models [training=1]` | download Whisper and the Kokoro starter voice (plus the denoiser for training) |
 | `make deploy-gpu` | set up or update the GPU host |
-| `make new name=<n> [style=voiceover]` | scaffold a new video |
-| `make draft video=<n>` | quick silent preview (Manim) |
+| `make new name=<n> [style=voiceover\|remotion]` | scaffold a new video |
+| `make draft video=<n>` | quick preview (Manim: silent 480p; Remotion: quarter size) |
 | `make narrate video=<n>` | generate and verify narration (Manim) |
-| `make render video=<n>` | final 1080p render (Manim) |
+| `make render video=<n>` | final 1080p render (Manim or Remotion) |
+| `make studio video=<n>` | live Remotion Studio preview |
+| `make sheet video=<n> [every=5]` | contact sheets of the newest render, plus its duration and audio |
 | `make redo video=<n> match="<phrase>"` | new take (new seed) of just the lines containing the phrase; both styles |
 | `make narrate video=<n> fresh=1` | regenerate every line |
-| `make voiceover video=<n> [publish=1]` | voice-over track, timeline, and subtitles |
+| `make voiceover video=<n> [publish=1]` | voice-over track, timeline with word times, subtitles, and word-level captions |
 | `make session name=<n> [packs=… talk=…]` | new recording session script: mostly free-talk prompts plus short packs |
 | `make record session=<n> take=<id>` | record one take from your mic, with an instant level check (Audacity optional) |
 | `make voice-process` | recording sessions → training clips |
@@ -235,6 +237,7 @@ This project's code is released under the **[MIT License](LICENSE)**: use, modif
 | DeepFilterNet | MIT / Apache-2.0 | ✅ |
 | Resemblyzer | Apache-2.0 | ✅ |
 | Manim | MIT | ✅ |
+| Remotion (optional style) | Remotion Licence | ✅ free for individuals and companies of up to 3 people; bigger companies need a paid licence |
 
 For monetised videos, use Kokoro or Chatterbox (set as `EXPLAINER_PUBLISH_VOICE`). Voice recordings, clips, and checkpoints are excluded by `.gitignore`; never publish them. They're personal biometric data.
 

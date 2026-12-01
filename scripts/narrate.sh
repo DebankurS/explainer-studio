@@ -66,6 +66,7 @@ if [[ -f "$PENDING" ]]; then
 else
   echo "all narration already cached"
 fi
+uv run --project "$REPO" explainer words "$VIDEO_DIR/voice"
 
 case "$TARGET" in
   *.py)
@@ -74,5 +75,10 @@ case "$TARGET" in
     ;;
   *.md)
     uv run --project "$REPO" explainer assemble "$TARGET" $PUBLISH
+    if [[ -f "$VIDEO_DIR/package.json" ]]; then
+      mkdir -p "$VIDEO_DIR/public"
+      cp "$VIDEO_DIR/out/voiceover.wav" "$VIDEO_DIR/out/timeline.json" "$VIDEO_DIR/out/captions.json" "$VIDEO_DIR/public/"
+      echo "copied voiceover.wav, timeline.json, captions.json into public/"
+    fi
     ;;
 esac

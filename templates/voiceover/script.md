@@ -9,6 +9,6 @@ Explain the first idea here. Keep each paragraph to one to four short sentences.
 
 [pause 1.0]
 
-Explain the next idea.
+Then explain the next idea, one step at a time.
 
 End with the single thing you want the viewer to remember.
