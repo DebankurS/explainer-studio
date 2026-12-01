@@ -112,6 +112,21 @@ There's also an installable skill for skill-aware agents:
 npx skills add DebankurS/explainer-studio --skill make-explainer-video
 ```
 
+In Claude Code, you can install it as a plugin instead:
+
+```
+/plugin install explainer-studio --marketplace DebankurS/explainer-studio
+```
+
+On Claude Code versions before 2.1.275, add the marketplace first, then install:
+
+```
+/plugin marketplace add DebankurS/explainer-studio
+/plugin install explainer-studio@explainer-studio
+```
+
+The plugin brings in the skill. Videos are still made in a clone of this repo (with `make setup` and `make models`), and the skill offers to clone it if you aren't in one.
+
 Then just ask. For example:
 
 > *Make a 3-minute Manim explainer on how gradient descent works, for beginners. Show me the script before building the animations.*
