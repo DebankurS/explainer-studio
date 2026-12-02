@@ -104,7 +104,7 @@ Then record, train, and switch. See [Your voice](#your-voice).
 
 ## Use it with an AI agent
 
-The repo is set up for AI coding agents. [`AGENTS.md`](AGENTS.md) is a step-by-step playbook for every style (script, narration, visuals, a draft and frame check, then render) with quality gates that Claude Code, Codex, Cursor, Gemini CLI, and others read automatically.
+The repo is set up for AI coding agents. [`AGENTS.md`](AGENTS.md) is a step-by-step playbook for Manim, Remotion and voice-over (script, narration and visuals, a draft and frame check, then render) with quality gates that Claude Code, Codex, Cursor, Gemini CLI, and others read automatically.
 
 There's also an installable skill for skill-aware agents:
 

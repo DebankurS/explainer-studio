@@ -1,12 +1,19 @@
 {
-  "version": 2,
   "skills": {
     "manimce-best-practices": {
-      "source": "adithya-s-k/manim_skill",
       "commit": "cef045011722d285692e3381d12d4d637da56e18",
-      "sourceType": "github",
+      "computedHash": "72d195ae744e610814cc951fd3475a392d9c2dd47e0cc6d0af97874cf9bd85bc",
       "skillPath": "skills/manimce-best-practices/SKILL.md",
-      "computedHash": "72d195ae744e610814cc951fd3475a392d9c2dd47e0cc6d0af97874cf9bd85bc"
+      "source": "adithya-s-k/manim_skill",
+      "sourceType": "github"
+    },
+    "remotion-best-practices": {
+      "commit": "10b5cd071dbddba63e0cf14f651a0dea529eae53",
+      "computedHash": "a3fa3a2e4dec900c3d77face87276c75888da901cf65f4c3ce5581ce7880f521",
+      "skillPath": "skills/remotion-best-practices/SKILL.md",
+      "source": "remotion-dev/skills",
+      "sourceType": "github"
     }
-  }
+  },
+  "version": 2
 }
