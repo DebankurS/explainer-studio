@@ -9,7 +9,8 @@
 
 ## Voice model operations (GPU host)
 
-- Recording sessions live in `voice_kit/sessions/NN_name/`; `make voice-process` turns all of them into `voice_kit/clips/`.
-- Retraining is versioned (`train.sh vK` on the GPU host). Always run `export_trained.py` before evaluating or using an F5 checkpoint; raw checkpoints load barely-changed EMA weights.
-- The owner chooses voices by ear. Shortlist with scores (`eval_ckpts.py`, `score_dir.py`, `verify.py`), then play samples on request.
+- Recording: `make session name=NN_name` creates `voice_kit/sessions/NN_name/`, `make record session=NN_name take=<id>` records a take, and `make voice-process` turns all sessions into `voice_kit/clips/`.
+- Retraining is versioned: `make train version=vK` syncs clips and starts `train.sh` on the GPU host in the background; `make train-status version=vK` shows progress and checkpoints.
+- Evaluate with `make train-eval version=vK ckpts="..."`: it runs `export_trained.py` then `eval_ckpts.py` and copies samples to `voice_kit/generated/eval/`. Never evaluate or use a raw F5 checkpoint without exporting it first; raw checkpoints load barely-changed EMA weights.
+- The owner chooses voices by ear. Shortlist with scores (`make train-eval`, `score_dir.py`, `verify.py`), then play samples on request.
 - Set up or update the GPU host with `make deploy-gpu`. Don't use `pgrep -f <name>` inside `ssh '...'`, because it matches its own command line.
