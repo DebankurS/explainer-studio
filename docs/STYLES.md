@@ -32,6 +32,14 @@ make render video=my_topic
 
 Each `vo()` block also checks the layout: text outside a 0.5-unit safe margin, or with an effective `font_size` below 24, prints one `layout [...]` warning per line. Set `CHECK_LAYOUT = False` on the scene to silence it.
 
+Authoring rules:
+- One method per chapter, called from `construct()`, with `self.clear_scene()` between chapters.
+- Keep the animation time inside a `vo()` block shorter than its line (about 2.6 words per second).
+- `Text(..., disable_ligatures=True)` always, and `MathTex` for math (never Unicode subscripts in `Text`). `MathTex` needs LaTeX (MacTeX on macOS; the Makefile adds `/Library/TeX/texbin` to `PATH`).
+- Lay out rows with `VGroup(...).arrange(RIGHT, buff=...)`, never fixed x positions; long words collide.
+- Font sizes: 48+ for titles, 32+ for body, 24+ for anything. Check the effective size after `.scale()`.
+- Reuse the helpers in `videos/attention/attention.py` (vectors, matrices, bubbles, token rows).
+
 ## Remotion style
 
 ```bash
@@ -47,6 +55,13 @@ make render video=my_topic
 - The `Video` composition loads `timeline.json` in `calculateMetadata`, sets its length from the narration, and places one `<Sequence>` per line. `src/scenes.tsx` maps a phrase from a line to the component that draws it; other lines get a word-by-word title. Scene props carry the line with times relative to the scene, and `cue(line, "word", fps)` returns a word's frame.
 - `make studio` runs Remotion Studio; `make draft` renders at quarter size; `make render` writes `out/my_topic.mp4`.
 - Remotion's licence: free for individuals and companies of up to 3 people; bigger companies need a paid licence.
+
+Authoring rules:
+- Narrate first: scenes are timed from the real audio, so rerun `make voiceover` after rewording a line and the scenes re-time automatically.
+- Animate only with `useCurrentFrame()` and `interpolate()`, never CSS transitions.
+- At 1920×1080, keep text at least 100 px from the edges, headlines 84 px or larger and body text 56 px or larger.
+- Set `showCaptions: true` in `src/Root.tsx` for word-highlighted captions.
+- If the `remotion-best-practices` skill is installed (`npx skills add remotion-dev/skills`), use it.
 
 ## Voice-over style
 

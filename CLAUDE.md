@@ -4,5 +4,5 @@
 
 ## Claude Code specifics
 
-- The Manim skill is pinned in `skills-lock.json`; install it and use it for Manim work. The repo's own skill, `skills/make-explainer-video/`, wraps the playbook above.
+- Use the skill for the style you're building: `manimce-best-practices` (pinned in `skills-lock.json`) for Manim, `remotion-best-practices` for Remotion if installed. `skills/make-explainer-video/` wraps the playbook above.
 - Machine-specific notes, if present, are in `CLAUDE.local.md` (git-ignored). Follow them, and never copy them into committed files.

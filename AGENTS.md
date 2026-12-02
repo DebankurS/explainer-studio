@@ -1,136 +1,36 @@
 # AGENTS.md
 
-Instructions for AI coding agents (Claude Code, Codex, Cursor, Gemini CLI, and others) working in **explainer-studio**: a platform that turns a script into a narrated video. Read this file first, then `README.md` for the human-facing overview.
+Instructions for AI coding agents (Claude Code, Codex, Cursor, Gemini CLI, and others) working in **explainer-studio**: a platform that turns a script into a narrated video. `README.md` is the human-facing overview.
 
-## What you can build here
+## Styles
 
 | Style | Output | Use it for |
 |---|---|---|
-| **Manim** | a rendered `.mp4`: animations timed to narration | math, ML, algorithms, anything you can draw |
-| **Remotion** | a rendered `.mp4`: React scenes timed to narration | kinetic text, UI and product demos, charts, web-style motion graphics |
-| **Voice-over** | `voiceover.wav` + `timeline.json` + `subtitles.srt` + `captions.json` | slides, screen recordings, any visuals the user makes elsewhere |
+| **Manim** | `.mp4`: Python animations timed to narration | math, ML, algorithms, diagrams |
+| **Remotion** | `.mp4`: React scenes timed to narration | kinetic text, UI and product demos, charts, web-style motion |
+| **Voice-over** | `voiceover.wav`, `timeline.json`, `subtitles.srt`, `captions.json` | slides, screen recordings, visuals made elsewhere |
 
-The voice comes from `config.env` (`EXPLAINER_VOICE`). If there's no config, it's **Kokoro**, which runs locally on the CPU and needs nothing beyond `make models`. Some users have their own fine-tuned voice on a GPU host; the commands are the same either way.
+Each style's commands, APIs and authoring rules are in `docs/STYLES.md`. Read the section for your style before building visuals. The voice comes from `EXPLAINER_VOICE` in `config.env` (Kokoro by default, on the CPU); the commands are the same for every voice.
 
-## Setup check (do this first)
+## Setup
 
-```bash
-make setup
-make models
-make check
-```
-
-- `make setup` runs `uv sync` and creates `config.env` if it's missing.
-- `make models` downloads the Whisper model (verification) and the Kokoro starter voice.
-- `make check` must pass.
-
-LaTeX is required for `MathTex`. On macOS that's MacTeX, and the Makefile already adds `/Library/TeX/texbin` to `PATH`. If `latex` is missing, tell the user to install it; don't try to work around it.
+`make setup`, `make models`, then `make check`, which must pass. Manim needs LaTeX and Remotion needs Node.js 20.19+; if one is missing, tell the user rather than working around it.
 
 ## Playbook: "Make a video about X"
 
-Work through these steps in order. **Don't skip the quality gates (🔍).**
+Don't skip the quality gates (🔍).
 
-### 1. Plan the script
+1. **Plan.** Choose the style, length and audience. Write the narration first: short paragraphs, one idea each, about 150 words per minute, conversational. Spell symbols the way they're spoken ("W Q", "x squared"). 🔍 Show the user the outline if they're around.
+2. **Scaffold.** `make new name=<topic> [style=remotion|voiceover]` (Manim is the default).
+3. **Narrate and build.**
+   - Manim: write the scene with `with self.vo("…") as line:` blocks, using `line.cue("word")` to land animations on words. Narrate after the draft looks right.
+   - Remotion and voice-over: write `script.md`, then run `make voiceover video=<topic>` first, because the visuals are timed from the real audio.
+   - 🔍 Narration (`make narrate` or `make voiceover`) must end with `[]`, meaning every line passed Whisper verification. Reword failed lines and rerun; only changed lines regenerate.
+4. **Draft and look.** `make draft video=<topic>`, then `make sheet video=<topic>`, and view the sheets in `videos/<topic>/out/sheets/`. 🔍 Fix overlapping, clipped, tiny or empty frames, plus any `layout [...]` warnings, until it's clean.
+5. **Render.** `make render video=<topic>`. 🔍 Sheet it again and confirm the duration and audio track it prints.
+6. **Hand over** the output path, the duration, and anything you weren't sure about. Don't open or play files unless asked.
 
-- Ask, or decide, the style (Manim by default for math and diagrams; Remotion for text-heavy, UI or web-style motion), the target length, and the audience.
-- Write the narration first, as a list of short paragraphs. Each paragraph is one narration line: 1–4 sentences, one idea.
-- Write for the ear: conversational, concrete, and "Here's the thing…"-style transitions. About 150 words per minute.
-- **Spell symbols the way they're spoken:** "W Q", "root d k", "x squared". The voice reads text literally.
-- 🔍 Show the user the script outline before building visuals, if they're available to review it.
-
-### 2a. Manim style
-
-```bash
-make new name=<topic>
-```
-
-This creates `videos/<topic>/<topic>.py`, a `NarratedScene` subclass.
-
-- One method per chapter, called from `construct()`, with `self.clear_scene()` between chapters.
-- Each narration line goes in a block. The animations inside it play during the line, and the block waits for the line to end:
-  ```python
-  with self.vo("The dot product measures how aligned two vectors are."):
-      self.play(GrowArrow(arrow), run_time=1.5)
-  ```
-- Keep the animation time inside a block shorter than the line (about 2.6 words per second).
-- To land an animation on a spoken word, cue it. `vo()` yields the line, and `line.cue("word")` waits until that word is spoken (`line.cue("word", 2)` for its second occurrence):
-  ```python
-  with self.vo("Softmax turns these scores into weights.") as line:
-      self.play(Write(scores))
-      line.cue("weights")
-      self.play(TransformMatchingTex(scores, weights))
-  ```
-  Word times come from Whisper after `make narrate`; drafts estimate them.
-- Reuse the helpers in `videos/attention/attention.py` (vectors, matrices, bubbles, token rows) instead of reinventing them.
-- `Text(..., disable_ligatures=True)` always, and `MathTex` for math (never Unicode subscripts in `Text`).
-- Lay out rows with `VGroup(...).arrange(RIGHT, buff=...)`, never fixed x positions; long words collide.
-- **Layout minimums:** keep text inside a 0.5-unit safe margin (about 70 px at 1080p), and use `font_size` 24 or more for any text (48+ for titles, 32+ for body). Check the effective size after `.scale()`. Drafts print a `layout [...]` warning for every line that breaks these rules; fix them all before narrating.
-
-```bash
-make draft video=<topic>
-```
-
-This renders a silent 480p draft at estimated timings.
-
-🔍 **Look at the frames before going further.** Make contact sheets and view them:
-
-```bash
-make sheet video=<topic>
-```
-
-It samples the newest render every 5 s (`every=2` for short videos) into 3×3 sheets in `videos/<topic>/out/sheets/`, and prints the duration and audio track. Check for overlapping text, labels running off screen, unreadable sizes, and empty frames. Fix and re-draft until it's clean, with no `layout` warnings.
-
-```bash
-make narrate video=<topic>
-make render video=<topic>
-```
-
-`make narrate` generates the voice for every line, trims leaks, and verifies with Whisper. 🔍 It must end with `[]` (no failed lines). If a line fails, reword it (usually an unusual word or symbol) and rerun; only failed or changed lines regenerate. `make render` then produces the final 1080p video.
-
-🔍 Run `make sheet video=<topic>` on the final render too, and confirm the duration and the audio track it prints.
-
-**Fixing individual lines.** The same text always produces the same audio (a fixed seed), so regenerating alone changes nothing.
-- **Bad take** (odd emphasis, glitch): `make redo video=<topic> match="<phrase from the line>"` gives only those lines a new take with a new seed, verifies them, and you re-render.
-- **Mispronounced word:** reword it, or spell it phonetically, then `make narrate`.
-- **Regenerate everything:** `make narrate video=<topic> fresh=1`.
-- Kokoro is deterministic: reword instead of redoing.
-
-### 2b. Remotion style
-
-Needs Node.js 20.19+. Narration comes first here, because the scenes are timed from the real audio.
-
-```bash
-make new name=<topic> style=remotion
-```
-
-This creates `videos/<topic>/`: a Remotion project plus `script.md` (same format as the voice-over style below).
-
-1. Write `script.md`, then run `make voiceover video=<topic>`. 🔍 It must verify cleanly. It copies `voiceover.wav`, `timeline.json` and `captions.json` into `public/`.
-2. Build scenes in `src/scenes.tsx`. Each narration line is a `<Sequence>`; the `scenes` list maps a phrase from the line to a component (`{match: "softmax", component: Softmax}`), and unmatched lines get the default word-by-word title. Inside a scene, `line.words` times are relative to the scene, and `cue(line, "word", fps)` gives the frame a word is spoken on.
-3. Set `showCaptions: true` in `src/Root.tsx` for word-highlighted captions.
-4. Follow the Remotion rules: animate only with `useCurrentFrame()` and `interpolate()` (never CSS transitions); at 1920×1080 keep text at least 100 px from the edges, headlines 84 px or larger and body text 56 px or larger. If the `remotion-best-practices` skill is installed (`npx skills add remotion-dev/skills`), use it.
-5. `make studio video=<topic>` opens a live preview for the user (run it in the background). `make draft video=<topic>` renders a quarter-size draft; 🔍 `make sheet video=<topic>` and look.
-6. `make render video=<topic>` writes `videos/<topic>/out/<topic>.mp4`. 🔍 Sheet it again.
-
-Rewording a line changes the timeline: rerun `make voiceover`, and the scenes re-time automatically.
-
-### 2c. Voice-over style
-
-```bash
-make new name=<topic> style=voiceover
-```
-
-Write `videos/<topic>/script.md`: one paragraph per line, `# headings` and `<!-- comments -->` aren't spoken, and `[pause 1.5]` adds silence. Then:
-
-```bash
-make voiceover video=<topic>
-```
-
-🔍 This must verify cleanly too. It writes `videos/<topic>/out/voiceover.wav`, `timeline.json` (start and end of each line, plus a `words` list with each word's start and end), `subtitles.srt` (one cue per line), and `captions.json` (word-level, in Remotion's `Caption` format). Use the timeline to time slides or cuts in whatever tool makes the visuals.
-
-### 3. Hand over
-
-Tell the user the output path, the duration, and anything you weren't sure about. **Don't open or play files unless asked.**
+Fixing lines: the same text always gives the same audio. For a bad take, run `make redo video=<topic> match="<phrase>"`. For a mispronounced word, reword it or spell it phonetically. `fresh=1` regenerates everything. Kokoro is deterministic, so reword rather than redo.
 
 ## Voice model operations (GPU host)
 
@@ -145,20 +45,18 @@ Tell the user the output path, the duration, and anything you weren't sure about
 - **uv only:** `uv add`, `uv run`. Never pip, the system Python, or `uv pip install`.
 - Use `make` targets (`make help`). Run `make check` after code changes.
 - **Never commit** recordings, clips, checkpoints, generated audio or video, `config.env`, or `CLAUDE.local.md`. `.gitignore` covers them; don't override it.
-- **Voices:** only clone voices with the owner's consent. Never imitate a real person. For published or monetised videos, use `EXPLAINER_PUBLISH_VOICE` (`make voiceover ... publish=1`, or `VOICE = VOICE_PUBLISH` in a scene) and check the licence table in `README.md`.
+- **Voices:** only clone voices with the owner's consent. Never imitate a real person. For published or monetised videos, use the publish voice (`publish=1`, or `VOICE = VOICE_PUBLISH` in a Manim scene) and check the licence table in `README.md`.
 - Long jobs (training, renders) belong in the background. Wait on a command that exits when the job does.
-- Keep `explainer/voice.py` and `explainer/words.py` free of Manim imports, because other styles depend on them.
-- Remotion is free for individuals and companies of up to 3 people; bigger companies need a paid licence (remotion.dev/docs/license/pricing). Mention this when someone sets up the Remotion style for work.
+- Keep `explainer/voice.py` and `explainer/words.py` free of style-specific imports, because every style depends on them.
+- Remotion is free for individuals and companies of up to 3 people; bigger companies need a paid licence. Mention this when someone sets it up for work.
 - Code style: Ruff (`make format`), no code comments; explain in commit messages and docs.
 
 ## Where things are
 
 | Need | Look at |
 |---|---|
-| A worked Manim example | `videos/attention/attention.py` |
-| A voice-over example | `videos/hello_voiceover/script.md` |
-| The Remotion template | `templates/remotion/` (`src/scenes.tsx` is where scenes go) |
-| How styles work, and how to add one | `docs/STYLES.md` |
+| Style commands, APIs, authoring rules; adding a style | `docs/STYLES.md` |
+| Examples | `videos/attention/attention.py` (Manim), `videos/hello_voiceover/script.md` (voice-over), `templates/remotion/` (Remotion) |
 | Recording and training the owner's voice | `voice_kit/README.md` |
 | Internals, formats, troubleshooting | `docs/TECH_NOTES.md` |
 | Machine-specific notes (if present, never commit) | `CLAUDE.local.md` |
