@@ -1,6 +1,6 @@
 # Visual styles
 
-The voice pipeline doesn't care how the visuals are made. Every style produces narration the same way: script → your voice model on the GPU host → leak trimming → Whisper verification. Styles differ only in how the visuals are timed to that audio.
+The voice pipeline doesn't care how the visuals are made. Every style produces narration the same way: script → the configured voice (Kokoro on the CPU by default, or your own model on a GPU host) → leak trimming → Whisper verification. Styles differ only in how the visuals are timed to that audio.
 
 | Style | Status | Visuals made with | Timing comes from |
 |---|---|---|---|
@@ -71,7 +71,7 @@ Output (`out/`):
 | `subtitles.srt` | standard subtitles, one cue per line, ready for YouTube or any editor |
 | `captions.json` | word-level captions in Remotion's `Caption` format (`text`, `startMs`, `endMs`, `timestampMs`, `confidence`) |
 
-Use `make voiceover video=my_topic publish=1` to narrate with `EXPLAINER_PUBLISH_VOICE` (Chatterbox) for published work. See `videos/hello_voiceover/` for a working example.
+Use `make voiceover video=my_topic publish=1` to narrate with `EXPLAINER_PUBLISH_VOICE` (Kokoro by default, or Chatterbox for your own voice) for published work. See `videos/hello_voiceover/` for a working example.
 
 ## Adding a new style
 

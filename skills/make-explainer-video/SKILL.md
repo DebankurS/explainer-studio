@@ -1,7 +1,7 @@
 ---
 name: make-explainer-video
 description: |
-  Make a narrated explainer video with explainer-studio: plan a script, build Manim animations or a voice-over track, generate and verify narration, and render. Trigger when the user asks to make, script, narrate, or render an explainer, tutorial, or educational video, or mentions explainer-studio, NarratedScene, or `make narrate`.
+  Make a narrated explainer video with explainer-studio: plan a script, build Manim or Remotion visuals or a voice-over track, generate and verify narration, and render. Trigger when the user asks to make, script, narrate, or render an explainer, tutorial, or educational video, or mentions explainer-studio, NarratedScene, `make narrate`, or `make voiceover`.
 ---
 
 # Make an explainer video
