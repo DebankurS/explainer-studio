@@ -180,8 +180,8 @@ More on both, and on adding new styles: [`docs/STYLES.md`](docs/STYLES.md).
 
 1. **Record** a session: `make session name=02_general`, then `make record …` for each take. It's mostly unscripted free talk, about 10 minutes, with a level check after every take.
 2. **Process** it with `make voice-process`: denoise, transcribe, and cut it into verified clips.
-3. **Train** on the GPU host with `train.sh v1`: fine-tune F5-TTS, about 30 minutes on a 16 GB GPU.
-4. **Choose** a checkpoint: score each one, listen, and set `EXPLAINER_VOICE` in `config.env`.
+3. **Train** on the GPU host with `make train version=v1`: fine-tune F5-TTS, about 30 minutes on a 16 GB GPU. `make train-status version=v1` shows progress.
+4. **Choose** a checkpoint: `make train-eval version=v1 ckpts="…"` exports and scores them and copies the samples back; listen, then set `EXPLAINER_VOICE` in `config.env`.
 
 Every new recording session can feed a new model version. The full guide is [`voice_kit/README.md`](voice_kit/README.md).
 
