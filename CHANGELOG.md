@@ -17,6 +17,7 @@
 
 ### AI agents
 - `AGENTS.md`: a step-by-step playbook with quality gates for any coding agent. `CLAUDE.md` imports it.
+- `AGENTS.md` is now a short router: the shared workflow and rules stay in it, and the Manim, Remotion, voice-over and voice-model steps moved to `docs/agents/`, loaded only when an agent takes that path. The skill points to `AGENTS.md` instead of restating it.
 - An installable skill, `skills/make-explainer-video` (`npx skills add DebankurS/explainer-studio --skill make-explainer-video`).
 - A Claude Code plugin and marketplace (`.claude-plugin/`) that carries the same skill (`/plugin install explainer-studio --marketplace DebankurS/explainer-studio`).
 - Example prompts in the README.
