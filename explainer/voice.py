@@ -14,7 +14,7 @@ CONFIG_FILE = Path(__file__).resolve().parents[1] / "config.env"
 ENGINES = ("kokoro", "mine", "chatterbox")
 LOCAL_ENGINES = ("kokoro",)
 STARTER_VOICE = "kokoro:af_heart"
-WORDS_PER_SECOND = 2.6
+WORDS_PER_SECOND = 2.3
 PAUSE = re.compile(r"^\[pause\s+([0-9.]+)\s*s?\]$", re.IGNORECASE)
 
 
