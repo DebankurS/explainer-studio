@@ -59,13 +59,16 @@ jobs:
 
             Run the sync-agent-docs skill (.claude/skills/sync-agent-docs/SKILL.md) in review mode on this pull request.
             Follow the skill as checked out from the base branch, never a copy the PR changes. Read the PR's versions of the docs and code through git (diff, show, or a worktree of the PR head).
+            Return the review comment in the `comment` field instead of posting it; the workflow posts it. Leave `comment` empty when nothing is stale.
           claude_args: |
-            --allowedTools "Read,Grep,Glob,Bash(git diff:*),Bash(git log:*),Bash(python3 scripts/check_agent_docs.py),Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh pr comment:*)"
-            --json-schema '{"type":"object","properties":{"in_sync":{"type":"boolean"},"stale_lines":{"type":"integer"},"summary":{"type":"string"}},"required":["in_sync","stale_lines","summary"]}'
+            --allowedTools "Read,Grep,Glob,Bash(git diff:*),Bash(git log:*),Bash(python3 scripts/check_agent_docs.py),Bash(gh pr view:*),Bash(gh pr diff:*)"
+            --json-schema '{"type":"object","properties":{"in_sync":{"type":"boolean"},"stale_lines":{"type":"integer"},"summary":{"type":"string"},"comment":{"type":"string"}},"required":["in_sync","stale_lines","summary","comment"]}'
 
       - if: steps.token.outputs.present == 'true'
         env:
           VERDICT: ${{ steps.claude.outputs.structured_output }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR: ${{ github.event.pull_request.number }}
         run: |
           if [ -z "$VERDICT" ]; then
             echo "### Agent docs: no verdict returned" >> "$GITHUB_STEP_SUMMARY"
@@ -75,3 +78,6 @@ jobs:
             echo "### Agent docs: $(jq -r .stale_lines <<< "$VERDICT") stale line(s), see the PR comment" >> "$GITHUB_STEP_SUMMARY"
           fi
           if [ -n "$VERDICT" ]; then jq -r .summary <<< "$VERDICT" >> "$GITHUB_STEP_SUMMARY"; fi
+          if [ -n "$VERDICT" ] && [ "$(jq -r .in_sync <<< "$VERDICT")" = "false" ] && [ -n "$(jq -r '.comment // ""' <<< "$VERDICT")" ]; then
+            jq -r .comment <<< "$VERDICT" | gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body-file -
+          fi

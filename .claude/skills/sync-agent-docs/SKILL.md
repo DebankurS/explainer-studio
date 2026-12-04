@@ -25,4 +25,4 @@ Pick the mode first:
    - A line that repeats a one-command lookup (`make help`, `config.env`) or something the agent does by default gets deleted.
 4. **Verify and report.**
    - Fix mode: `make check` passes. Tell the user each doc you changed, with the behaviour behind it.
-   - Review mode: `python3 scripts/check_agent_docs.py` passes or its failures are in your comment. Post one comment listing each stale line as `file:line`, what changed in the code, and the replacement text. When nothing is stale, post nothing. Either way, end with a one-line verdict: in sync, or how many lines are stale.
+   - Review mode: `python3 scripts/check_agent_docs.py` passes or its failures are in your comment. Write one comment listing each stale line as `file:line`, what changed in the code, and the replacement text. Post it with `gh pr comment`, or return it when the run asks for structured output. When nothing is stale, post nothing. Either way, end with a one-line verdict: in sync, or how many lines are stale.
