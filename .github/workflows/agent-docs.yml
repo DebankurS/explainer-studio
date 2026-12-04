@@ -30,6 +30,7 @@ jobs:
           fetch-depth: 0
 
       - if: steps.token.outputs.present == 'true'
+        id: claude
         uses: anthropics/claude-code-action@v1
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -42,5 +43,19 @@ jobs:
             BASE: origin/${{ github.base_ref }}
 
             Run the sync-agent-docs skill (.claude/skills/sync-agent-docs/SKILL.md) in review mode on this pull request.
-          claude_args: >-
+          claude_args: |
             --allowedTools "Read,Grep,Glob,Bash(git diff:*),Bash(git log:*),Bash(python3 scripts/check_agent_docs.py),Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh pr comment:*)"
+            --json-schema '{"type":"object","properties":{"in_sync":{"type":"boolean"},"stale_lines":{"type":"integer"},"summary":{"type":"string"}},"required":["in_sync","stale_lines","summary"]}'
+
+      - if: steps.token.outputs.present == 'true'
+        env:
+          VERDICT: ${{ steps.claude.outputs.structured_output }}
+        run: |
+          if [ -z "$VERDICT" ]; then
+            echo "### Agent docs: no verdict returned" >> "$GITHUB_STEP_SUMMARY"
+          elif [ "$(jq -r .in_sync <<< "$VERDICT")" = "true" ]; then
+            echo "### Agent docs: in sync ✅" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "### Agent docs: $(jq -r .stale_lines <<< "$VERDICT") stale line(s), see the PR comment" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          if [ -n "$VERDICT" ]; then jq -r .summary <<< "$VERDICT" >> "$GITHUB_STEP_SUMMARY"; fi
