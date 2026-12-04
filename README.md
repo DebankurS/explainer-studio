@@ -104,7 +104,7 @@ Then record, train, and switch. See [Your voice](#your-voice).
 
 ## Use it with an AI agent
 
-The repo is set up for AI coding agents. [`AGENTS.md`](AGENTS.md) is a step-by-step playbook for Manim, Remotion and voice-over (script, narration and visuals, a draft and frame check, then render) with quality gates that Claude Code, Codex, Cursor, Gemini CLI, and others read automatically.
+The repo is set up for AI coding agents. [`AGENTS.md`](AGENTS.md), which Claude Code, Codex, Cursor, Gemini CLI, and others read automatically, holds the workflow every video shares (script, narration, hand-over) and points to a playbook for each style in [`docs/agents/`](docs/agents/): draft, frame check, then render, with a quality gate at each step.
 
 There's also an installable skill for skill-aware agents:
 
@@ -262,7 +262,8 @@ Only clone voices you have consent to use: your own, or someone who has explicit
 
 | Document | Covers |
 |---|---|
-| [`docs/STYLES.md`](docs/STYLES.md) | the Manim and voice-over styles, and how to add new ones |
+| [`docs/STYLES.md`](docs/STYLES.md) | the Manim, Remotion and voice-over styles, and how to add new ones |
+| [`docs/agents/`](docs/agents/) | the per-style playbooks that `AGENTS.md` points coding agents to |
 | [`voice_kit/README.md`](voice_kit/README.md) | recording, processing, training, and choosing your voice |
 | [`docs/TECH_NOTES.md`](docs/TECH_NOTES.md) | internals, formats, parameters, versions, decisions, troubleshooting |
 | [`CONTRIBUTING.md`](CONTRIBUTING.md) | development setup and conventions |

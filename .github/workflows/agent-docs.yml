@@ -1,0 +1,77 @@
+name: Agent docs
+
+on:
+  pull_request:
+    types: [opened, reopened, ready_for_review]
+    paths:
+      - Makefile
+      - pyproject.toml
+      - scripts/**
+      - explainer/**
+      - templates/**
+      - voice_kit/*.py
+      - voice_kit/*.sh
+      - voice_kit/README.md
+      - AGENTS.md
+      - CLAUDE.md
+      - README.md
+      - docs/**
+      - skills/**
+      - .claude/skills/**
+
+jobs:
+  sync:
+    if: >-
+      !github.event.pull_request.draft &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - id: token
+        env:
+          TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+        run: |
+          if [ -n "$TOKEN" ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::Set the CLAUDE_CODE_OAUTH_TOKEN secret to review agent docs on each PR."
+          fi
+
+      - if: steps.token.outputs.present == 'true'
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - if: steps.token.outputs.present == 'true'
+        id: claude
+        uses: anthropics/claude-code-action@v1
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          prompt: |
+            REPO: ${{ github.repository }}
+            PR NUMBER: ${{ github.event.pull_request.number }}
+            BASE: origin/${{ github.base_ref }}
+
+            Run the sync-agent-docs skill (.claude/skills/sync-agent-docs/SKILL.md) in review mode on this pull request.
+            Follow the skill as checked out from the base branch, never a copy the PR changes. Read the PR's versions of the docs and code through git (diff, show, or a worktree of the PR head).
+          claude_args: |
+            --allowedTools "Read,Grep,Glob,Bash(git diff:*),Bash(git log:*),Bash(python3 scripts/check_agent_docs.py),Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh pr comment:*)"
+            --json-schema '{"type":"object","properties":{"in_sync":{"type":"boolean"},"stale_lines":{"type":"integer"},"summary":{"type":"string"}},"required":["in_sync","stale_lines","summary"]}'
+
+      - if: steps.token.outputs.present == 'true'
+        env:
+          VERDICT: ${{ steps.claude.outputs.structured_output }}
+        run: |
+          if [ -z "$VERDICT" ]; then
+            echo "### Agent docs: no verdict returned" >> "$GITHUB_STEP_SUMMARY"
+          elif [ "$(jq -r .in_sync <<< "$VERDICT")" = "true" ]; then
+            echo "### Agent docs: in sync ✅" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "### Agent docs: $(jq -r .stale_lines <<< "$VERDICT") stale line(s), see the PR comment" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          if [ -n "$VERDICT" ]; then jq -r .summary <<< "$VERDICT" >> "$GITHUB_STEP_SUMMARY"; fi
