@@ -22,8 +22,12 @@ ssh_info() {
   echo "compute: ssh ($GPU_HOST:$GPU_DIR); device picked there at run time (cuda, mps, then cpu)"
 }
 
+ssh_env() {
+  echo "export PATH=\$HOME/.local/bin:\$PATH${VK_DEVICE:+ VK_DEVICE=$VK_DEVICE};"
+}
+
 ssh_remote() {
-  ssh "$GPU_HOST" "export PATH=\$HOME/.local/bin:\$PATH; cd $GPU_DIR && $1"
+  ssh "$GPU_HOST" "$(ssh_env) cd $GPU_DIR && $1"
 }
 
 ssh_setup() {
@@ -37,9 +41,8 @@ ssh_setup() {
   if [[ -f "$VK/clips/manifest.csv" ]]; then
     rsync -a --delete "$VK/clips/" "$GPU_HOST:$GPU_DIR/clips/"
   fi
-  ssh "$GPU_HOST" bash -s -- "$GPU_DIR" <<'REMOTE'
+  ssh "$GPU_HOST" "$(ssh_env) bash -s -- $GPU_DIR" <<'REMOTE'
 set -euo pipefail
-export PATH="$HOME/.local/bin:$PATH"
 cd "${1/#\~/$HOME}"
 uv sync --quiet
 for e in engines/*/; do (cd "$e" && uv sync --quiet); done
@@ -48,18 +51,17 @@ LIB=.venv/lib/python3.12
 [[ -e $LIB/ckpts ]] || ln -s "$PWD/ckpts" $LIB/ckpts
 VOCAB=train_data/Emilia_ZH_EN_pinyin/vocab.txt
 [[ -f $VOCAB ]] || uv run python -c "from cached_path import cached_path; import shutil; shutil.copy(cached_path('hf://SWivid/F5-TTS/F5TTS_v1_Base/vocab.txt'), '$VOCAB')"
-uv run python -c "import torch; print('GPU ready:', torch.cuda.is_available(), torch.cuda.get_device_name(0) if torch.cuda.is_available() else '')"
+uv run python device.py
 REMOTE
 }
 
 ssh_run_pending() {
   local pending="$1" out="$2" name
   name="$(basename "$out")"
-  name="${name%_raw}"
   echo "generating on $GPU_HOST"
-  rsync -a "$pending" "$GPU_HOST:$GPU_DIR/generated/${name}_pending.json"
-  ssh "$GPU_HOST" "$GPU_DIR/run_pending.sh $GPU_DIR/generated/${name}_pending.json $GPU_DIR/generated/${name}_raw" 2>&1 | grep -aE "^\[|Error|error:" || true
-  rsync -a "$GPU_HOST:$GPU_DIR/generated/${name}_raw/" "$out/"
+  rsync -a "$pending" "$GPU_HOST:$GPU_DIR/generated/${name}.pending.json"
+  ssh "$GPU_HOST" "$(ssh_env) $GPU_DIR/run_pending.sh $GPU_DIR/generated/${name}.pending.json $GPU_DIR/generated/${name}" 2>&1 | grep -aE "^\[|Error|error:|warning:" || true
+  rsync -a "$GPU_HOST:$GPU_DIR/generated/${name}/" "$out/"
 }
 
 ssh_train() {
@@ -107,7 +109,9 @@ esac
 FN="${COMPUTE}_${VERB//-/_}"
 if ! declare -F "$FN" > /dev/null; then
   if [[ "$COMPUTE" == none ]]; then
-    echo "no compute backend for '$VERB': set GPU_HOST in config.env (for narration without one, use EXPLAINER_VOICE=kokoro:af_heart)" >&2
+    hint=""
+    [[ "$VERB" == run-pending ]] && hint=" (for narration without one, use EXPLAINER_VOICE=kokoro:af_heart)"
+    echo "no compute backend for '$VERB': set GPU_HOST in config.env$hint" >&2
   else
     usage
   fi

@@ -7,6 +7,7 @@ NAME="mine_${VERSION}"
 VK="$(cd "$(dirname "$0")" && pwd)"
 export PATH="$HOME/.local/bin:$PATH"
 cd "$VK"
+uv run python device.py --training
 
 uv run python - "$NAME" <<'EOF'
 import csv, os, sys
