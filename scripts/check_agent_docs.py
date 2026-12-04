@@ -1,9 +1,8 @@
+import ast
 import re
 import subprocess
 import sys
 from pathlib import Path
-
-from explainer.manim_style import Line, NarratedScene
 
 ROOT = Path(__file__).resolve().parent.parent
 DOCS = [
@@ -17,7 +16,13 @@ MAKEFILE = (ROOT / "Makefile").read_text()
 TARGETS = set(re.findall(r"^([a-z][\w-]*):", MAKEFILE, re.M))
 MAKE_VARS = set(re.findall(r"\$\(([a-z]\w*)\)", MAKEFILE))
 TOP_LEVEL = {p.name for p in ROOT.iterdir()}
-OWNERS = {"self": NarratedScene, "line": Line}
+CLASSES = {
+    node.name: {item.name for item in node.body if isinstance(item, ast.FunctionDef)}
+    | {t.id for item in node.body if isinstance(item, ast.Assign) for t in item.targets if isinstance(t, ast.Name)}
+    for node in ast.parse((ROOT / "explainer/manim_style.py").read_text()).body
+    if isinstance(node, ast.ClassDef)
+}
+OWNERS = {"self": "NarratedScene", "line": "Line"}
 
 MAKE_CALL = re.compile(r"\bmake ([a-z][\w-]*)((?: +[a-z]\w*=(?:\"[^\"]*\"|\S+))*)")
 MAKE_ARG = re.compile(r"([a-z]\w*)=")
@@ -28,6 +33,18 @@ PATH = re.compile(r"^[\w.-]+(?:/[\w.-]+)+/?$")
 
 def code_spans(text, in_fence):
     return [text] if in_fence else re.findall(r"`([^`]+)`", text)
+
+
+def scene_has(name):
+    try:
+        from manim import Scene
+    except ImportError:
+        return True
+    return hasattr(Scene, name)
+
+
+def has_member(owner, name):
+    return name in CLASSES[OWNERS[owner]] or (owner == "self" and scene_has(name))
 
 
 def ignored(path):
@@ -56,8 +73,8 @@ def check_line(doc, text, in_fence):
                 f"make {target}: argument {a!r} is never read by the Makefile" for a in MAKE_ARG.findall(args) if a not in MAKE_VARS
             ]
         for owner, name in METHOD.findall(span):
-            if not hasattr(OWNERS[owner], name):
-                problems.append(f"{owner}.{name} does not exist on {OWNERS[owner].__name__}")
+            if not has_member(owner, name):
+                problems.append(f"{owner}.{name} does not exist on {OWNERS[owner]}")
         for token in span.split():
             if PATH.match(token.strip(".,;:()")):
                 problems.append(check_path(token.strip(".,;:()"), ROOT))

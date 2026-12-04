@@ -38,7 +38,7 @@ Recording, training, evaluating or deploying a voice: read [`docs/agents/voice-m
 
 - **uv only:** `uv add`, `uv run`. Never pip or the system Python.
 - Use `make` targets (`make help`). Run `make check` after code changes.
-- When a change alters a command, flag, default, template, file format or API, re-sync the agent docs by following [`.claude/skills/sync-agent-docs/SKILL.md`](.claude/skills/sync-agent-docs/SKILL.md) (`/sync-agent-docs` in Claude Code).
+- Before opening or updating a PR, and after any change to a command, flag, default, template, file format or API, re-sync the agent docs by following [`.claude/skills/sync-agent-docs/SKILL.md`](.claude/skills/sync-agent-docs/SKILL.md) (`/sync-agent-docs` in Claude Code).
 - **Never commit** recordings, clips, checkpoints, generated audio or video, `config.env`, or `CLAUDE.local.md`.
 - **Voices:** clone only with the owner's consent; never imitate a real person. For published or monetised videos, use the publish voice and check the licence table in `README.md`.
 - Long jobs (training, renders) run in the background; wait on a command that exits when the job does.
