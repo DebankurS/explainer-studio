@@ -8,6 +8,7 @@ if [[ -f "$REPO/config.env" ]]; then
     if [[ "$value" =~ $DQ || "$value" =~ $SQ ]]; then
       value="${BASH_REMATCH[1]}"
     else
+      [[ "$value" == \#* ]] && value=""
       value="${value%%[[:space:]]#*}"
       value="${value%"${value##*[![:space:]]}"}"
     fi
