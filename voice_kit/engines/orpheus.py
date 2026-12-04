@@ -20,7 +20,7 @@ ROOT = next(p for p in Path(__file__).resolve().parents if (p / "refs.py").exist
 sys.path.insert(0, str(ROOT))
 from device import pick_device
 
-DEVICE = None
+DEVICE = pick_device()
 CLIPS = ROOT / "clips"
 ADAPTERS = ROOT / "ckpts" / "orpheus"
 
@@ -180,8 +180,8 @@ def generate(items_path, out_dir, adapter):
 
 if __name__ == "__main__":
     cmd = sys.argv[1]
-    DEVICE = pick_device(training=cmd == "train")
     if cmd == "train":
+        DEVICE = pick_device(training=True)
         train(int(sys.argv[2]), sys.argv[3])
     elif cmd == "gen":
         generate(sys.argv[2], sys.argv[3], sys.argv[4] if len(sys.argv) > 4 else None)

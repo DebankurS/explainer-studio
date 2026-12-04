@@ -1,11 +1,15 @@
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 if [[ -f "$REPO/config.env" ]]; then
-  DQ='^"(.*)"$'
-  SQ="^'(.*)'\$"
+  DQ='^"([^"]*)"[[:space:]]*(#.*)?$'
+  SQ="^'([^']*)'[[:space:]]*(#.*)?\$"
   while IFS='=' read -r key value; do
     [[ -z "$key" || "$key" == \#* ]] && continue
+    value="${value#"${value%%[![:space:]]*}"}"
     if [[ "$value" =~ $DQ || "$value" =~ $SQ ]]; then
       value="${BASH_REMATCH[1]}"
+    else
+      value="${value%%[[:space:]]#*}"
+      value="${value%"${value##*[![:space:]]}"}"
     fi
     [[ -n "${!key:-}" ]] || export "$key=$value"
   done < "$REPO/config.env"

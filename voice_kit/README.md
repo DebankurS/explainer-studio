@@ -40,6 +40,7 @@ voice_kit/
   eval_ckpts.py       scores checkpoints; score_dir.py scores any folder (GPU host)
   narrate.py          F5-TTS batch narration (GPU host)
   refs.py             builds reference audio from clip ids (GPU host)
+  device.py           picks cuda, mps or cpu (GPU host)
   run_pending.sh      dispatches a narration batch to the right engine (GPU host)
   engines/            per-engine generation scripts (GPU host)
 ```

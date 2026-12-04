@@ -7,7 +7,7 @@
 - `scripts/compute.sh` is one dispatcher with the same verbs for every backend (`setup`, `run-pending`, `train`, `status`, `eval`, `fetch`). `narrate.sh`, `make deploy-gpu` and the `train*` targets call it; it replaces `scripts/deploy_gpu.sh`.
 - `voice_kit/device.py` picks CUDA, then MPS, then CPU; every engine uses it instead of hard-coded `"cuda"`. `VK_DEVICE` overrides it. A CPU fallback prints a warning, and training refuses to run on the CPU unless `VK_DEVICE=cpu`. The MPS paths (Apple Silicon) are untested.
 - `make check` reports the compute backend in use; `make deploy-gpu` reports the device on the GPU host.
-- `config.env` values in quotes (`GPU_HOST="myhost"`) work again.
+- `config.env` values in quotes (`GPU_HOST="myhost"`) and with a trailing comment (`GPU_HOST=myhost  # box`) work again.
 - The README lists the GPU host's system packages (`rsync`, `ffmpeg`, a C compiler); a fresh host failed `make deploy-gpu` and narration without them.
 
 ### Remotion style, word timing, layout checks
