@@ -44,7 +44,7 @@ voice_kit/
   engines/            per-engine generation scripts (GPU host)
 ```
 
-`scripts/deploy_gpu.sh` copies the GPU-host files and `clips/` to `$GPU_HOST:$GPU_DIR`.
+`scripts/compute.sh` runs GPU jobs on the backend set by `COMPUTE` in `config.env` (`ssh` today; it defaults to `ssh` when `GPU_HOST` is set). Its verbs are `setup`, `run-pending`, `train`, `status`, `eval` and `fetch`; `setup` copies the GPU-host files and `clips/` to `$GPU_HOST:$GPU_DIR`. Engines pick their device with `device.py`: CUDA, then MPS, then CPU.
 
 ---
 

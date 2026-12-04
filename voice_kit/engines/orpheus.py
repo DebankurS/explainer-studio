@@ -17,6 +17,10 @@ BASE = "unsloth/orpheus-3b-0.1-ft"
 SNAC_ID = "hubertsiuzdak/snac_24khz"
 VOICE_NAME = "mine"
 ROOT = next(p for p in Path(__file__).resolve().parents if (p / "refs.py").exists())
+sys.path.insert(0, str(ROOT))
+from device import pick_device
+
+DEVICE = pick_device()
 CLIPS = ROOT / "clips"
 ADAPTERS = ROOT / "ckpts" / "orpheus"
 
@@ -31,12 +35,12 @@ AUDIO_OFFSET = 128266
 
 
 def snac_model():
-    return SNAC.from_pretrained(SNAC_ID).eval().to("cuda")
+    return SNAC.from_pretrained(SNAC_ID).eval().to(DEVICE)
 
 
 def encode_audio(snac, path):
     wav, _ = librosa.load(path, sr=24000, mono=True)
-    x = torch.from_numpy(wav).float().view(1, 1, -1).to("cuda")
+    x = torch.from_numpy(wav).float().view(1, 1, -1).to(DEVICE)
     with torch.inference_mode():
         codes = snac.encode(x)
     out = []
@@ -62,7 +66,7 @@ def decode_audio(snac, tokens):
         l1.append(c[0])
         l2 += [c[1] - 4096, c[4] - 4 * 4096]
         l3 += [c[2] - 2 * 4096, c[3] - 3 * 4096, c[5] - 5 * 4096, c[6] - 6 * 4096]
-    layers = [torch.tensor(l, device="cuda").clamp(0, 4095).unsqueeze(0) for l in (l1, l2, l3)]
+    layers = [torch.tensor(l, device=DEVICE).clamp(0, 4095).unsqueeze(0) for l in (l1, l2, l3)]
     with torch.inference_mode():
         return snac.decode(layers).squeeze().float().cpu().numpy()
 
@@ -81,10 +85,11 @@ def train(epochs, run):
         ids = prompt_ids(tokenizer, r["text"]) + [START_OF_AI, START_OF_SPEECH] + codes + [END_OF_SPEECH, END_OF_AI]
         samples.append(ids)
     del snac
-    torch.cuda.empty_cache()
+    if DEVICE == "cuda":
+        torch.cuda.empty_cache()
     print(f"{len(samples)} samples, longest {max(map(len, samples))} tokens", flush=True)
 
-    model = AutoModelForCausalLM.from_pretrained(BASE, torch_dtype=torch.bfloat16, device_map="cuda", attn_implementation="sdpa")
+    model = AutoModelForCausalLM.from_pretrained(BASE, torch_dtype=torch.bfloat16, device_map=DEVICE, attn_implementation="sdpa")
     model.gradient_checkpointing_enable()
     model.enable_input_require_grads()
     model = get_peft_model(
@@ -112,7 +117,7 @@ def train(epochs, run):
         losses = []
         start = time.time()
         for i, ids in enumerate(order, 1):
-            x = torch.tensor([ids], device="cuda")
+            x = torch.tensor([ids], device=DEVICE)
             loss = model(input_ids=x, labels=x).loss / accum
             loss.backward()
             losses.append(loss.item() * accum)
@@ -130,7 +135,7 @@ def train(epochs, run):
 
 def load(adapter):
     tokenizer = AutoTokenizer.from_pretrained(BASE)
-    model = AutoModelForCausalLM.from_pretrained(BASE, torch_dtype=torch.bfloat16, device_map="cuda", attn_implementation="sdpa")
+    model = AutoModelForCausalLM.from_pretrained(BASE, torch_dtype=torch.bfloat16, device_map=DEVICE, attn_implementation="sdpa")
     if adapter:
         model = PeftModel.from_pretrained(model, str(ADAPTERS / adapter)).merge_and_unload()
     return tokenizer, model.eval(), snac_model()
@@ -138,7 +143,7 @@ def load(adapter):
 
 def speak(tokenizer, model, snac, text, seed=42):
     torch.manual_seed(seed)
-    x = torch.tensor([prompt_ids(tokenizer, text)], device="cuda")
+    x = torch.tensor([prompt_ids(tokenizer, text)], device=DEVICE)
     with torch.inference_mode():
         out = model.generate(
             input_ids=x,
