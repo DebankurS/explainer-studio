@@ -39,5 +39,5 @@ See [`docs/STYLES.md`](docs/STYLES.md#adding-a-new-style). In short: use `explai
 ## Pull requests
 
 - Keep changes focused, and describe what you changed and why.
-- Run `make check` before opening a PR.
+- Run `make check` before opening a PR, and re-sync the agent docs (`/sync-agent-docs` in Claude Code, or follow `.claude/skills/sync-agent-docs/SKILL.md`). Every PR runs the same check in CI, and Claude comments on any agent doc the change made stale.
 - For changes to visuals or voice, include a short clip or screenshot if you can.

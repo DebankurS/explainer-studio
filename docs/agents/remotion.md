@@ -1,0 +1,11 @@
+# Remotion playbook
+
+Follow this after the outline is approved (`AGENTS.md` → "Make a video"). It's done when the final render's sheet passes its 🔍. Remotion is free for individuals and companies of up to 3 people; mention the paid licence when someone sets it up for work.
+
+`make new name=<topic> style=remotion` creates a Remotion project plus `script.md`. Narrate first, because scenes are timed from the real audio.
+
+1. Write `script.md` in the voice-over format ([`voiceover.md`](voiceover.md)), then `make voiceover video=<topic>` (add `publish=1` for published or monetised work). 🔍 It must verify cleanly. It copies `voiceover.wav`, `timeline.json` and `captions.json` into `public/`; rerun it after rewording a line and scenes re-time automatically.
+2. Build scenes in `src/scenes.tsx`: map a phrase to a component (`{match: "softmax", component: Softmax}`); unmatched lines get a word-by-word title. `cue(line, "word", fps)` gives a word's frame. `templates/remotion/` is the reference project.
+3. Animate only with `useCurrentFrame()` and `interpolate()`, never CSS transitions. At 1920×1080: 100 px margins, headlines 84 px+, body 56 px+. `showCaptions: true` in `src/Root.tsx` adds word captions.
+4. `make studio video=<topic>` is a live preview (run it in the background). `make draft video=<topic>`, then 🔍 `make sheet video=<topic>`.
+5. `make render video=<topic>`. 🔍 Sheet it again.

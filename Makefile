@@ -53,7 +53,7 @@ deploy-gpu:
 	$(COMPUTE_SH) setup
 
 new:
-	@[ -n "$(name)" ] || { echo "usage: make new name=<name> [style=manim|voiceover]"; exit 1; }
+	@[ -n "$(name)" ] || { echo "usage: make new name=<name> [style=manim|remotion|voiceover]"; exit 1; }
 	scripts/new_video.sh $(name) $(or $(style),manim)
 
 draft:
@@ -105,6 +105,7 @@ check:
 	uv run ruff format --check .
 	uv run python -c "import explainer, explainer.cli, explainer.manim_style; print('imports ok')"
 	bash -n scripts/*.sh voice_kit/*.sh
+	uv run python scripts/check_agent_docs.py
 	@$(COMPUTE_SH) info
 
 train:
