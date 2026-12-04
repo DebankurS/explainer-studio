@@ -3,6 +3,21 @@ name: Agent docs
 on:
   pull_request:
     types: [opened, reopened, ready_for_review]
+    paths:
+      - Makefile
+      - pyproject.toml
+      - scripts/**
+      - explainer/**
+      - templates/**
+      - voice_kit/*.py
+      - voice_kit/*.sh
+      - voice_kit/README.md
+      - AGENTS.md
+      - CLAUDE.md
+      - README.md
+      - docs/**
+      - skills/**
+      - .claude/skills/**
 
 jobs:
   sync:
