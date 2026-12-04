@@ -34,3 +34,5 @@ jobs:
           EOF
       - name: Shell syntax
         run: bash -n scripts/*.sh voice_kit/*.sh
+      - name: Agent docs
+        run: uv run python scripts/check_agent_docs.py

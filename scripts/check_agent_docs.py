@@ -1,4 +1,5 @@
 import ast
+import os
 import re
 import subprocess
 import sys
@@ -57,7 +58,7 @@ def check_path(rel, base):
     target = (base / rel).resolve()
     if base == ROOT and rel.split("/")[0] not in TOP_LEVEL:
         return None
-    if target.exists() or ignored(target):
+    if target.exists() or ignored(os.path.relpath(target, ROOT) + ("/" if rel.endswith("/") else "")):
         return None
     return f"path {rel} does not exist"
 
