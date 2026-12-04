@@ -1,0 +1,83 @@
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+from explainer.manim_style import Line, NarratedScene
+
+ROOT = Path(__file__).resolve().parent.parent
+DOCS = [
+    ROOT / "AGENTS.md",
+    ROOT / "CLAUDE.md",
+    *sorted((ROOT / "docs/agents").glob("*.md")),
+    *sorted((ROOT / "skills").glob("*/SKILL.md")),
+    *sorted((ROOT / ".claude/skills").glob("*/SKILL.md")),
+]
+MAKEFILE = (ROOT / "Makefile").read_text()
+TARGETS = set(re.findall(r"^([a-z][\w-]*):", MAKEFILE, re.M))
+MAKE_VARS = set(re.findall(r"\$\(([a-z]\w*)\)", MAKEFILE))
+TOP_LEVEL = {p.name for p in ROOT.iterdir()}
+OWNERS = {"self": NarratedScene, "line": Line}
+
+MAKE_CALL = re.compile(r"\bmake ([a-z][\w-]*)((?: +[a-z]\w*=(?:\"[^\"]*\"|\S+))*)")
+MAKE_ARG = re.compile(r"([a-z]\w*)=")
+METHOD = re.compile(r"\b(self|line)\.(\w+)")
+LINK = re.compile(r"\]\(([^)#\s]+)")
+PATH = re.compile(r"^[\w.-]+(?:/[\w.-]+)+/?$")
+
+
+def code_spans(text, in_fence):
+    return [text] if in_fence else re.findall(r"`([^`]+)`", text)
+
+
+def ignored(path):
+    return subprocess.run(["git", "check-ignore", "-q", str(path)], cwd=ROOT).returncode == 0
+
+
+def check_path(rel, base):
+    if "<" in rel or rel.startswith(("http", "mailto")):
+        return None
+    target = (base / rel).resolve()
+    if base == ROOT and rel.split("/")[0] not in TOP_LEVEL:
+        return None
+    if target.exists() or ignored(target):
+        return None
+    return f"path {rel} does not exist"
+
+
+def check_line(doc, text, in_fence):
+    problems = []
+    for span in code_spans(text, in_fence):
+        for target, args in MAKE_CALL.findall(span):
+            if target not in TARGETS:
+                problems.append(f"make target {target!r} is not in the Makefile")
+                continue
+            problems += [
+                f"make {target}: argument {a!r} is never read by the Makefile" for a in MAKE_ARG.findall(args) if a not in MAKE_VARS
+            ]
+        for owner, name in METHOD.findall(span):
+            if not hasattr(OWNERS[owner], name):
+                problems.append(f"{owner}.{name} does not exist on {OWNERS[owner].__name__}")
+        for token in span.split():
+            if PATH.match(token.strip(".,;:()")):
+                problems.append(check_path(token.strip(".,;:()"), ROOT))
+    for rel in LINK.findall(text):
+        problems.append(check_path(rel, doc.parent))
+    return [p for p in problems if p]
+
+
+def main():
+    failures = []
+    for doc in DOCS:
+        in_fence = False
+        for number, text in enumerate(doc.read_text().splitlines(), 1):
+            if text.lstrip().startswith("```"):
+                in_fence = not in_fence
+                continue
+            failures += [f"{doc.relative_to(ROOT)}:{number}: {p}" for p in check_line(doc, text, in_fence)]
+    print("\n".join(failures) or f"agent docs ok ({len(DOCS)} files)")
+    sys.exit(1 if failures else 0)
+
+
+if __name__ == "__main__":
+    main()
