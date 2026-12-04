@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Compute backends
+- `COMPUTE` in `config.env` chooses where GPU jobs run. It defaults to `ssh` when `GPU_HOST` is set, so existing setups keep working.
+- `scripts/compute.sh` is one dispatcher with the same verbs for every backend (`setup`, `run-pending`, `train`, `status`, `eval`, `fetch`). `narrate.sh`, `make deploy-gpu` and the `train*` targets call it; it replaces `scripts/deploy_gpu.sh`.
+- `voice_kit/device.py` picks CUDA, then MPS, then CPU; every engine uses it instead of hard-coded `"cuda"`. `VK_DEVICE` overrides it. A CPU fallback prints a warning, and training refuses to run on the CPU unless `VK_DEVICE=cpu`. The MPS paths (Apple Silicon) are untested.
+- `make check` reports the compute backend in use; `make deploy-gpu` reports the device on the GPU host.
+- `config.env` values in quotes (`GPU_HOST="myhost"`) and with a trailing comment (`GPU_HOST=myhost  # box`) work again.
+- The README lists the GPU host's system packages (`rsync`, `ffmpeg`, a C compiler); a fresh host failed `make deploy-gpu` and narration without them.
+
 ### Remotion style, word timing, layout checks
 - **Remotion style:** `make new name=<n> style=remotion` scaffolds a Remotion project that plays the voice-over. Each narration line becomes a `<Sequence>`, scenes are matched to lines by phrase in `src/scenes.tsx`, and the video re-times itself when the narration changes. `make studio`, `make draft` and `make render` work for it.
 - **Word timing:** narration now gets per-word times from Whisper (DTW token timestamps, `explainer words`). `timeline.json` gains a `words` list, and `captions.json` holds word-level captions in Remotion's `Caption` format.

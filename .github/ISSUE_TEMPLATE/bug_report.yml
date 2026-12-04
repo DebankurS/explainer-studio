@@ -11,7 +11,7 @@ body:
         - Voice-over style
         - Narration pipeline (narrate.sh, trim, verify)
         - Voice training (process, train, export, eval)
-        - GPU host setup (deploy_gpu.sh)
+        - GPU backend (compute.sh, deploy-gpu)
         - Docs
     validations:
       required: true

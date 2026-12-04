@@ -9,6 +9,7 @@ import torch
 from transformers import AutoProcessor, DiaForConditionalGeneration
 
 sys.path.insert(0, str(next(p for p in Path(__file__).resolve().parents if (p / "refs.py").exists())))
+from device import pick_device
 from refs import build_ref
 
 MODEL_ID = "nari-labs/Dia-1.6B-0626"
@@ -22,8 +23,9 @@ def main(items_path, out_dir):
     items = json.loads(Path(items_path).read_text())
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
+    device = pick_device()
     processor = AutoProcessor.from_pretrained(MODEL_ID)
-    model = DiaForConditionalGeneration.from_pretrained(MODEL_ID, torch_dtype=torch.bfloat16).to("cuda").eval()
+    model = DiaForConditionalGeneration.from_pretrained(MODEL_ID, torch_dtype=torch.bfloat16).to(device).eval()
     refs = {}
     for i, item in enumerate(items, 1):
         target = out / f"{item['key']}.wav"
@@ -35,7 +37,7 @@ def main(items_path, out_dir):
             refs[spec] = (librosa.load(ref_file, sr=SR, mono=True)[0], ref_text)
         ref_audio, ref_text = refs[spec]
         torch.manual_seed(item.get("seed", 42))
-        inputs = processor(text=[f"[S1] {ref_text} [S1] {item['text']}"], audio=[ref_audio], padding=True, return_tensors="pt").to("cuda")
+        inputs = processor(text=[f"[S1] {ref_text} [S1] {item['text']}"], audio=[ref_audio], padding=True, return_tensors="pt").to(device)
         prompt_len = processor.get_audio_prompt_len(inputs["decoder_attention_mask"])
         budget = int(len(item["text"].split()) / WORDS_PER_SECOND * TOKENS_PER_SECOND * 1.6) + 172
         start = time.time()

@@ -90,7 +90,7 @@ make render video=attention
 
 The example commands are for macOS. On Linux, install the same tools with your package manager (TeX Live instead of MacTeX).
 
-**Upgrade to your own voice** (optional): you need a GPU host, meaning any Linux machine with an NVIDIA GPU that you can reach over SSH. That can be your own workstation or a rented cloud GPU. Set `GPU_HOST` in `config.env`, then:
+**Upgrade to your own voice** (optional): you need a GPU host, meaning any Linux machine with an NVIDIA GPU that you can reach over SSH. That can be your own workstation or a rented cloud GPU. The host needs `uv`, `rsync`, `ffmpeg` and a C compiler (`apt install rsync ffmpeg build-essential` on Ubuntu). Set `GPU_HOST` in `config.env` (that selects `COMPUTE=ssh`; for a non-default port, use a `Host` alias in `~/.ssh/config`), then:
 
 ```bash
 make models training=1
@@ -201,7 +201,7 @@ Two more engines, **Orpheus 3B** (LoRA fine-tuning) and **Dia 1.6B** (zero-shot 
 |---|---|
 | `make setup` | install dependencies, create `config.env` |
 | `make models [training=1]` | download Whisper and the Kokoro starter voice (plus the denoiser for training) |
-| `make deploy-gpu` | set up or update the GPU host |
+| `make deploy-gpu` | set up or update the compute backend (`COMPUTE` in `config.env`) |
 | `make new name=<n> [style=voiceover\|remotion]` | scaffold a new video |
 | `make draft video=<n>` | quick preview (Manim: silent 480p; Remotion: quarter size) |
 | `make narrate video=<n>` | generate and verify narration (Manim) |
@@ -217,7 +217,7 @@ Two more engines, **Orpheus 3B** (LoRA fine-tuning) and **Dia 1.6B** (zero-shot 
 | `make train version=v2 [epochs=300]` | fine-tune your voice on the GPU host (runs in the background) |
 | `make train-status version=v2` | GPU usage, progress, saved checkpoints |
 | `make train-eval version=v2 ckpts="1800 3000"` | export and score checkpoints, then copy the samples back |
-| `make check` | lint, format check, imports, and shell syntax |
+| `make check` | lint, format check, imports, shell syntax, and the compute backend in use |
 
 ## Project layout
 
@@ -230,7 +230,7 @@ videos/             one folder per video
   attention/        example: transformer attention (Manim)
   hello_voiceover/  example: script → voice-over track
 templates/          starters used by `make new`
-scripts/            narrate.sh, new_video.sh, deploy_gpu.sh
+scripts/            narrate.sh, new_video.sh, compute.sh (GPU job dispatcher)
 voice_kit/          recording sessions, clip processing, training and narration scripts
 gpu/                uv environments for the GPU host (F5-TTS, Chatterbox, Orpheus, Dia)
 docs/               STYLES.md, TECH_NOTES.md, assets

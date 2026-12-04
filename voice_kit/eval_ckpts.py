@@ -7,6 +7,7 @@ from pathlib import Path
 import librosa
 import numpy as np
 import soundfile as sf
+from device import pick_device
 from f5_tts.api import F5TTS
 from resemblyzer import VoiceEncoder, preprocess_wav
 
@@ -69,7 +70,7 @@ def main():
         kwargs = {"ckpt_file": str(path)}
         if name != "pretrained":
             kwargs["vocab_file"] = str(VOCAB)
-        tts = F5TTS(model="F5TTS_v1_Base", **kwargs)
+        tts = F5TTS(model="F5TTS_v1_Base", device=pick_device(), **kwargs)
         sims, spreads = [], []
         for i, line in enumerate(LINES):
             wav, sr, _ = tts.infer(ref_file=ref_file, ref_text=ref_text, gen_text=line, seed=42, **TUNED)

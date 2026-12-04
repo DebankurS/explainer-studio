@@ -40,11 +40,12 @@ voice_kit/
   eval_ckpts.py       scores checkpoints; score_dir.py scores any folder (GPU host)
   narrate.py          F5-TTS batch narration (GPU host)
   refs.py             builds reference audio from clip ids (GPU host)
+  device.py           picks cuda, mps or cpu (GPU host)
   run_pending.sh      dispatches a narration batch to the right engine (GPU host)
   engines/            per-engine generation scripts (GPU host)
 ```
 
-`scripts/deploy_gpu.sh` copies the GPU-host files and `clips/` to `$GPU_HOST:$GPU_DIR`.
+`scripts/compute.sh` runs GPU jobs on the backend set by `COMPUTE` in `config.env` (`ssh` today; it defaults to `ssh` when `GPU_HOST` is set). Its verbs are `setup`, `run-pending`, `train`, `status`, `eval` and `fetch`; `setup` copies the GPU-host files and `clips/` to `$GPU_HOST:$GPU_DIR`. Engines pick their device with `device.py`: CUDA, then MPS, then CPU, and `setup` prints the one it found. A CPU fallback prints a warning; training refuses to run on the CPU. Set `VK_DEVICE` (`cuda`, `mps` or `cpu`) in `config.env` to override; `compute.sh` passes it to the GPU host.
 
 ---
 

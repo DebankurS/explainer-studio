@@ -6,4 +6,4 @@ Follow this when recording, processing, training, evaluating or deploying a voic
 - Training: `make train version=vK` starts fine-tuning on the GPU host in the background; `make train-status version=vK` shows progress.
 - Evaluation: `make train-eval version=vK ckpts="..."` exports, scores, and copies samples to `voice_kit/generated/eval/`. Always go through `export_trained.py`: a raw F5 checkpoint loads barely-changed EMA weights.
 - The owner chooses voices by ear: shortlist with scores, then play samples on request.
-- `make deploy-gpu` sets up the GPU host. Inside `ssh '...'`, `pgrep -f <name>` matches its own command line; use `pgrep -x` or check `make train-status` instead.
+- `make deploy-gpu` sets up the compute backend (`COMPUTE` in `config.env`; `ssh` when `GPU_HOST` is set) and prints the device it found. If it says `cpu` or warns `no GPU found`, stop and tell the user; a CPU run takes hours. Inside `ssh '...'`, `pgrep -f <name>` matches its own command line; use `pgrep -x` or check `make train-status` instead.
