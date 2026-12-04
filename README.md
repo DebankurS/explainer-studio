@@ -90,7 +90,7 @@ make render video=attention
 
 The example commands are for macOS. On Linux, install the same tools with your package manager (TeX Live instead of MacTeX).
 
-**Upgrade to your own voice** (optional): you need a GPU host, meaning any Linux machine with an NVIDIA GPU that you can reach over SSH. That can be your own workstation or a rented cloud GPU. Set `GPU_HOST` in `config.env` (that selects `COMPUTE=ssh`), then:
+**Upgrade to your own voice** (optional): you need a GPU host, meaning any Linux machine with an NVIDIA GPU that you can reach over SSH. That can be your own workstation or a rented cloud GPU. The host needs `uv`, `rsync`, `ffmpeg` and a C compiler (`apt install rsync ffmpeg build-essential` on Ubuntu). Set `GPU_HOST` in `config.env` (that selects `COMPUTE=ssh`; for a non-default port, use a `Host` alias in `~/.ssh/config`), then:
 
 ```bash
 make models training=1

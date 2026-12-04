@@ -8,6 +8,7 @@
 - `voice_kit/device.py` picks CUDA, then MPS, then CPU; every engine uses it instead of hard-coded `"cuda"`. `VK_DEVICE` overrides it. A CPU fallback prints a warning, and training refuses to run on the CPU unless `VK_DEVICE=cpu`. The MPS paths (Apple Silicon) are untested.
 - `make check` reports the compute backend in use; `make deploy-gpu` reports the device on the GPU host.
 - `config.env` values in quotes (`GPU_HOST="myhost"`) work again.
+- The README lists the GPU host's system packages (`rsync`, `ffmpeg`, a C compiler); a fresh host failed `make deploy-gpu` and narration without them.
 
 ### Remotion style, word timing, layout checks
 - **Remotion style:** `make new name=<n> style=remotion` scaffolds a Remotion project that plays the voice-over. Each narration line becomes a `<Sequence>`, scenes are matched to lines by phrase in `src/scenes.tsx`, and the video re-times itself when the narration changes. `make studio`, `make draft` and `make render` work for it.

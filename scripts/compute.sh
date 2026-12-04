@@ -59,6 +59,7 @@ ssh_run_pending() {
   local pending="$1" out="$2" name
   name="$(basename "$out")"
   echo "generating on $GPU_HOST"
+  mkdir -p "$out"
   rsync -a "$pending" "$GPU_HOST:$GPU_DIR/generated/${name}.pending.json"
   ssh "$GPU_HOST" "$(ssh_env) $GPU_DIR/run_pending.sh $GPU_DIR/generated/${name}.pending.json $GPU_DIR/generated/${name}" 2>&1 | grep -aE "^\[|Error|error:|warning:" || true
   rsync -a "$GPU_HOST:$GPU_DIR/generated/${name}/" "$out/"
