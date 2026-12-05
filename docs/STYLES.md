@@ -15,7 +15,7 @@ The voice pipeline doesn't care how the visuals are made. Every style produces n
 ## Manim style
 
 ```bash
-make new name=my_topic
+make new name=my_topic style=manim
 make draft video=my_topic
 make narrate video=my_topic
 make render video=my_topic

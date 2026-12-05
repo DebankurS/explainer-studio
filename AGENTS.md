@@ -4,14 +4,15 @@ Instructions for AI coding agents (Claude Code, Codex, Cursor, Gemini CLI, and o
 
 ## Setup check (do this first)
 
-`make setup`, `make models`, then `make check`, which must pass. Manim's `MathTex` needs LaTeX (MacTeX on macOS) and Remotion needs Node.js 20.19+; if one is missing, tell the user rather than working around it.
+`make setup`, `make models`, then `make check`, which must pass. Manim's `MathTex` needs LaTeX (MacTeX on macOS, TeX Live on Linux) and Remotion needs Node.js 20.19+; if one is missing, tell the user rather than working around it.
 
 ## Make a video about X
 
 Work through these steps in order. Each 🔍 is a quality gate: a step is done only when its gate passes.
 
 1. **Plan the script.**
-   - Decide the style, the length, and the audience.
+   - **Style:** use the one the user named. Otherwise ask them to choose from the table in step 2, with a one-line recommendation for their topic; never pick silently.
+   - Decide the length and the audience.
    - Write the narration first: short paragraphs of 1–4 sentences, one idea each, conversational, about 150 words per minute.
    - **Spell symbols the way they're spoken:** "W Q", "root d k", "x squared". The voice reads text literally.
    - 🔍 Show the user the outline before building visuals, if they're available.

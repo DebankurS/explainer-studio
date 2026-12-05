@@ -4,7 +4,7 @@ Follow this after the outline is approved (`AGENTS.md` → "Make a video"). It's
 
 ## Build
 
-`make new name=<topic>` creates `videos/<topic>/<topic>.py`, a `NarratedScene` subclass. Reuse the helpers in `videos/attention/attention.py` (vectors, matrices, bubbles, token rows).
+`make new name=<topic> style=manim` creates `videos/<topic>/<topic>.py`, a `NarratedScene` subclass. Reuse the helpers in `videos/attention/attention.py` (vectors, matrices, bubbles, token rows).
 
 - One method per chapter, called from `construct()`, with `self.clear_scene()` between chapters.
 - Each narration line is a `vo()` block: animations inside it play during the line, and the block waits for the line to end. `line.cue("word")` lands an animation on a word (`line.cue("word", 2)` for its second occurrence):
