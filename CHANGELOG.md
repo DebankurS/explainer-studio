@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Skills
+- `record-voice-session`, a second installable skill: it guides an agent through recording a voice session with the user (handing over the recorder, reviewing each take's `.qc.json`, checking drift between takes, processing, and checking reference clips before a sync). The steps live in `docs/agents/voice-model.md`.
+- `privacy-check` (`.claude/skills/`): before any commit, push, PR, issue or comment, search the outgoing text for details from the private notes and recordings. `AGENTS.md` points to it.
+
 ### Cross-platform recorder
 - `make record` is now a Python recorder (`voice_kit/record.py`, using `sounddevice`) that runs on macOS, Linux and Windows. It replaces the ffmpeg-based `scripts/record.sh`. The command and `mic=change` are unchanged.
 - It shows the take's sentences or prompt, a live meter with the -12 dB peak target, and offers playback, a cleaned preview (`c`) and retakes.
