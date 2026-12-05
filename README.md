@@ -106,24 +106,18 @@ Then record, train, and switch. See [Your voice](#your-voice).
 
 The repo is set up for AI coding agents. [`AGENTS.md`](AGENTS.md), which Claude Code, Codex, Cursor, Gemini CLI, and others read automatically, holds the workflow every video shares (script, narration, hand-over) and points to a playbook for each style in [`docs/agents/`](docs/agents/): draft, frame check, then render, with a quality gate at each step.
 
-There's also an installable skill for skill-aware agents:
+There's also an installable skill, `make-explainer-video`, packaged as a plugin for each agent. Install it the way your agent does:
 
-```bash
-npx skills add DebankurS/explainer-studio --skill make-explainer-video
-```
+| Agent | Install |
+|---|---|
+| Any skill-aware agent (Cursor, Codex, Gemini CLI, Amp, Cline, OpenCode and more) | `npx skills add DebankurS/explainer-studio --skill make-explainer-video` |
+| Claude Code | `/plugin install explainer-studio --marketplace DebankurS/explainer-studio` |
+| GitHub Copilot CLI | `copilot plugin marketplace add DebankurS/explainer-studio`, then `copilot plugin install explainer-studio@explainer-studio` |
+| Codex | `codex plugin marketplace add DebankurS/explainer-studio`, then `codex plugin add explainer-studio@explainer-studio` |
+| Antigravity CLI | `agy plugin install https://github.com/DebankurS/explainer-studio` |
+| Gemini CLI | `gemini extensions install https://github.com/DebankurS/explainer-studio` |
 
-In Claude Code, you can install it as a plugin instead:
-
-```
-/plugin install explainer-studio --marketplace DebankurS/explainer-studio
-```
-
-On Claude Code versions before 2.1.275, add the marketplace first, then install:
-
-```
-/plugin marketplace add DebankurS/explainer-studio
-/plugin install explainer-studio@explainer-studio
-```
+On Claude Code versions before 2.1.275, add the marketplace first: `/plugin marketplace add DebankurS/explainer-studio`, then `/plugin install explainer-studio@explainer-studio`.
 
 The plugin brings in the skill. Videos are still made in a clone of this repo (with `make setup` and `make models`), and the skill offers to clone it if you aren't in one.
 

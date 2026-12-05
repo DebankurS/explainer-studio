@@ -36,6 +36,22 @@ See [`docs/STYLES.md`](docs/STYLES.md#adding-a-new-style). In short: use `explai
 4. Evaluate it against the current voice (similarity, pitch spread, Whisper accuracy). See `voice_kit/README.md`.
 5. Add its licence to the README table.
 
+## Plugin packaging
+
+The skill in `skills/` ships to each agent through its own manifest:
+
+| File | Read by |
+|---|---|
+| `plugin.json` ([Agent Plugins](https://agent-plugins.org) format) | Codex, GitHub Copilot CLI, Antigravity CLI |
+| `.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json` | Claude Code (Copilot CLI also reads the marketplace) |
+| `.agents/plugins/marketplace.json` | Codex |
+| `gemini-extension.json` | Gemini CLI |
+| `assets/icon.png` | plugin directory listings |
+
+To release, raise `version` in all four places that hold it, merge, then tag `vX.Y.Z`; the Gemini extension gallery indexes tagged repos, and Claude Code and Codex fetch updates when the version changes. `make check` fails when the versions differ.
+
+The `Usage stats` workflow saves GitHub's 14-day clone and view counts, stars and the skills.sh install count to the `stats` branch every day. It needs a `TRAFFIC_TOKEN` secret: a fine-grained token for this repo with Administration read-only access.
+
 ## Pull requests
 
 - Keep changes focused, and describe what you changed and why.

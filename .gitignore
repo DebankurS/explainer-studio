@@ -16,7 +16,8 @@ voice_kit/generated/
 voice_kit/models/
 voice_kit/tools/
 
-.agents/
+.agents/*
+!.agents/plugins/
 .claude/*
 !.claude/skills/
 CLAUDE.local.md

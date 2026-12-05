@@ -34,5 +34,7 @@ jobs:
           EOF
       - name: Shell syntax
         run: bash -n scripts/*.sh voice_kit/*.sh
+      - name: Plugin manifests
+        run: uv run python scripts/check_manifests.py
       - name: Agent docs
         run: uv run python scripts/check_agent_docs.py
