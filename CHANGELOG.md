@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Deterministic clip checks
+- Machine-specific notes live in `AGENTS.local.md` (git-ignored), which `AGENTS.md` tells every agent to read first; Claude Code users symlink `CLAUDE.local.md` to it.
 - `CLAUDE.md` is now a symlink to `AGENTS.md`, so every agent reads the same file. Its two Claude-specific lines (the skills and `CLAUDE.local.md`) moved into `AGENTS.md`'s "Where things are" table.
 - `make voice-process` verifies every clip: it transcribes the cut clip again and requires it to match its sentence (numbers exactly, first and last words equal). Mismatches, misreads and clips that caught part of the next sentence become `CHECK`, with what the clip says in `heard`.
 - Clips are cut in the longest silence near each sentence boundary, using Whisper's DTW word times, instead of fixed padding around rough timestamps. Free talk is cut by sentence the same way.
