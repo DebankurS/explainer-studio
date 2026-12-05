@@ -70,7 +70,7 @@ ssh_train() {
 }
 
 ssh_status() {
-  ssh_remote "nvidia-smi --query-gpu=utilization.gpu,memory.used,memory.total --format=csv,noheader; \
+  ssh_remote "PATH=\"\$PATH:/usr/lib/wsl/lib\" nvidia-smi --query-gpu=utilization.gpu,memory.used,memory.total --format=csv,noheader; \
     tail -c 3000 train_mine_$1.log 2>/dev/null | tr \"\r\" \"\n\" | grep -a \"update=\" | tail -1; \
     ls ckpts/mine_$1 2>/dev/null || echo \"no checkpoints yet\""
 }

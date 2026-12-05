@@ -131,7 +131,7 @@ Every sentence should come out `OK`. `CHECK` means the take differed slightly fr
 
 ### 3. Train a new version (GPU host, from your laptop)
 
-The GPU host can be any Linux machine with an NVIDIA GPU that you can reach over SSH: your own workstation, or a rented cloud GPU (RunPod, Lambda, Vast.ai, …). Set `GPU_HOST` (an SSH host alias) and `GPU_DIR` in `config.env`, run `make deploy-gpu` once, then:
+The GPU host can be any Linux machine with an NVIDIA GPU that you can reach over SSH: your own workstation, a Windows PC running Linux in WSL2, or a rented cloud GPU (RunPod, Lambda, Vast.ai, …). Set `GPU_HOST` (an SSH host alias) and `GPU_DIR` in `config.env`, run `make deploy-gpu` once, then:
 
 ```bash
 make train version=v2

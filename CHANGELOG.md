@@ -5,7 +5,7 @@
 ### Style choice and platform docs
 - **Choosing a style:** agents use the style the user names, and otherwise ask them to choose between Manim, Remotion and voice-over (with a recommendation) instead of picking one. `make new` without `style=` shows a menu in a terminal and fails with the list of styles when run non-interactively; it no longer defaults to Manim.
 - **Diagrams:** the README's "How it works" shows all three styles and the local Kokoro voice. The architecture diagram in `docs/TECH_NOTES.md` covers the Kokoro path and script-based styles, and the voice lifecycle diagrams include `make record` and its quality check.
-- **Platforms:** the README lists macOS and Linux as supported local machines, with install commands for each, and Windows (through WSL2) as planned in #8. It no longer claims one machine can be both the local machine and the GPU host (`COMPUTE=local` is planned). Badges list the three styles and the three voices.
+- **Platforms:** the README lists macOS and Linux as supported local machines, with install commands for each, and Windows (through WSL2) as planned in #8. A Windows PC running Linux in WSL2 works as the GPU host (tested in #13), and `make train-status` now finds `nvidia-smi` there (WSL keeps it in `/usr/lib/wsl/lib`, off the SSH `PATH`). It no longer claims one machine can be both the local machine and the GPU host (`COMPUTE=local` is planned). Badges list the three styles and the three voices.
 
 ### Skills
 - The plugin is version 0.3.0.

@@ -69,8 +69,8 @@
 
 | | Role | Runs on |
 |---|---|---|
-| **Local machine** | scripts, rendering, the starter voice, recording, transcription, verification | macOS or Linux. Windows: through WSL2, planned in #8 (the voice recorder already runs natively). |
-| **GPU host** (optional) | your own voice: generation and fine-tuning | any Linux machine with an NVIDIA GPU, over SSH. Running both roles on one machine (`COMPUTE=local`) is planned. |
+| **Local machine** | scripts, rendering, the starter voice, recording, transcription, verification | macOS or Linux. Windows through WSL2 is planned in #8; the voice recorder already runs natively on Windows. |
+| **GPU host** (optional) | your own voice: generation and fine-tuning | any Linux machine with an NVIDIA GPU, over SSH, including a Windows PC running Linux in WSL2 (tested in #13). Running both roles on one machine (`COMPUTE=local`) is planned. |
 
 ## Quick start
 
@@ -98,7 +98,7 @@ make render video=attention
 - `make narrate` narrates the example video with the starter voice; every line is verified.
 - `make render` renders it at 1080p.
 
-**Upgrade to your own voice** (optional): you need a GPU host, meaning any Linux machine with an NVIDIA GPU that you can reach over SSH. That can be your own workstation or a rented cloud GPU. The host needs `uv`, `rsync`, `ffmpeg` and a C compiler (`apt install rsync ffmpeg build-essential` on Ubuntu). Set `GPU_HOST` in `config.env` (that selects `COMPUTE=ssh`; for a non-default port, use a `Host` alias in `~/.ssh/config`), then:
+**Upgrade to your own voice** (optional): you need a GPU host, meaning any Linux machine with an NVIDIA GPU that you can reach over SSH. That can be your own workstation, a Windows PC with an NVIDIA GPU running Linux in WSL2, or a rented cloud GPU. The host needs `uv`, `rsync`, `ffmpeg` and a C compiler (`apt install rsync ffmpeg build-essential` on Ubuntu). Set `GPU_HOST` in `config.env` (that selects `COMPUTE=ssh`; for a non-default port, use a `Host` alias in `~/.ssh/config`), then:
 
 ```bash
 make models training=1
