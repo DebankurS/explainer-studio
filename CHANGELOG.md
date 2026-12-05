@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Deterministic clip checks
+- `make voice-process` verifies every clip: it transcribes the cut clip again and requires it to match its sentence (numbers exactly, first and last words equal). Mismatches, misreads and clips that caught part of the next sentence become `CHECK`, with what the clip says in `heard`.
+- Clips are cut in the longest silence near each sentence boundary, using Whisper's DTW word times, instead of fixed padding around rough timestamps. Free talk is cut by sentence the same way.
+- Text normalisation spells out `$` amounts, `%`, ordinals, decimals, negative numbers, ratios, times, `km`/`m`, `Dr`/`Prof` and years, so `CHECK` means a real mismatch rather than Whisper writing digits. Narration verification uses the same rules.
+- Whisper runs without temperature fallback (`-nf`), so reruns give identical results.
+- Training uses only verified clips (`OK`, `FREE`); `CHECK` clips were trained on before.
+- Fixed: `EXPLAINER_VOICE=… make narrate` was ignored because the Makefile loaded `config.env`, which overrode the environment. The Makefile no longer loads it; the scripts and Python already read `config.env` with the environment taking precedence.
+
 ### Style choice and platform docs
 - **Choosing a style:** agents use the style the user names, and otherwise ask them to choose between Manim, Remotion and voice-over (with a recommendation) instead of picking one. `make new` without `style=` shows a menu in a terminal and fails with the list of styles when run non-interactively; it no longer defaults to Manim.
 - **Diagrams:** the README's "How it works" shows all three styles and the local Kokoro voice. The architecture diagram in `docs/TECH_NOTES.md` covers the Kokoro path and script-based styles, and the voice lifecycle diagrams include `make record` and its quality check.

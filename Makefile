@@ -1,5 +1,4 @@
 SHELL := /bin/bash
--include config.env
 TEX := PATH="/Library/TeX/texbin:$$PATH"
 SCENE_FILE = videos/$(video)/$(video).py
 SCENE_CLASS = $(shell sed -n 's/^class \([A-Za-z0-9_]*\)(NarratedScene).*/\1/p' $(SCENE_FILE) 2>/dev/null | head -1)

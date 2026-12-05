@@ -1,6 +1,5 @@
 import csv
 import difflib
-import json
 import re
 import subprocess
 import sys
@@ -9,6 +8,8 @@ from pathlib import Path
 
 import numpy as np
 import soundfile as sf
+
+from explainer.words import transcribe as transcribe_timed
 
 ROOT = Path(__file__).resolve().parent
 SESSIONS = ROOT / "sessions"
@@ -53,21 +54,90 @@ def number_words(n):
     return [str(n)]
 
 
+ORDINALS = {"one": "first", "two": "second", "three": "third", "five": "fifth", "eight": "eighth", "nine": "ninth", "twelve": "twelfth"}
+ABBREVIATIONS = {"dr": "doctor", "prof": "professor", "mr": "mister", "vs": "versus", "oh": "zero"}
+SPELLINGS = {"meter": "metre", "meters": "metres", "kilometer": "kilometre", "kilometers": "kilometres"}
+SPOKEN_FORMS = [
+    (r"\$(\d+)\.(\d\d)\b", r"\1 dollars and \2 cents"),
+    (r"\$(\d+)", r"\1 dollars"),
+    (r"(\d)\s*%", r"\1 percent"),
+    (r"\b(\d{1,2}):(\d{2})\b", r"\1 \2"),
+    (r"\b(\d+):(\d+)\b", r"\1 to \2"),
+    (r"(?<![\w.])-(?=\d)", "minus "),
+    (r"\+", " plus "),
+    (r"(\d)\s*km\b", r"\1 kilometres"),
+    (r"(\d)\s*m\b", r"\1 metres"),
+]
+
+
+def ordinal_words(n):
+    words = number_words(n)
+    last = words[-1]
+    words[-1] = ORDINALS.get(last) or (last[:-1] + "ieth" if last.endswith("y") else last + "th")
+    return words
+
+
+def year_words(n):
+    century, rest = divmod(n, 100)
+    return number_words(century) + (["zero"] if rest < 10 else []) + number_words(rest)
+
+
+def is_year(n):
+    return 1100 <= n <= 2099 and n % 100 and not 2000 <= n <= 2009
+
+
 def norm_words(text):
     text = text.lower().replace("’", "'")
     text = re.sub(r"(?<=\d),(?=\d{3})", "", text)
+    for pattern, spoken in SPOKEN_FORMS:
+        text = re.sub(pattern, spoken, text)
+    text = re.sub(r"(\d+)\.(\d+)", lambda m: m.group(1) + " point " + " ".join(m.group(2)), text)
     text = re.sub(r"[^a-z0-9' -]+", " ", text).replace("-", " ")
     out = []
     for w in text.split():
         w = w.strip("'")
         if not w:
             continue
-        out.extend(number_words(int(w)) if w.isdigit() else [w])
+        ordinal = re.fullmatch(r"(\d+)(st|nd|rd|th)", w)
+        if ordinal:
+            out.extend(ordinal_words(int(ordinal.group(1))))
+        elif w.isdigit():
+            n = int(w)
+            out.extend(year_words(n) if len(w) == 4 and is_year(n) else number_words(n))
+        else:
+            out.append(SPELLINGS.get(ABBREVIATIONS.get(w, w), ABBREVIATIONS.get(w, w)))
     return out
 
 
 def similarity(a_words, b_words):
     return difflib.SequenceMatcher(None, "".join(a_words), "".join(b_words), autojunk=False).ratio()
+
+
+FUNCTION_WORDS = {"the", "of", "and", "a", "an"}
+NUMBER_WORDS = set(ONES) | set(TENS[2:]) | {"hundred", "thousand", "million", "billion", "point", "minus", "percent"}
+
+
+def clip_words(text):
+    return [w for w in norm_words(text) if w not in FUNCTION_WORDS]
+
+
+def readings(text):
+    digit_by_digit = re.sub(r"\d{3,}", lambda m: " ".join(m.group(0)), text)
+    return {tuple(clip_words(text)), tuple(clip_words(digit_by_digit))}
+
+
+def clip_matches(expected, heard, threshold=0.95):
+    want = clip_words(expected)
+    for got in readings(heard):
+        got = list(got)
+        if got == want:
+            return True
+        if not got or not want or got[0] != want[0] or got[-1] != want[-1]:
+            continue
+        numbers_equal = sorted(w for w in got if w in NUMBER_WORDS) == sorted(w for w in want if w in NUMBER_WORDS)
+        if numbers_equal and similarity(want, got) >= threshold:
+            return True
+    return False
 
 
 def denoise(src, dst):
@@ -82,49 +152,55 @@ def denoise(src, dst):
 
 
 def transcribe_words(wav):
-    with tempfile.TemporaryDirectory() as tmp:
-        w16 = Path(tmp) / "a.wav"
-        subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(wav), "-ar", "16000", "-ac", "1", str(w16)], check=True)
-        base = Path(tmp) / "out"
-        subprocess.run(
-            ["whisper-cli", "-m", str(WHISPER_MODEL), "-f", str(w16), "-l", "en", "-ml", "1", "-sow", "-oj", "-of", str(base)],
-            check=True,
-            capture_output=True,
-        )
-        data = json.loads((base.with_suffix(".json")).read_text())
     words = []
-    for seg in data["transcription"]:
-        for w in norm_words(seg["text"]):
-            words.append({"w": w, "t0": seg["offsets"]["from"] / 1000, "t1": seg["offsets"]["to"] / 1000})
+    for text, t0, t1 in transcribe_timed(wav):
+        words.extend({"w": w, "t0": t0, "t1": t1} for w in norm_words(text))
     return words
 
 
-def transcribe_segments(wav):
+def free_sentences(wav):
+    sentences, current = [], []
+    for text, t0, t1 in transcribe_timed(wav):
+        current.append((text, t0, t1))
+        if text.rstrip("\"')").endswith((".", "?", "!")):
+            sentences.append(current)
+            current = []
+    if current:
+        sentences.append(current)
+    return [{"text": " ".join(w[0] for w in words), "t0": words[0][1], "t1": words[-1][2]} for words in sentences]
+
+
+def transcribe_text(wav):
     with tempfile.TemporaryDirectory() as tmp:
         w16 = Path(tmp) / "a.wav"
         subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(wav), "-ar", "16000", "-ac", "1", str(w16)], check=True)
-        base = Path(tmp) / "out"
-        subprocess.run(
-            ["whisper-cli", "-m", str(WHISPER_MODEL), "-f", str(w16), "-l", "en", "-oj", "-of", str(base)],
+        out = subprocess.run(
+            ["whisper-cli", "-m", str(WHISPER_MODEL), "-f", str(w16), "-l", "en", "-nf", "-nt", "-np"],
             check=True,
             capture_output=True,
-        )
-        data = json.loads(base.with_suffix(".json").read_text())
-    return [
-        {"text": s["text"].strip(), "t0": s["offsets"]["from"] / 1000, "t1": s["offsets"]["to"] / 1000}
-        for s in data["transcription"]
-        if s["text"].strip()
-    ]
+            text=True,
+        ).stdout
+    return " ".join(out.split())
 
 
-def snap_quiet(audio, sr, t, direction, window=0.35):
+def quiet_gap(audio, sr, lo, hi):
     hop = int(0.01 * sr)
-    lo = max(0, int((t - window) * sr)) if direction < 0 else int(t * sr)
-    hi = int(t * sr) if direction < 0 else min(len(audio), int((t + window) * sr))
-    if hi - lo < 2 * hop:
-        return t
-    energies = [np.mean(audio[i : i + hop] ** 2) for i in range(lo, hi - hop, hop)]
-    return (lo + int(np.argmin(energies)) * hop) / sr
+    a, b = max(0, int(lo * sr)), min(len(audio), int(hi * sr))
+    if b - a < 3 * hop:
+        return (lo + hi) / 2
+    seg = audio[a:b]
+    n = len(seg) // hop
+    db = 10 * np.log10(np.mean(seg[: n * hop].reshape(n, hop) ** 2, axis=1) + 1e-12)
+    quiet = db < db.min() + 20
+    best, run_start, best_run = (int(np.argmin(db)), int(np.argmin(db)) + 1), None, 0
+    for i, q in enumerate(np.append(quiet, False)):
+        if q and run_start is None:
+            run_start = i
+        elif not q and run_start is not None:
+            if i - run_start > best_run:
+                best, best_run = (run_start, i), i - run_start
+            run_start = None
+    return (a + (best[0] + best[1]) / 2 * hop) / sr
 
 
 def find_takes(sentence_words, words):
@@ -147,11 +223,14 @@ def find_takes(sentence_words, words):
     return takes
 
 
-def trim_clip(audio, sr, t0, t1):
-    pad0, pad1 = int(0.30 * sr), int(0.8 * sr)
-    a = max(0, int(t0 * sr) - pad0)
-    b = min(len(audio), int(t1 * sr) + pad1)
-    seg = audio[a:b]
+def trim_clip(audio, sr, words, s, e):
+    duration = len(audio) / sr
+    prev_end = words[s - 1]["t1"] if s > 0 else 0.0
+    next_start = words[e]["t0"] if e < len(words) else duration
+    t0, t1 = words[s]["t0"], words[e - 1]["t1"]
+    left = quiet_gap(audio, sr, min(prev_end, t0) - 0.5, max(prev_end, t0) + 0.3)
+    right = quiet_gap(audio, sr, min(t1, next_start) - 0.3, max(t1, next_start) + 0.5)
+    seg = audio[int(max(0.0, left) * sr) : int(min(duration, right) * sr)]
     hop = int(0.01 * sr)
     frames = np.array([np.sqrt(np.mean(seg[i : i + hop] ** 2) + 1e-12) for i in range(0, max(1, len(seg) - hop), hop)])
     db = 20 * np.log10(frames)
@@ -159,9 +238,9 @@ def trim_clip(audio, sr, t0, t1):
     active = np.where(db > floor + 18)[0]
     if len(active) == 0:
         return seg
-    s = max(0, active[0] * hop - int(0.08 * sr))
-    e = min(len(seg), active[-1] * hop + hop + int(0.5 * sr))
-    return seg[s:e]
+    a = max(0, active[0] * hop - int(0.08 * sr))
+    b = min(len(seg), active[-1] * hop + hop + int(0.5 * sr))
+    return seg[a:b]
 
 
 def clip_prefix(session):
@@ -198,16 +277,19 @@ def process_session(session):
                     )
                 )
                 continue
-            score, s, e = takes[0]
-            heard = " ".join(w["w"] for w in words[s:e])
-            clip = trim_clip(audio, sr, words[s]["t0"], words[e - 1]["t1"])
             name = f"{prefix}s{num:02d}.wav"
-            sf.write(CLIPS / name, clip, sr, subtype="PCM_24")
+            for take in takes:
+                score, s, e = take
+                clip = trim_clip(audio, sr, words, s, e)
+                sf.write(CLIPS / name, clip, sr, subtype="PCM_24")
+                heard = transcribe_text(CLIPS / name)
+                if clip_matches(text, heard):
+                    break
             rows.append(
                 dict(
                     id=name[:-4],
                     session=session.name,
-                    status="OK" if score >= 0.95 else "CHECK",
+                    status="OK" if clip_matches(text, heard) else "CHECK",
                     score=round(score, 3),
                     takes=len(takes),
                     duration=round(len(clip) / sr, 2),
@@ -221,23 +303,25 @@ def process_session(session):
         denoise(free, dst)
         audio, sr = sf.read(dst)
         tag = free.stem.removeprefix("freetalk").strip("_")
-        for k, seg in enumerate(transcribe_segments(dst), 1):
-            t0, t1 = snap_quiet(audio, sr, seg["t0"], -1), snap_quiet(audio, sr, seg["t1"], 1)
+        for k, seg in enumerate(free_sentences(dst), 1):
+            t0 = quiet_gap(audio, sr, seg["t0"] - 0.2, seg["t0"] + 0.6)
+            t1 = quiet_gap(audio, sr, seg["t1"] - 0.2, seg["t1"] + 0.5)
             if not 2.0 <= t1 - t0 <= 12.0:
                 continue
             name = f"{prefix}f{tag}{k:02d}.wav"
             sf.write(CLIPS / name, audio[int(t0 * sr) : int(t1 * sr)], sr, subtype="PCM_24")
+            heard = transcribe_text(CLIPS / name)
             rows.append(
                 dict(
                     id=name[:-4],
                     session=session.name,
-                    status="FREE",
+                    status="FREE" if clip_matches(seg["text"], heard, threshold=0.9) else "CHECK",
                     score=1.0,
                     takes=1,
                     duration=round(t1 - t0, 2),
                     file=name,
                     text=seg["text"],
-                    heard=seg["text"],
+                    heard=heard,
                 )
             )
     return rows
@@ -256,8 +340,11 @@ def main():
         print(f"{r['id']:<10} {r['status']:<7} score={r['score']:<5} takes={r['takes']} dur={r['duration']:>5}s  {r['text'][:55]}")
         if r["status"] not in ("OK", "FREE"):
             print(f"           heard: {r['heard']}")
-    total = sum(float(r["duration"]) for r in rows)
-    print(f"\n{len(rows)} clips, {total / 60:.1f} minutes, from {len({r['session'] for r in rows})} session(s)")
+    usable = [r for r in rows if r["status"] in ("OK", "FREE")]
+    total = sum(float(r["duration"]) for r in usable)
+    print(
+        f"\n{len(usable)} of {len(rows)} clips verified for training, {total / 60:.1f} minutes, from {len({r['session'] for r in rows})} session(s)"
+    )
 
 
 if __name__ == "__main__":

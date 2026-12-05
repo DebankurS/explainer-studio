@@ -114,20 +114,21 @@ Recording tips:
 ### 2. Process (local machine)
 
 ```bash
-uv run python voice_kit/process.py
+make voice-process
 ```
 
 For every session, `process.py`:
 1. Denoises the audio with DeepFilterNet at full strength (cached in `cleaned/`).
-2. Transcribes it with word timestamps.
+2. Transcribes it with word timestamps (Whisper with DTW timing, no temperature fallback, so reruns give the same result).
 3. Finds every script sentence and keeps the best take of any repeat.
-4. Cuts free talk into 2–12 s clips at quiet points.
+4. Cuts each clip in the longest silence near the word boundary, so a short pause between sentences doesn't leak the next sentence into the clip. Free talk is cut by sentence into 2–12 s clips.
+5. **Verifies every clip:** transcribes the cut clip again and compares it with its sentence. Numbers, symbols and abbreviations are spelled out the same way on both sides ("$19.99", "3rd", "2.0", "-12", "3:1", "400m", "Dr"), "the", "of", "and", "a" are ignored, the first and last words must match, and numbers must match exactly. If the best take fails, the next take is tried.
 
 Clip ids:
 - Session 01: `s01`…, `f02`…
 - Later sessions are prefixed with their number: `02_s01`, `02_f03`.
 
-Every sentence should come out `OK`. `CHECK` means the take differed slightly from the script (fine if you said it differently on purpose). `MISSING` means the sentence wasn't found.
+Statuses: `OK` (scripted, verified) and `FREE` (free talk, verified) are used for training. `CHECK` means the clip didn't match: a misread word, a different number, or a cut that caught part of the next sentence; the `heard` column shows what the clip says. `CHECK` and `MISSING` clips are **not** trained on. To use a `CHECK` sentence, record it again.
 
 ### 3. Train a new version (GPU host, from your laptop)
 
@@ -141,7 +142,7 @@ make train-status version=v2
 - `make train` syncs the clips and scripts, then starts fine-tuning in the background on the GPU host. Add `epochs=400` to change the length.
 - `make train-status` shows GPU usage, the latest update, and the saved checkpoints.
 
-Under the hood, `train.sh v2` builds `clips/metadata.csv`, prepares the dataset `mine_v2`, and runs F5-TTS fine-tuning: 300 epochs by default, learning rate 1e-5, a checkpoint every 300 updates. On a 16 GB RTX 50-series GPU, 4.6 minutes of data trains at about 2 updates per second, about 30 minutes for 3,000 updates. Training is finished when `make train-status` shows the GPU idle.
+Under the hood, `train.sh v2` builds `clips/metadata.csv` from the `OK` and `FREE` clips, prepares the dataset `mine_v2`, and runs F5-TTS fine-tuning: 300 epochs by default, learning rate 1e-5, a checkpoint every 300 updates. On a 16 GB RTX 50-series GPU, 4.6 minutes of data trains at about 2 updates per second, about 30 minutes for 3,000 updates. Training is finished when `make train-status` shows the GPU idle.
 
 A new version never touches the old one: checkpoints go to `ckpts/mine_v2/` on the GPU host.
 
