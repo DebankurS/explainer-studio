@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Skills
+- The plugin is version 0.3.0.
 - `record-voice-session`, a second installable skill: it guides an agent through recording a voice session with the user (handing over the recorder, reviewing each take's `.qc.json`, checking drift between takes, processing, and checking reference clips before a sync). The steps live in `docs/agents/voice-model.md`.
 - Published skills (`skills/`) and maintainer skills (`.claude/skills/`) are kept apart: maintainer skills carry `metadata: internal: true`, so `npx skills` no longer offers `sync-agent-docs` and `privacy-check` to users. `make check` enforces it.
 - `privacy-check` (`.claude/skills/`): before any commit, push, PR, issue or comment, search the outgoing text for details from the private notes and recordings. `AGENTS.md` points to it.
