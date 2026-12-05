@@ -71,7 +71,7 @@ The package is installed editable through `[build-system]` hatchling in `pyproje
 |---|---|---|
 | `explainer/voice.py` | numpy, soundfile (no Manim) | **voice core**, independent of visual style: config, voice strings, `tts()` cache, script parsing, voice-over assembly |
 | `explainer/manim_style.py` | manim | `NarratedScene`, the Manim adapter: `vo()` yields a `Line` with word cues, and checks the layout |
-| `explainer/words.py` | numpy, soundfile, whisper-cli (no Manim) | word timing: Whisper DTW token times (`-dtw large.v3.turbo -nfa`) grouped into words, aligned to the script's words with difflib, cached as `voice/<key>.words.json` |
+| `explainer/words.py` | numpy, soundfile, whisper-cli (no Manim) | word timing: Whisper DTW token times (`-dtw large.v3.turbo -nfa -nf`) grouped into words, aligned to the script's words with difflib, cached as `voice/<key>.words.json` |
 | `explainer/cli.py` | voice core | `explainer collect` and `explainer assemble` for the voice-over style |
 | `explainer/__init__.py` | — | re-exports the voice core; `NarratedScene` loads lazily, so importing `explainer` doesn't require Manim |
 
@@ -135,8 +135,8 @@ Optional per-item fields read by `narrate.py`:
 |---|---|
 | `id` | clip id: `s05` (session 01 sentence), `f03` (session 01 free talk), `02_s05` (later sessions are prefixed) |
 | `session` | session folder name |
-| `status` | `OK` (match ≥ 0.95), `CHECK` (0.6–0.95), `MISSING`, or `FREE` (free-talk segment) |
-| `score` | similarity of the best take to the script sentence |
+| `status` | `OK` (scripted clip, verified), `FREE` (free-talk clip, verified), `CHECK` (the clip failed verification; `heard` shows what it says), or `MISSING`. Only `OK` and `FREE` are trained on. |
+| `score` | similarity of the chosen take to the script sentence (`1.0` for free talk); it picks the take and doesn't decide the status |
 | `takes` | how many takes of the sentence were found |
 | `duration` | clip length in seconds |
 | `file` | WAV filename in `clips/` |
