@@ -57,7 +57,7 @@ The skills in `skills/` ship to each agent through its own manifest:
 | `gemini-extension.json` | Gemini CLI |
 | `assets/icon.png` | plugin directory listings |
 
-To release, raise `version` in all four places that hold it, merge, then tag `vX.Y.Z`; the Gemini extension gallery indexes tagged repos, and Claude Code and Codex fetch updates when the version changes. `make check` fails when the versions differ.
+To release, raise `version` in all four places that hold it and merge. On `main`, after the checks pass, CI tags `vX.Y.Z` and creates a GitHub release when that tag doesn't exist yet; merges without a version change release nothing. The Gemini extension gallery indexes tagged repos, and Claude Code and Codex fetch updates when the version changes. `make check` fails when the versions differ.
 
 ## Pull requests
 
