@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+### Skills
+- The plugin is version 0.3.0.
+- Releases are automatic: merging a version bump to `main` makes CI tag `vX.Y.Z` and create a GitHub release.
+- `record-voice-session`, a second installable skill: it guides an agent through recording a voice session with the user (handing over the recorder, reviewing each take's `.qc.json`, checking drift between takes, processing, and checking reference clips before a sync). The steps live in `docs/agents/voice-model.md`.
+- Published skills (`skills/`) and maintainer skills (`.claude/skills/`) are kept apart: maintainer skills carry `metadata: internal: true`, so `npx skills` no longer offers `sync-agent-docs` and `privacy-check` to users. `make check` enforces it.
+- `privacy-check` (`.claude/skills/`): before any commit, push, PR, issue or comment, search the outgoing text for details from the private notes and recordings. `AGENTS.md` points to it.
+
+### Cross-platform recorder
+- `make record` is now a Python recorder (`voice_kit/record.py`, using `sounddevice`) that runs on macOS, Linux and Windows. It replaces the ffmpeg-based `scripts/record.sh`. The command and `mic=change` are unchanged.
+- It shows the take's sentences or prompt, a live meter with the -12 dB peak target, and offers playback, a cleaned preview (`c`) and retakes.
+- Each take gets a quality verdict (`voice_kit/take_check.py`): OK, OK and will be cleaned, or blocked (clipping, dropouts, mic sending silence, unsteady background, or voice less than 15 dB above the background). Blocked takes aren't used. Reports are saved as `<take>.qc.json`.
+- `make record ... check=1` checks an existing take, including its format, for recordings made in another app.
+- Earlier and blocked takes move to `sessions/<session>/prev/` instead of `<take>.prev.wav`. `process.py` no longer turns old `freetalk_*.prev.wav` takes into clips.
+
 ### Install from any agent
 - The `make-explainer-video` skill installs as a plugin in Claude Code, GitHub Copilot CLI, Codex, Antigravity CLI and Gemini CLI, and through `npx skills add` everywhere else. The README has a command for each.
 - A root `plugin.json` in the Agent Plugins format (Codex, Copilot, Antigravity), `.agents/plugins/marketplace.json` (Codex) and `gemini-extension.json` (Gemini CLI) join the Claude Code manifests. The plugin is version 0.2.0 and has an icon, `assets/icon.png`.

@@ -5,6 +5,7 @@ requires-python = ">=3.12"
 dependencies = [
     "kokoro-onnx>=0.6.1",
     "manim>=0.22.1",
+    "sounddevice>=0.5.6",
     "soundfile>=0.14.0",
 ]
 

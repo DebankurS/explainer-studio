@@ -24,8 +24,9 @@ sessions/NN_name/  ──process.py──►  clips/ (+ manifest.csv)  ──dep
 voice_kit/
   scripts/            reusable script packs: core, conversational, emphasis, numbers, freetalk prompts
   new_session.py      assembles a session script from packs (`make session`)
+  record.py           records a take with a live meter (`make record`)
+  take_check.py       per-take quality check (OK / will be cleaned / blocked)
   sessions/
-    01_initial/       script.md + recordings (recordings are git-ignored)
     02_general/       script.md, ready to record (mostly free talk)   ← next session
   clips/              processed clips from all sessions + manifest.csv   (generated, git-ignored)
   cleaned/            denoised session audio                             (generated, git-ignored)
@@ -79,7 +80,7 @@ This writes `sessions/03_weekend/script.md`, with the sentences to read and the 
 
 Add your own pack by dropping a Markdown file with numbered sentences into `voice_kit/scripts/`. Domain packs (your field's vocabulary) are a good idea once you know what your videos will cover.
 
-**Record each take** with the built-in recorder (no extra app needed):
+**Record each take** with the built-in recorder (no extra app needed; macOS, Linux and Windows):
 
 ```bash
 make record session=03_weekend take=part1
@@ -87,12 +88,22 @@ make record session=03_weekend take=freetalk_story
 ```
 
 - **Choosing the mic:** the first time, it offers your system's default microphone ("Record from 'Your Mic'? [Y/n]"). Press Enter to accept, or `n` to pick another from a list. The choice is saved as `REC_DEVICE` in `config.env`, so later takes just start. Switch any time with `make record … mic=change`.
-- Stay silent for 2 seconds, speak, then press Enter to stop.
-- It saves mono, 48 kHz, 24-bit WAV, then **checks the levels immediately**: clipping, too quiet, or a noisy room.
-- Re-recording a take keeps the previous one as `<take>.prev.wav`.
-- macOS asks for microphone permission for your terminal app the first time.
+- It shows the sentences (or the free-talk prompt) for the take. Press Enter, stay silent for 2 seconds while the meter says "stay silent", speak, then press Enter to stop. The live meter marks the -12 dB peak target with `|`.
+- It saves raw mono, 48 kHz, 24-bit WAV (no denoising or level changes), then **checks the take** and gives one of three results:
 
-Any recorder that saves WAV into the session folder works too (Audacity, GarageBand…).
+| Result | When | What happens |
+|---|---|---|
+| **OK** | voice 35 dB or more above the background | kept |
+| **OK, will be cleaned** | voice 15–35 dB above a steady background | kept; `make voice-process` removes the noise. Press `c` to hear a cleaned preview. |
+| **BLOCKED** | clipping, audio dropouts, the mic sending silence, a take under 5 s, background noise that wanders, or voice less than 15 dB above the background | not kept as the take; record again |
+
+- It also notes, without blocking: peaks far from -12 dB, a missing 2 s silence at the start, clicks, mains hum, DC offset, and a virtual, call-app or Bluetooth mic.
+- After a take: `p` plays it, `c` plays a cleaned preview, `r` records again.
+- Nothing is deleted. Earlier and blocked takes move to `sessions/<session>/prev/`, and each take gets a `<take>.qc.json` report.
+- macOS asks for microphone permission for your terminal app the first time. If it was refused, the mic sends pure silence and the take is blocked; allow it under System Settings > Privacy & Security > Microphone.
+- Linux needs PortAudio: `sudo apt install libportaudio2`.
+
+Another app works too: save mono, 48 kHz, 24-bit WAV as `sessions/<session>/<take>.wav`, then run the same checks with `make record session=<session> take=<take> check=1`.
 
 Recording tips:
 - Same mic, same distance (about 10 cm), same input level across all sessions, so the model learns one consistent voice.

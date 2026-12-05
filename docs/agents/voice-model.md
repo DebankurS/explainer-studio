@@ -3,6 +3,20 @@
 Follow this when recording, processing, training, evaluating or deploying a voice. The steps and commands are in `voice_kit/README.md` → "Improving your voice model"; read that first. This file holds only what an agent has to do differently.
 
 - Recording: `make session name=<NN_name>` creates `voice_kit/sessions/<NN_name>/`, `make record session=<NN_name> take=<id>` records a take, and `make voice-process` turns all sessions into `voice_kit/clips/`.
+
+## Recording a session with the user
+
+1. **Hand over the recorder.** It needs an interactive terminal, so the user runs `make record` in their own terminal tab, in the same terminal app as the agent (macOS grants mic access per app). Give them the exact command and the take ids from `script.md`. After a take: `p` plays it, `c` plays a cleaned preview, `r` records again, Enter keeps it.
+2. **Review each take** from `voice_kit/sessions/<NN_name>/<take>.qc.json` (or `make record session=<NN_name> take=<id> check=1`; exit 1 means blocked).
+   - `block`: tell the user the fix for each reason (lower the gain, move closer, stop the noise source, allow mic access) and ask for `r`. Blocked audio is kept in `prev/`; never move it back by hand.
+   - `clean`: fine; `make voice-process` removes steady noise. `ok`: fine.
+   - 🔍 Compare against the session's other takes: `peak_db` and `speech_db` within about 2 dB, `floor_db` no more than 6 dB worse, and the same `device`. Drift means the gain, distance or room changed; say so before the next take.
+3. **Process.** `make voice-process`, then report the `CHECK` and `MISSING` lines and the total minutes. Under 30 minutes in total, suggest another session.
+4. 🔍 **Before `make train` or `make deploy-gpu`:** they sync `voice_kit/clips/` to the GPU host with `--delete`. Voices whose references name clips (`EXPLAINER_VOICE=…:s02+s05`) break when those clip ids change or disappear. Check `config.env`, tell the user, and agree new reference clips first.
+5. **Keep it private.** Takes, `.qc.json` reports, device names and level measurements describe the user's voice and room. They stay local: never in commits, PRs, issues or docs.
+
+## Training and evaluation
+
 - Training: `make train version=vK` starts fine-tuning on the GPU host in the background; `make train-status version=vK` shows progress.
 - Evaluation: `make train-eval version=vK ckpts="..."` exports, scores, and copies samples to `voice_kit/generated/eval/`. Always go through `export_trained.py`: a raw F5 checkpoint loads barely-changed EMA weights.
 - The owner chooses voices by ear: shortlist with scores, then play samples on request.

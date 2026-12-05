@@ -47,7 +47,7 @@ sessions/NN/ ─process.py─► clips/ ─rsync─► train.sh vK ─► ckpts/
 | ffmpeg | 9.1 | local machine (Homebrew) |
 | whisper.cpp | 1.9.6, model `ggml-large-v3-turbo.bin` (1.6 GB) | local machine (Homebrew formula `whisper.cpp`, formerly `whisper-cpp`) |
 | DeepFilterNet | `deep-filter` 0.5.6, aarch64-apple-darwin binary | local machine, `voice_kit/tools/` |
-| Audacity | 4.x | local machine |
+| sounddevice | 0.5.6 (PortAudio, bundled on macOS and Windows; `libportaudio2` on Linux) | local machine, recorder |
 | Ubuntu | 24.04.5 LTS | GPU host |
 | GPU | RTX 5060 Ti 16 GB, driver 620.70.10, CUDA 13.5, compute capability 12.0 | GPU host |
 | PyTorch | 2.15.0+cu132 (CUDA 13.2) | GPU host, both environments |
@@ -152,6 +152,25 @@ Optional per-item fields read by `narrate.py`:
 | Final video | H.264 1920×1080 at 30 fps, AAC audio (Manim through PyAV) |
 
 ## 5. Pipeline parameters
+
+### `record.py` and `take_check.py` (recording)
+
+Capture is `sounddevice` (PortAudio) → a queue → a writer thread that streams 24-bit PCM to disk, so stopping or a crash still leaves a valid file. The file is never processed; cleaning happens once, in `process.py`.
+
+| Check | Parameter | Value | Why |
+|---|---|---|---|
+| Levels | frame size | 50 ms RMS | |
+| Background | room tone | median of 0.3–1.8 s, ending early where speech starts (4 of 5 frames 10 dB above the first 0.5 s) | the "stay silent 2 s" lead-in; the speaker sometimes starts early |
+| Background | fallback | 5th percentile of all frames, with a note | no clear silence at the start |
+| Voice level | speech frames | 12 dB or more above the background, power-averaged | |
+| Verdict | voice above background | 35 dB or more: OK; 15–35: OK, will be cleaned; under 15: blocked | DeepFilterNet (full strength) cleans steady noise at around 20 dB well; 15 leaves a margin below that |
+| Block | steadiness | room-tone 90th − 10th percentile over 6 dB | denoisers remove steady noise, not noise that comes and goes |
+| Block | clipping | a run of 3 or more samples at or above 0.999 | |
+| Block | other | input overflows (dropouts); peak under -60 dB (macOS returns silence when mic permission is refused); under 5 s; no speech | |
+| Note | peak | above -3 or below -18 dB; target -12 | |
+| Note | other | clicks in the room tone; isolated bursts of 200 ms or less in pauses; steady tones at 40–500 Hz (local peaks 15 dB over the 5–25 Hz neighbourhood; up to 4 listed); DC over 0.005 | |
+| Format (`check=1`) | file | mono, 48 kHz, WAV PCM_24 or float | blocks exports from other apps that `process.py` would treat differently |
+| Files | takes | earlier and blocked takes move to `prev/<take>.<timestamp>.wav` with their `.qc.json` | nothing is deleted; `process.py` doesn't read `prev/` |
 
 ### `process.py` (sessions → clips)
 

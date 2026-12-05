@@ -106,11 +106,11 @@ Then record, train, and switch. See [Your voice](#your-voice).
 
 The repo is set up for AI coding agents. [`AGENTS.md`](AGENTS.md), which Claude Code, Codex, Cursor, Gemini CLI, and others read automatically, holds the workflow every video shares (script, narration, hand-over) and points to a playbook for each style in [`docs/agents/`](docs/agents/): draft, frame check, then render, with a quality gate at each step.
 
-There's also an installable skill, `make-explainer-video`, packaged as a plugin for each agent. Install it the way your agent does:
+There are also two installable skills, packaged as a plugin for each agent: `make-explainer-video` and `record-voice-session` (recording your voice for a custom voice model). Install them the way your agent does:
 
 | Agent | Install |
 |---|---|
-| Any skill-aware agent (Cursor, Codex, Gemini CLI, Amp, Cline, OpenCode and more) | `npx skills add DebankurS/explainer-studio --skill make-explainer-video` |
+| Any skill-aware agent (Cursor, Codex, Gemini CLI, Amp, Cline, OpenCode and more) | `npx skills add DebankurS/explainer-studio --skill make-explainer-video` (add `--skill record-voice-session` for voice recording) |
 | Claude Code | `/plugin install explainer-studio --marketplace DebankurS/explainer-studio` |
 | GitHub Copilot CLI | `copilot plugin marketplace add DebankurS/explainer-studio`, then `copilot plugin install explainer-studio@explainer-studio` |
 | Codex | `codex plugin marketplace add DebankurS/explainer-studio`, then `codex plugin add explainer-studio@explainer-studio` |
@@ -119,7 +119,7 @@ There's also an installable skill, `make-explainer-video`, packaged as a plugin 
 
 On Claude Code versions before 2.1.275, add the marketplace first: `/plugin marketplace add DebankurS/explainer-studio`, then `/plugin install explainer-studio@explainer-studio`.
 
-The plugin brings in the skill. Videos are still made in a clone of this repo (with `make setup` and `make models`), and the skill offers to clone it if you aren't in one.
+The plugin brings in both skills. Videos are still made in a clone of this repo (with `make setup` and `make models`), and the skills offer to clone it if you aren't in one.
 
 Then just ask. For example:
 
@@ -172,7 +172,7 @@ More on both, and on adding new styles: [`docs/STYLES.md`](docs/STYLES.md).
 
 ## Your voice
 
-1. **Record** a session: `make session name=02_general`, then `make record …` for each take. It's mostly unscripted free talk, about 10 minutes, with a level check after every take.
+1. **Record** a session: `make session name=02_general`, then `make record …` for each take. It's mostly unscripted free talk, about 10 minutes, with a live meter and a quality check after every take.
 2. **Process** it with `make voice-process`: denoise, transcribe, and cut it into verified clips.
 3. **Train** on the GPU host with `make train version=v1`: fine-tune F5-TTS, about 30 minutes on a 16 GB GPU. `make train-status version=v1` shows progress.
 4. **Choose** a checkpoint: `make train-eval version=v1 ckpts="…"` exports and scores them and copies the samples back; listen, then set `EXPLAINER_VOICE` in `config.env`.
@@ -206,7 +206,7 @@ Two more engines, **Orpheus 3B** (LoRA fine-tuning) and **Dia 1.6B** (zero-shot 
 | `make narrate video=<n> fresh=1` | regenerate every line |
 | `make voiceover video=<n> [publish=1]` | voice-over track, timeline with word times, subtitles, and word-level captions |
 | `make session name=<n> [packs=… talk=…]` | new recording session script: mostly free-talk prompts plus short packs |
-| `make record session=<n> take=<id>` | record one take from your mic, with an instant level check (Audacity optional) |
+| `make record session=<n> take=<id>` | record one take from your mic: live meter, then a quality check that blocks takes too noisy to clean (`check=1` checks an existing file) |
 | `make voice-process` | recording sessions → training clips |
 | `make train version=v2 [epochs=300]` | fine-tune your voice on the GPU host (runs in the background) |
 | `make train-status version=v2` | GPU usage, progress, saved checkpoints |

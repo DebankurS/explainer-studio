@@ -33,7 +33,8 @@ help:
 	@echo "  make sheet video=<name> [every=5] [file=<mp4>]   contact sheets of the newest render, plus duration and audio"
 	@echo "Voice model (training runs on the compute backend)"
 	@echo "  make session name=02_general [packs=\"core numbers\"] [talk=4]   new recording session (mostly free talk)"
-	@echo "  make record session=02_general take=<id> [mic=change]   record one take with level check (e.g. part1, freetalk_story)"
+	@echo "  make record session=02_general take=<id> [mic=change]   record one take with live meter + quality check (e.g. part1, freetalk_story)"
+	@echo "  make record session=02_general take=<id> check=1        check an existing take (e.g. one recorded in another app)"
 	@echo "  make voice-process                 recording sessions -> clips"
 	@echo "  make train version=v2 [epochs=300] sync clips + start fine-tuning in the background"
 	@echo "  make train-status version=v2       GPU usage, latest update, saved checkpoints"
@@ -143,4 +144,4 @@ session:
 
 record:
 	@[ -n "$(session)" ] && [ -n "$(take)" ] || { echo "usage: make record session=<name> take=<id>   (ids are listed in the session's script.md)"; exit 1; }
-	$(if $(mic),REC_CHOOSE=1,) scripts/record.sh $(session) $(take)
+	uv run python voice_kit/record.py $(session) $(take) $(if $(mic),--choose-mic,) $(if $(check),--check,)
