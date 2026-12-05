@@ -1,12 +1,12 @@
 # voice_kit
 
-Your voice, as a model you can keep improving. You record sessions on the local machine, turn them into clean clips, fine-tune a TTS model on the GPU host, and narrate videos with the result.
+Your voice, as a model you can keep improving. You record sessions on the local machine (the recorder runs on macOS, Linux and Windows; processing needs macOS or Linux), turn them into clean clips, fine-tune a TTS model on the GPU host, and narrate videos with the result.
 
 ```
-sessions/NN_name/  ──process.py──►  clips/ (+ manifest.csv)  ──deploy──►  GPU host: train.sh ──► ckpts/mine_vK/
-  script.md + part*.wav               denoised, one per sentence                export_trained.py → trained_N.pt
-  + freetalk.wav                                                                eval_ckpts.py → choose checkpoint
-                                                                                EXPLAINER_VOICE = "mine:ftvK-N:..."
+make record ──► sessions/NN_name/ ──process.py──► clips/ + manifest.csv ──make train──► GPU host: train.sh ─► ckpts/mine_vK/
+live meter      script.md                         denoised,                             export_trained.py → trained_N.pt
+quality check   part*.wav, freetalk_*.wav         one per sentence                      eval_ckpts.py → choose checkpoint
+                <take>.qc.json reports            (make train syncs them)               EXPLAINER_VOICE = "mine:ftvK-N:..."
 ```
 
 ## Current voice (reference setup)
@@ -131,7 +131,7 @@ Every sentence should come out `OK`. `CHECK` means the take differed slightly fr
 
 ### 3. Train a new version (GPU host, from your laptop)
 
-The GPU host can be any Linux machine with an NVIDIA GPU that you can reach over SSH: your own workstation, or a rented cloud GPU (RunPod, Lambda, Vast.ai, …). Set `GPU_HOST` (an SSH host alias) and `GPU_DIR` in `config.env`, run `make deploy-gpu` once, then:
+The GPU host can be any Linux machine with an NVIDIA GPU that you can reach over SSH: your own workstation, a Windows PC running Linux in WSL2, or a rented cloud GPU (RunPod, Lambda, Vast.ai, …). Set `GPU_HOST` (an SSH host alias) and `GPU_DIR` in `config.env`, run `make deploy-gpu` once, then:
 
 ```bash
 make train version=v2

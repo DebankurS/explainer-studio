@@ -7,13 +7,14 @@
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-green.svg"></a>
   <img alt="Python 3.12" src="https://img.shields.io/badge/python-3.12-blue.svg">
   <a href="https://docs.astral.sh/uv/"><img alt="uv" src="https://img.shields.io/badge/managed%20by-uv-purple.svg"></a>
-  <a href="https://www.manim.community/"><img alt="Manim Community" src="https://img.shields.io/badge/visuals-Manim-orange.svg"></a>
-  <a href="https://github.com/SWivid/F5-TTS"><img alt="Voice: F5-TTS" src="https://img.shields.io/badge/voice-F5--TTS%20fine--tuned-teal.svg"></a>
+  <img alt="Platforms: macOS, Linux" src="https://img.shields.io/badge/platform-macOS%20%7C%20Linux-lightgrey.svg">
+  <img alt="Visuals: Manim, Remotion, voice-over" src="https://img.shields.io/badge/visuals-Manim%20%7C%20Remotion%20%7C%20voice--over-orange.svg">
+  <img alt="Voices: Kokoro, F5-TTS, Chatterbox" src="https://img.shields.io/badge/voice-Kokoro%20%7C%20F5--TTS%20%7C%20Chatterbox-teal.svg">
 </p>
 
 <p align="center">
   Write a script. Get a narrated video, spoken in <b>your own voice</b>.<br>
-  Animate it with Manim, or take the voice-over to any visual style you like.
+  Animate it with Manim or Remotion, or take the voice-over to any visual style you like.
 </p>
 
 <p align="center">
@@ -39,7 +40,7 @@
 ## What it does
 
 - 🎙️ **Narrates in your own voice.** A TTS model fine-tuned on a few minutes of your recordings, plus a commercially licensed alternative for published work.
-- 🧩 **Works with any visual style.** Build animations in Manim, or export a voice-over track with a timeline and subtitles for slides, screen recordings, web animation, or a video editor.
+- 🧩 **Works with any visual style.** Build animations in Manim, React scenes in Remotion, or export a voice-over track with a timeline and subtitles for slides, screen recordings, web animation, or a video editor.
 - ✅ **Checks every line.** Each generated line is transcribed with Whisper and compared with the script before it's used. Bad takes are caught before you render, not after.
 - ⏱️ **Times itself.** In Manim, animations wait for the narration, so editing a sentence re-times the video.
 - 📈 **Grows with you.** Record more sessions and retrain; model versions never break existing videos.
@@ -52,30 +53,39 @@
 ## How it works
 
 ```
-                 ┌──────────────── voice core (any style) ────────────────┐
-  script  ─────► │ narration lines → GPU voice model → trim → verify      │ ─────► audio per line
-                 └────────────────────────────────────────────────────────┘
-                                │                                │
-                   Manim style  ▼                Voice-over style ▼
-          animations timed to each line         voiceover.wav + timeline.json + subtitles.srt
-                                │                                │
-                                ▼                                ▼
-                           final .mp4               slides · screen recordings · editors · …
+                 ┌──────────────────── voice core (every style) ─────────────────────┐
+  script  ─────► │ narration lines → voice → trim → verify (Whisper) → word timings  │ ─────► audio per line
+                 │   voice: Kokoro on the local CPU (default), or your own voice on  │
+                 │          a GPU host (F5-TTS fine-tune, Chatterbox clone)          │
+                 └───────────────────────────────────────────────────────────────────┘
+                          │                        │                         │
+            Manim style   ▼        Remotion style  ▼       Voice-over style  ▼
+       Python animations timed    React scenes, one         voiceover.wav + timeline.json
+       to each line               <Sequence> per line       + subtitles.srt + captions.json
+                          │                        │                         │
+                          ▼                        ▼                         ▼
+                     final .mp4               final .mp4        slides · screen recordings · editors · …
 ```
 
-Two machines are involved. One machine can do both if it has an NVIDIA GPU.
-
-| | Role |
-|---|---|
-| **Local machine** (macOS here) | scripts, rendering, recording, transcription, verification |
-| **GPU host** (Linux + NVIDIA, over SSH) | voice models: generation and fine-tuning |
+| | Role | Runs on |
+|---|---|---|
+| **Local machine** | scripts, rendering, the starter voice, recording, transcription, verification | macOS or Linux. Windows through WSL2 is planned in #8; the voice recorder already runs natively on Windows. |
+| **GPU host** (optional) | your own voice: generation and fine-tuning | any Linux machine with an NVIDIA GPU, over SSH, including a Windows PC running Linux in WSL2 (tested in #13). Running both roles on one machine (`COMPUTE=local`) is planned. |
 
 ## Quick start
 
 Everything up to a finished, narrated video works **on a laptop, with no GPU**. The starter voice (Kokoro) runs locally. Your own fine-tuned voice is an upgrade you can add later.
 
+Install the tools for your system:
+
+| System | Command |
+|---|---|
+| macOS | `brew install uv ffmpeg whisper.cpp node && brew install --cask mactex` |
+| Linux (Debian, Ubuntu) | `sudo apt install ffmpeg texlive-latex-extra texlive-fonts-extra libcairo2-dev libpango1.0-dev pkg-config`, install [uv](https://docs.astral.sh/uv/getting-started/installation/), and build [whisper.cpp](https://github.com/ggml-org/whisper.cpp) so `whisper-cli` is on your `PATH` |
+
+The Remotion style also needs Node.js 20.19 or later (Homebrew's `node` on macOS; on Linux, use [nodejs.org](https://nodejs.org/) or nvm, since distribution packages are often older). Then:
+
 ```bash
-brew install uv ffmpeg whisper.cpp && brew install --cask mactex
 git clone https://github.com/DebankurS/explainer-studio.git && cd explainer-studio
 make setup
 make models
@@ -88,9 +98,7 @@ make render video=attention
 - `make narrate` narrates the example video with the starter voice; every line is verified.
 - `make render` renders it at 1080p.
 
-The example commands are for macOS. On Linux, install the same tools with your package manager (TeX Live instead of MacTeX).
-
-**Upgrade to your own voice** (optional): you need a GPU host, meaning any Linux machine with an NVIDIA GPU that you can reach over SSH. That can be your own workstation or a rented cloud GPU. The host needs `uv`, `rsync`, `ffmpeg` and a C compiler (`apt install rsync ffmpeg build-essential` on Ubuntu). Set `GPU_HOST` in `config.env` (that selects `COMPUTE=ssh`; for a non-default port, use a `Host` alias in `~/.ssh/config`), then:
+**Upgrade to your own voice** (optional): you need a GPU host, meaning any Linux machine with an NVIDIA GPU that you can reach over SSH. That can be your own workstation, a Windows PC with an NVIDIA GPU running Linux in WSL2, or a rented cloud GPU. The host needs `uv`, `rsync`, `ffmpeg` and a C compiler (`apt install rsync ffmpeg build-essential` on Ubuntu). Set `GPU_HOST` in `config.env` (that selects `COMPUTE=ssh`; for a non-default port, use a `Host` alias in `~/.ssh/config`), then:
 
 ```bash
 make models training=1
@@ -136,7 +144,7 @@ Then just ask. For example:
 **Manim style:**
 
 ```bash
-make new name=gradient_descent
+make new name=gradient_descent style=manim
 make draft video=gradient_descent
 make narrate video=gradient_descent
 make render video=gradient_descent
@@ -196,7 +204,7 @@ Two more engines, **Orpheus 3B** (LoRA fine-tuning) and **Dia 1.6B** (zero-shot 
 | `make setup` | install dependencies, create `config.env` |
 | `make models [training=1]` | download Whisper and the Kokoro starter voice (plus the denoiser for training) |
 | `make deploy-gpu` | set up or update the compute backend (`COMPUTE` in `config.env`) |
-| `make new name=<n> [style=voiceover\|remotion]` | scaffold a new video |
+| `make new name=<n> style=manim\|remotion\|voiceover` | scaffold a new video (without `style=`, it asks) |
 | `make draft video=<n>` | quick preview (Manim: silent 480p; Remotion: quarter size) |
 | `make narrate video=<n>` | generate and verify narration (Manim) |
 | `make render video=<n>` | final 1080p render (Manim or Remotion) |

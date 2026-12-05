@@ -15,7 +15,7 @@ help:
 	@echo "  make models                        download Whisper + the Kokoro starter voice (add training=1 for voice-training tools)"
 	@echo "  make deploy-gpu                    set up / update the compute backend (COMPUTE in config.env)"
 	@echo "Videos (Manim style)"
-	@echo "  make new name=<name>               scaffold videos/<name>/<name>.py"
+	@echo "  make new name=<name> [style=manim]  scaffold videos/<name>/<name>.py (without style=, asks which style)"
 	@echo "  make draft video=<name>            quick 480p preview"
 	@echo "  make narrate video=<name>          generate + verify narration with your configured voice"
 	@echo "  make render video=<name>           final 1080p render"
@@ -55,7 +55,7 @@ deploy-gpu:
 
 new:
 	@[ -n "$(name)" ] || { echo "usage: make new name=<name> [style=manim|remotion|voiceover]"; exit 1; }
-	scripts/new_video.sh $(name) $(or $(style),manim)
+	scripts/new_video.sh $(name) $(style)
 
 draft:
 	@[ -n "$(video)" ] || { echo "usage: make draft video=<name>"; exit 1; }

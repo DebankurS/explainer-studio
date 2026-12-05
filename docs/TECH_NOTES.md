@@ -1,44 +1,50 @@
 # Technical notes
 
-The reference for how everything works and why. The READMEs explain how to use the platform; this document records internals, formats, parameters, versions, decisions, and fixes. The state described here is as of 2026-11-29.
+The reference for how everything works and why. The READMEs explain how to use the platform; this document records internals, formats, parameters, versions, decisions, and fixes. The state described here is as of 2026-12-06. Versions and timings are from the reference setup (a macOS local machine and a Linux GPU host); Linux local machines work the same way.
 
 ## 1. Architecture
 
 ```
-┌─────────────────────── Local machine (repo, source of truth) ────────────────────────┐
-│ <video>/<video>.py ── NarratedScene.vo(text) ── explainer.tts()                        │
-│        │                       │ cached? ── yes ─► <video>/voice/<key>.wav ─► render     │
-│        │                       └─ no ─► <video>/voice/pending.json                      │
-│        ▼                                                                               │
-│ manim --dry_run (collects all missing lines)                                           │
-│        │ rsync                                                                         │
-└────────┼───────────────────────────────────────────────────────────────────────────────┘
-         ▼
-┌──────────────────── GPU host (~/voice_kit, deployment target) ────────────────────────┐
-│ run_pending.sh ── engine=f5 ──────► narrate.py (F5-TTS + trained_3000.pt)              │
-│                └─ engine=chatterbox ► engines/chatterbox/chatterbox_gen.py              │
-│        │ writes <key>.wav (24 kHz, 16-bit, mono)                                       │
-└────────┼───────────────────────────────────────────────────────────────────────────────┘
-         ▼ rsync
-┌──────── Local machine ────────────────────────────────────────────────────────────────┐
-│ trim_leak.py (cut reference leak) ─► verify.py (Whisper, must print []) ─► voice/ ─► render │
-└───────────────────────────────────────────────────────────────────────────────────────┘
+┌──────── Local machine (repo, source of truth) ───────────────────────────────────────────────┐
+│ Manim:                <video>.py ── manim --dry_run ── NarratedScene.vo(text)                │
+│ Remotion, voice-over: script.md ── explainer collect (one line per paragraph)                │
+│        │ each line: cached <video>/voice/<key>.wav? ── yes ─► reuse                          │
+│        │                                          └─ no ─► <video>/voice/pending.json        │
+│        ▼                                                                                     │
+│ engine kokoro (default) ─► engines/kokoro_gen.py on the local CPU ─► straight to trim, below │
+│ engine f5, chatterbox    ─► scripts/compute.sh run-pending ─► GPU host                       │
+└──────────────────────────────────────────────────────────────────────────────────────────────┘
+        │ rsync (COMPUTE=ssh)
+        ▼
+┌──────── GPU host (~/voice_kit) ─────────────────────────────────────┐
+│ run_pending.sh ── f5 ──────► narrate.py (F5-TTS + trained_N.pt)     │
+│                └─ chatterbox ► engines/chatterbox/chatterbox_gen.py │
+│ writes <key>.wav (24 kHz, 16-bit, mono)                             │
+└─────────────────────────────────────────────────────────────────────┘
+        │ rsync back
+        ▼
+┌──────── Local machine ───────────────────────────────────────────────────────────────┐
+│ trim_leak.py (cut reference leak) ─► verify.py (Whisper, must print []) ─► voice/    │
+│ explainer words (word timings) ─┬─► Manim: render                                    │
+│                                 └─► Remotion, voice-over: explainer assemble ─► out/ │
+│                                     (Remotion also copies it into public/)           │
+└──────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
 Voice model lifecycle:
 
 ```
-sessions/NN/ ─process.py─► clips/ ─rsync─► train.sh vK ─► ckpts/mine_vK/model_N.pt
-                                                          │ export_trained.py
-                                                          ▼
-                                                trained_N.pt ─► eval_ckpts.py ─► listen ─► VOICE_MINE
+make record ─► sessions/NN/<take>.wav (+ .qc.json) ─process.py─► clips/ ─rsync─► train.sh vK ─► ckpts/mine_vK/model_N.pt
+  (take_check.py: OK / will be cleaned / blocked)                                              │ export_trained.py
+                                                                                                ▼
+                                                    trained_N.pt ─► eval_ckpts.py ─► listen ─► EXPLAINER_VOICE (VOICE_MINE)
 ```
 
 ## 2. Versions
 
 | Component | Version | Where |
 |---|---|---|
-| macOS | 27.2.1 | GPU host |
+| macOS | 27.2.1 | local machine |
 | uv | 0.13.5 | both |
 | Python | 3.12.14 (local machine), 3.12.3 (GPU host) | uv-managed |
 | Manim Community | 0.22.1 | local machine |

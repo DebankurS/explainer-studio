@@ -1,13 +1,30 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-NAME="${1:?usage: scripts/new_video.sh <name> [manim|voiceover|remotion]}"
-STYLE="${2:-manim}"
+NAME="${1:?usage: scripts/new_video.sh <name> <manim|remotion|voiceover>}"
+STYLE="${2:-}"
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 DIR="$REPO/videos/$NAME"
 
 [[ "$NAME" =~ ^[a-z][a-z0-9_]*$ ]] || { echo "name must be lowercase letters, digits and underscores" >&2; exit 1; }
 [[ -e "$DIR" ]] && { echo "videos/$NAME already exists" >&2; exit 1; }
+if [[ -z "$STYLE" ]]; then
+  if [[ ! -t 0 ]]; then
+    echo "choose a style: make new name=$NAME style=manim|remotion|voiceover" >&2
+    exit 1
+  fi
+  echo "Which style?"
+  echo "  1) manim      animations timed to narration (math, ML, algorithms, anything you can draw)"
+  echo "  2) remotion   React scenes timed to narration (kinetic text, UI and product demos, charts)"
+  echo "  3) voiceover  narration track + timeline + subtitles for visuals made elsewhere"
+  read -r -p "Choose 1-3: " n
+  case "$n" in
+    1 | manim) STYLE=manim ;;
+    2 | remotion) STYLE=remotion ;;
+    3 | voiceover) STYLE=voiceover ;;
+    *) echo "invalid choice" >&2; exit 1 ;;
+  esac
+fi
 mkdir -p "$DIR"
 
 case "$STYLE" in
