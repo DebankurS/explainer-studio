@@ -10,6 +10,8 @@ __pycache__/
 *.wav
 
 voice_kit/sessions/**/*.wav
+voice_kit/sessions/**/*.qc.json
+voice_kit/sessions/**/prev/
 voice_kit/cleaned/
 voice_kit/clips/
 voice_kit/generated/

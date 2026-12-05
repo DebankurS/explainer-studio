@@ -216,7 +216,7 @@ def process_session(session):
                     heard=heard,
                 )
             )
-    for free in sorted(session.glob("freetalk*.wav")):
+    for free in sorted(f for f in session.glob("freetalk*.wav") if not f.stem.endswith(".prev")):
         dst = CLEANED / session.name / free.name
         denoise(free, dst)
         audio, sr = sf.read(dst)
