@@ -3,11 +3,28 @@
   "owner": {
     "name": "Debankur Saha"
   },
+  "metadata": {
+    "description": "Narrated explainer videos made by your coding agent."
+  },
   "plugins": [
     {
       "name": "explainer-studio",
       "source": "./",
-      "description": "Make narrated explainer videos with explainer-studio."
+      "description": "Make narrated explainer videos with any coding agent: plan a script, build Manim animations, Remotion scenes or a voice-over track, generate Whisper-verified narration, and render.",
+      "version": "0.2.0",
+      "category": "productivity",
+      "keywords": [
+        "video",
+        "explainer",
+        "manim",
+        "remotion",
+        "narration",
+        "tts",
+        "voiceover",
+        "subtitles",
+        "education",
+        "agent-skill"
+      ]
     }
   ]
 }
