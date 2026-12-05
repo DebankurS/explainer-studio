@@ -53,4 +53,5 @@ Recording, training, evaluating or deploying a voice: read [`docs/agents/voice-m
 |---|---|
 | How styles work, output formats, adding a style | `docs/STYLES.md` |
 | Internals, formats, troubleshooting | `docs/TECH_NOTES.md` |
-| Machine-specific notes (never commit) | `CLAUDE.local.md` |
+| Skills that wrap these playbooks | `skills/make-explainer-video/` (videos), `skills/record-voice-session/` (voice recording) |
+| Machine-specific notes, if present (follow them; never copy them into committed files) | `CLAUDE.local.md` |
