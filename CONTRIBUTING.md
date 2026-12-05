@@ -50,8 +50,6 @@ The skill in `skills/` ships to each agent through its own manifest:
 
 To release, raise `version` in all four places that hold it, merge, then tag `vX.Y.Z`; the Gemini extension gallery indexes tagged repos, and Claude Code and Codex fetch updates when the version changes. `make check` fails when the versions differ.
 
-The `Usage stats` workflow saves GitHub's 14-day clone and view counts, stars and the skills.sh install count to the `stats` branch every day. It needs a `TRAFFIC_TOKEN` secret: a fine-grained token for this repo with Administration read-only access.
-
 ## Pull requests
 
 - Keep changes focused, and describe what you changed and why.

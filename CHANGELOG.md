@@ -6,7 +6,6 @@
 - The `make-explainer-video` skill installs as a plugin in Claude Code, GitHub Copilot CLI, Codex, Antigravity CLI and Gemini CLI, and through `npx skills add` everywhere else. The README has a command for each.
 - A root `plugin.json` in the Agent Plugins format (Codex, Copilot, Antigravity), `.agents/plugins/marketplace.json` (Codex) and `gemini-extension.json` (Gemini CLI) join the Claude Code manifests. The plugin is version 0.2.0 and has an icon, `assets/icon.png`.
 - `make check` and CI run `scripts/check_manifests.py`, which fails when the manifests' versions or names differ.
-- The `Usage stats` workflow records clones, views, referrers, stars and skills.sh installs on the `stats` branch daily, since GitHub keeps only 14 days of traffic.
 
 ### Compute backends
 - `COMPUTE` in `config.env` chooses where GPU jobs run. It defaults to `ssh` when `GPU_HOST` is set, so existing setups keep working.
