@@ -38,7 +38,16 @@ See [`docs/STYLES.md`](docs/STYLES.md#adding-a-new-style). In short: use `explai
 
 ## Plugin packaging
 
-The skill in `skills/` ships to each agent through its own manifest:
+There are two kinds of skill:
+
+| Folder | Kind | Shipped |
+|---|---|---|
+| `skills/` | published: for people using explainer-studio | to every agent, through the manifests below and `npx skills` |
+| `.claude/skills/` | maintainer: for working on this repo (`sync-agent-docs`, `privacy-check`) | never. Each has `metadata: internal: true` in its frontmatter, which hides it from `npx skills` (it scans `.claude/skills/` too) unless `INSTALL_INTERNAL_SKILLS=1` is set. |
+
+`make check` fails when a maintainer skill lacks the flag or a published skill has it.
+
+The skills in `skills/` ship to each agent through its own manifest:
 
 | File | Read by |
 |---|---|

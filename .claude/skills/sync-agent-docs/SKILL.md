@@ -1,6 +1,8 @@
 ---
 name: sync-agent-docs
 description: Re-sync AGENTS.md, docs/agents/ and the skills in skills/ with the code. Use before opening or updating a pull request, when reviewing one, or after changing a command, flag, default, template, file format or API.
+metadata:
+  internal: true
 ---
 
 # Sync the agent docs

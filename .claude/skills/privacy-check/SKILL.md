@@ -1,6 +1,8 @@
 ---
 name: privacy-check
 description: Check outgoing text for the owner's private details before it leaves the machine. Use before every commit, push, pull request (create or edit), issue, comment or other post to an external service.
+metadata:
+  internal: true
 ---
 
 # Privacy check

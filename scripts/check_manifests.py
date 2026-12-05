@@ -19,9 +19,17 @@ for name in skills:
     head = (ROOT / "skills" / name / "SKILL.md").read_text().split("---")[1]
     if f"name: {name}\n" not in head:
         errors.append(f"skills/{name}/SKILL.md: frontmatter name must be {name}")
+for path in sorted((ROOT / ".claude/skills").glob("*/SKILL.md")):
+    head = path.read_text().split("---")[1]
+    if "metadata:\n  internal: true\n" not in head:
+        errors.append(f"{path.relative_to(ROOT)}: maintainer skills need 'metadata: internal: true' so npx skills doesn't publish them")
+for name in skills:
+    if "internal: true" in (ROOT / "skills" / name / "SKILL.md").read_text().split("---")[1]:
+        errors.append(f"skills/{name}/SKILL.md: published skills must not be internal; move maintainer skills to .claude/skills/")
 icon = ROOT / "assets/icon.png"
 if not icon.exists():
     errors.append("assets/icon.png is missing")
 if errors:
     sys.exit("\n".join(errors))
-print(f"manifests ok: version {next(iter(versions.values()))}, skills {skills}")
+internal = sorted(p.parent.name for p in (ROOT / ".claude/skills").glob("*/SKILL.md"))
+print(f"manifests ok: version {next(iter(versions.values()))}, published skills {skills}, maintainer skills {internal}")
