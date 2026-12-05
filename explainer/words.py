@@ -42,7 +42,7 @@ def transcribe(wav):
     with tempfile.TemporaryDirectory() as d:
         mono = Path(d) / "a.wav"
         subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(wav), "-ar", "16000", "-ac", "1", str(mono)], check=True)
-        cmd = ["whisper-cli", "-m", str(WHISPER_MODEL), "-f", str(mono), "-l", "en", "-ojf", "-of", str(Path(d) / "o"), "-np"]
+        cmd = ["whisper-cli", "-m", str(WHISPER_MODEL), "-f", str(mono), "-l", "en", "-nf", "-ojf", "-of", str(Path(d) / "o"), "-np"]
         subprocess.run(cmd + ["-nfa", "-dtw", DTW_PRESET], check=True, capture_output=True)
         data = json.loads((Path(d) / "o.json").read_text())
     words = []

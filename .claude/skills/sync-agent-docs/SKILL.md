@@ -7,7 +7,7 @@ metadata:
 
 # Sync the agent docs
 
-The agent docs are `AGENTS.md`, `CLAUDE.md`, `docs/agents/*.md` and `skills/*/SKILL.md`. `scripts/check_agent_docs.py` already catches dead make targets, arguments, paths and scene methods. This pass catches the drift a script can't see: changed behaviour, defaults and numbers.
+The agent docs are `AGENTS.md` (`CLAUDE.md` is a symlink to it), `docs/agents/*.md` and `skills/*/SKILL.md`. `scripts/check_agent_docs.py` already catches dead make targets, arguments, paths and scene methods. This pass catches the drift a script can't see: changed behaviour, defaults and numbers.
 
 Pick the mode first:
 

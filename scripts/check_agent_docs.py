@@ -8,7 +8,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 DOCS = [
     ROOT / "AGENTS.md",
-    ROOT / "CLAUDE.md",
     *sorted((ROOT / "docs/agents").glob("*.md")),
     *sorted((ROOT / "skills").glob("*/SKILL.md")),
     *sorted((ROOT / ".claude/skills").glob("*/SKILL.md")),

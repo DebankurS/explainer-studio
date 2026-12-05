@@ -4,7 +4,7 @@ Instructions for AI coding agents (Claude Code, Codex, Cursor, Gemini CLI, and o
 
 ## Setup check (do this first)
 
-`make setup`, `make models`, then `make check`, which must pass. Manim's `MathTex` needs LaTeX (MacTeX on macOS, TeX Live on Linux) and Remotion needs Node.js 20.19+; if one is missing, tell the user rather than working around it.
+If `AGENTS.local.md` exists (machine-specific notes, git-ignored), read it first and follow it; never copy it into committed files. Then `make setup`, `make models`, and `make check`, which must pass. Manim's `MathTex` needs LaTeX (MacTeX on macOS, TeX Live on Linux) and Remotion needs Node.js 20.19+; if one is missing, tell the user rather than working around it.
 
 ## Make a video about X
 
@@ -40,7 +40,7 @@ Recording, training, evaluating or deploying a voice: read [`docs/agents/voice-m
 - **uv only:** `uv add`, `uv run`. Never pip or the system Python.
 - Use `make` targets (`make help`). Run `make check` after code changes.
 - Before opening or updating a PR, and after any change to a command, flag, default, template, file format or API, re-sync the agent docs by following [`.claude/skills/sync-agent-docs/SKILL.md`](.claude/skills/sync-agent-docs/SKILL.md) (`/sync-agent-docs` in Claude Code).
-- **Never commit** recordings, clips, checkpoints, generated audio or video, `config.env`, or `CLAUDE.local.md`.
+- **Never commit** recordings, clips, checkpoints, generated audio or video, `config.env`, `AGENTS.local.md` or `CLAUDE.local.md`.
 - Before anything leaves the machine (commit, push, PR, issue, comment), check it for private details by following [`.claude/skills/privacy-check/SKILL.md`](.claude/skills/privacy-check/SKILL.md) (`/privacy-check` in Claude Code).
 - **Voices:** clone only with the owner's consent; never imitate a real person. For published or monetised videos, use the publish voice and check the licence table in `README.md`.
 - Long jobs (training, renders) run in the background; wait on a command that exits when the job does.
@@ -53,4 +53,5 @@ Recording, training, evaluating or deploying a voice: read [`docs/agents/voice-m
 |---|---|
 | How styles work, output formats, adding a style | `docs/STYLES.md` |
 | Internals, formats, troubleshooting | `docs/TECH_NOTES.md` |
-| Machine-specific notes (never commit) | `CLAUDE.local.md` |
+| Skills that wrap these playbooks | `skills/make-explainer-video/` (videos), `skills/record-voice-session/` (voice recording) |
+| Machine-specific notes, if present | `AGENTS.local.md` (for Claude Code, make `CLAUDE.local.md` a symlink to it: `ln -s AGENTS.local.md CLAUDE.local.md`) |

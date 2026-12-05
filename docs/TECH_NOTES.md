@@ -184,13 +184,15 @@ Capture is `sounddevice` (PortAudio) → a queue → a writer thread that stream
 |---|---|---|---|
 | Denoise | DeepFilterNet attenuation limit | none (full) | gentle (24 dB) left an audible room hum that the clone copied |
 | Denoise | input conversion | 24-bit → 32-bit float | `deep-filter` panics on 24-bit ("TooWide") |
-| Transcribe | whisper.cpp | `-ml 1 -sow -oj` | word-level segments with timestamps |
-| Normalise | text | lowercase, digits → words ("175" → "one hundred and seventy five"), hyphens split | Whisper writes digits and joins compounds |
+| Transcribe | whisper.cpp | `-nf` with DTW token timestamps (`explainer.words.transcribe`) | accurate word end times; no temperature fallback, so reruns are identical |
+| Normalise | text | lowercase; digits → words ("175" → "one hundred and seventy five"), ordinals, decimals ("2.0" → "two point zero"), `$` amounts, `%`, `-12` → "minus twelve", `+`, ratios and times (`3:1`, `7:15`), `km`/`m`, `Dr`/`Prof`, "oh" → "zero", years 1100–2099 as "twenty twenty four"; hyphens split | Whisper writes digits and symbols, scripts spell them out |
 | Match | similarity | `difflib` ratio on space-stripped characters | "seashells" = "sea shells", "multilayer" = "multi layer" |
 | Match | window | sentence length −4 to +5 words; threshold 0.6 | tolerates fillers and small slips |
-| Takes | selection | highest score, then the later take | the retake after a flub is usually the good one |
-| Cut | padding | 0.30 s before, 0.80 s after, then energy-trim to the floor + 18 dB, keeping 0.08 s lead and 0.5 s tail | F5 leaks words when a reference ends abruptly |
-| Free talk | segments | Whisper sentence segments 2–12 s, edges snapped to the quietest 10 ms within ±0.35 s | avoids cutting mid-word |
+| Takes | selection | highest score, then the later take; the next take is tried if a clip fails verification | the retake after a flub is usually the good one |
+| Cut | boundaries | the centre of the longest quiet run (10 ms frames within 20 dB of the quietest) in a window around the neighbouring word boundary, then energy-trim to the floor + 18 dB, keeping 0.08 s lead and 0.5 s tail | short pauses let fixed padding catch the next sentence; F5 learns leaked words |
+| Free talk | segments | sentences from the DTW words (split at `.`, `?`, `!`), cut the same way, 2–12 s | |
+| Verify | each clip | re-transcribe the clip; after normalisation and dropping "the", "of", "and", "a", "an": equal, or first and last words equal, number words equal and similarity ≥ 0.95 (free talk 0.9). Digit runs of 3+ are also tried digit by digit ("442" → "four four two") | catches misreads and edge leaks deterministically; failures become `CHECK` |
+| Train | clips used | `OK` and `FREE` only | `CHECK` audio doesn't match its text |
 | Cache | `cleaned/` | reused when newer than the recording | reprocessing every session stays fast |
 
 ### Kokoro starter voice (`engines/kokoro_gen.py`)

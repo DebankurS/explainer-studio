@@ -193,7 +193,7 @@ Every new recording session can feed a new model version. The full guide is [`vo
 | `mine:ft3000:s02+s05:tuned` | F5-TTS fine-tuned on your voice | GPU host | personal and non-commercial videos in your voice |
 | `chatterbox:s02+s05` | Chatterbox zero-shot clone of your voice | GPU host | published or monetised videos in your voice |
 
-Set `EXPLAINER_VOICE` (default voice) and `EXPLAINER_PUBLISH_VOICE` (used with `publish=1` or `VOICE_PUBLISH`) in `config.env`. A one-off override also works, e.g. `EXPLAINER_VOICE=kokoro:bm_george make narrate video=attention`.
+Set `EXPLAINER_VOICE` (default voice) and `EXPLAINER_PUBLISH_VOICE` (used with `publish=1` or `VOICE_PUBLISH`) in `config.env`. A one-off override also works, before or after the command: `EXPLAINER_VOICE=kokoro:bm_george make narrate video=attention` or `make narrate video=attention EXPLAINER_VOICE=kokoro:bm_george`.
 
 Two more engines, **Orpheus 3B** (LoRA fine-tuning) and **Dia 1.6B** (zero-shot cloning), are installed as experiments and not yet evaluated. See [`voice_kit/engines/`](voice_kit/engines/).
 

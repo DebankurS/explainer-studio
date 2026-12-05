@@ -22,6 +22,7 @@ voice_kit/tools/
 !.agents/plugins/
 .claude/*
 !.claude/skills/
+AGENTS.local.md
 CLAUDE.local.md
 config.env
 docs/private/

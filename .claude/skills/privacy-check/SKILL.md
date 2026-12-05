@@ -7,9 +7,9 @@ metadata:
 
 # Privacy check
 
-Private details live in `CLAUDE.local.md` and `docs/private/` (both git-ignored). They must never reach a commit, a PR or issue body, a comment, or a committed doc. A recording's level measurements, device names and room description count as private too.
+Private details live in `AGENTS.local.md` (or `CLAUDE.local.md`, usually a symlink to it) and `docs/private/`, all git-ignored. They must never reach a commit, a PR or issue body, a comment, or a committed doc. A recording's level measurements, device names and room description count as private too.
 
-1. **Collect the private terms.** Read `CLAUDE.local.md` and `docs/private/` if they exist: host aliases and hostnames, hardware and driver versions, the mic and room setup, names, email addresses, usernames in home paths, and anything marked private. Done when you have the list in your context; never write it to a file.
+1. **Collect the private terms.** Read `AGENTS.local.md`, `CLAUDE.local.md` and `docs/private/` if they exist: host aliases and hostnames, hardware and driver versions, the mic and room setup, names, email addresses, usernames in home paths, and anything marked private. Done when you have the list in your context; never write it to a file.
 2. **Collect the outgoing text.** All of it: `git diff --cached` (or the branch diff against its base), commit messages, and the draft PR, issue or comment body.
 3. **Search it.** Grep the outgoing text for each term, plus these patterns:
    - absolute home paths (`/Users/<name>/`, `/home/<name>/`), IP addresses, and email addresses other than the git author;
