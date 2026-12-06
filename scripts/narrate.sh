@@ -58,7 +58,8 @@ while :; do
   if [[ "$ENGINE" == "kokoro" || $attempt -ge $RETRIES ]]; then
     reason="reword those lines"
     [[ "$ENGINE" == "kokoro" ]] || reason="still failing after $RETRIES new takes; reword those lines"
-    echo "verification failed for: $FAILED ($reason)" >&2
+    uv run --project "$REPO" python -c "import json, sys, pathlib; [pathlib.Path(sys.argv[1], k + '.wav').unlink(missing_ok=True) for k in json.loads(sys.argv[2])]" "$VIDEO_DIR/voice" "$FAILED"
+    echo "verification failed for: $FAILED ($reason); their audio was removed so the next run generates them again" >&2
     exit 1
   fi
   attempt=$((attempt + 1))
