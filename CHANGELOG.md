@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+## 0.8.0 (2026-12-06)
+
+### Working folder
+- Everything for a video you're making now lives in one hidden, git-ignored folder, `.work/<name>/`: the script, scene code, Remotion's `src/` and config, narration (`voice/`), Manim's `media/`, drafts, contact sheets, `finish.log` and Remotion's public folder. It replaces both `videos/<name>/` and `build/<name>/`, so the repo root shows only `output/` besides the repo's own files. Every command still takes `video=<name>`; `make new` scaffolds into `.work/<name>/`.
+- Working files are temporary. When a final render succeeds (`make render`, locally or with `where=remote`; `make voiceover` for a voice-over video; `make finish`), `.work/<name>/` is deleted and only `output/<name>.mp4` (or `output/<name>/`) remains. It checks that the result exists and isn't empty first, and prints what it removed. Add `keep=1` to keep the working files while you're still changing a video; a failed render deletes nothing. Drafts, `make narrate`, `make studio`, `make redo` and a Remotion video's `make voiceover` never delete anything. Changing a finished video means making it again.
+- `make finish` takes `keep=1` too. A video's `finish.log` is in `.work/<name>/`, so it stays when that video fails and goes with the folder when it succeeds.
+- `make sheet` also works on a finished video: with no `.work/<name>/`, it sheets `output/<name>.mp4` into a temporary folder.
+- The npm workspace for Remotion videos is now `.work/*`, and Remotion runs with `.work/<name>/` as its entry, config and public folder. Remote renders copy `.work/<name>/` to the job folder (without drafts, sheets, logs and Manim's `media/`) and delete the local folder only after the mp4 has been copied back.
+- `make migrate` moves videos from `videos/<name>/` and `build/<name>/` into `.work/<name>/`, without regenerating narration: it prints each move, skips (never overwrites) anything that already exists in `.work/`, then removes the emptied `videos/<name>/`, `build/<name>/`, `videos/` and `build/`. Videos from before 0.7.0 still migrate, straight to `.work/` and `output/`. It then replaces a root `package-lock.json` that still lists `videos/` paths and reinstalls the shared `node_modules/`. Run it once after updating; commands on a video still in `videos/` tell you to.
+- `explainer.voice.build_dir()` is now `work_dir()`, returning `.work/<name>/`.
+
 ## 0.7.1 (2026-12-06)
 
 ### Repository layout

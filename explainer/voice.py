@@ -12,7 +12,7 @@ from explainer.words import estimate_words, load_words
 
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG_FILE = ROOT / "config.env"
-BUILD = ROOT / "build"
+WORK = ROOT / ".work"
 OUTPUT = ROOT / "output"
 ENGINES = ("kokoro", "mine", "chatterbox")
 LOCAL_ENGINES = ("kokoro",)
@@ -83,12 +83,12 @@ def spoken_text(text, table=None):
     return re.sub(pattern, lambda m: table[m.group(1)] + m.group(2), text)
 
 
-def build_dir(video_dir):
-    return BUILD / Path(video_dir).resolve().name
+def work_dir(video_dir):
+    return WORK / Path(video_dir).resolve().name
 
 
 def voice_dir_of(video_dir):
-    return build_dir(video_dir) / "voice"
+    return work_dir(video_dir) / "voice"
 
 
 def load_takes(voice_dir):
