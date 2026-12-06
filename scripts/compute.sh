@@ -121,31 +121,33 @@ ssh_fetch() {
 }
 
 ssh_render() {
-  local video="$1" scene="${2:-}" dir="${RENDER_DIR:-explainer-render}" src="$REPO/videos/$1"
+  local video="$1" scene="${2:-}" src="$REPO/videos/$1" dir
   [[ -d "$src" ]] || { echo "no such video: videos/$video" >&2; exit 1; }
-  echo "rendering on $GPU_HOST:$dir"
+  dir="${RENDER_DIR:-explainer-render}/$video-$(date +%Y%m%d-%H%M%S)-$$"
+  trap "ssh $GPU_HOST 'rm -rf $dir' || true" EXIT
+  echo "rendering on $GPU_HOST in a fresh folder, $dir (removed afterwards)"
   ssh "$GPU_HOST" "mkdir -p $dir/videos/$video"
   rsync -a "$REPO"/{pyproject.toml,uv.lock,README.md} "$GPU_HOST:$dir/"
-  rsync -a --delete "$REPO/explainer/" "$GPU_HOST:$dir/explainer/"
-  rsync -a --delete --exclude node_modules --exclude out --exclude media --exclude pending.json "$src/" "$GPU_HOST:$dir/videos/$video/"
+  rsync -a "$REPO/explainer/" "$GPU_HOST:$dir/explainer/"
+  rsync -a --exclude node_modules --exclude out --exclude media --exclude pending.json "$src/" "$GPU_HOST:$dir/videos/$video/"
   local tty=()
   [[ -t 0 ]] && tty=(-t)
   if [[ -f "$src/package.json" ]]; then
-    ssh "$GPU_HOST" "cat > $dir/render_$video.sh" <<'REMOTE'
+    ssh "$GPU_HOST" "cat > $dir/render.sh" <<'REMOTE'
 set -euo pipefail
 [[ -s "$HOME/.nvm/nvm.sh" ]] && source "$HOME/.nvm/nvm.sh" > /dev/null
 cd "${1/#\~/$HOME}"
 command -v npx > /dev/null || { echo "Node.js 20.19+ is not installed on this host" >&2; exit 1; }
-[[ -f node_modules/.package-lock.json && node_modules/.package-lock.json -nt package-lock.json ]] || npm ci --silent --no-audit --no-fund
+npm ci --silent --no-audit --no-fund --prefer-offline
 npx remotion render Video "out/$2.mp4"
 REMOTE
-    ssh ${tty[@]+"${tty[@]}"} "$GPU_HOST" "bash $dir/render_$video.sh $dir/videos/$video $video"
+    ssh ${tty[@]+"${tty[@]}"} "$GPU_HOST" "bash $dir/render.sh $dir/videos/$video $video"
     mkdir -p "$src/out"
     rsync -a "$GPU_HOST:$dir/videos/$video/out/$video.mp4" "$src/out/"
     echo "video: videos/$video/out/$video.mp4"
   else
     [[ -n "$scene" ]] || { echo "no NarratedScene class found in videos/$video/$video.py" >&2; exit 1; }
-    ssh "$GPU_HOST" "cat > $dir/render_$video.sh" <<'REMOTE'
+    ssh "$GPU_HOST" "cat > $dir/render.sh" <<'REMOTE'
 set -euo pipefail
 command -v uv > /dev/null || { echo "uv is not installed on the GPU host: https://docs.astral.sh/uv/getting-started/installation/" >&2; exit 1; }
 cd "${1/#\~/$HOME}"
@@ -155,7 +157,7 @@ cd "videos/$2"
 uv run manim -r 1920,1080 --frame_rate 30 "$2.py" "$3"
 if [[ -s voice/pending.json ]]; then echo "warning: some lines had no narration; run make narrate video=$2 first" >&2; fi
 REMOTE
-    ssh ${tty[@]+"${tty[@]}"} "$GPU_HOST" "$(ssh_env)${EXPLAINER_VOICE:+ export EXPLAINER_VOICE='$EXPLAINER_VOICE';}${EXPLAINER_PUBLISH_VOICE:+ export EXPLAINER_PUBLISH_VOICE='$EXPLAINER_PUBLISH_VOICE';} bash $dir/render_$video.sh $dir $video $scene"
+    ssh ${tty[@]+"${tty[@]}"} "$GPU_HOST" "$(ssh_env)${EXPLAINER_VOICE:+ export EXPLAINER_VOICE='$EXPLAINER_VOICE';}${EXPLAINER_PUBLISH_VOICE:+ export EXPLAINER_PUBLISH_VOICE='$EXPLAINER_PUBLISH_VOICE';} bash $dir/render.sh $dir $video $scene"
     local out="media/videos/$video/1080p30"
     mkdir -p "$src/$out"
     rsync -a --exclude partial_movie_files "$GPU_HOST:$dir/videos/$video/$out/" "$src/$out/"

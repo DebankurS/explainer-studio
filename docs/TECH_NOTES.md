@@ -303,10 +303,13 @@ Chosen by ear: **v1 trained_3000** for personal videos and **Chatterbox** for pu
 
 `make render video=<n> where=remote` calls `scripts/compute.sh render`, which uses the same SSH host as narration (`GPU_HOST`; a WSL2 instance works the same way):
 
-1. Copies `pyproject.toml`, `uv.lock`, `README.md`, `explainer/` and `videos/<n>/` to `$RENDER_DIR` (default `~/explainer-render`), leaving out `node_modules/`, `out/`, `media/` and `pending.json`. Narration must already be done; nothing is synthesised there.
+1. Copies `pyproject.toml`, `uv.lock`, `README.md`, `explainer/` and `videos/<n>/` into a new folder, `$RENDER_DIR/<n>-<timestamp>-<pid>` (`RENDER_DIR` defaults to `~/explainer-render`), leaving out `node_modules/`, `out/`, `media/` and `pending.json`. Narration must already be done; nothing is synthesised there.
 2. **Manim:** `uv sync`, then the same `manim -r 1920,1080 --frame_rate 30` command, with `EXPLAINER_VOICE` and `EXPLAINER_PUBLISH_VOICE` passed through so the scene finds the same narration files. It warns when lines had no narration.
-3. **Remotion:** sources `~/.nvm/nvm.sh` if present, runs `npm ci` when `node_modules` is older than `package-lock.json`, then `npx remotion render`. Remotion downloads its own headless browser on first use.
+3. **Remotion:** sources `~/.nvm/nvm.sh` if present, runs `npm ci --prefer-offline`, then `npx remotion render`. Remotion downloads its own headless browser into the job's `node_modules`.
 4. Copies the mp4 back to where a local render puts it, so `make sheet` works unchanged.
+5. Deletes the job folder, whether the render worked or not.
+
+Renders are stateless: each starts from an empty folder, so nothing left by an earlier render (an old virtualenv, stale `node_modules`, a half-written file) can affect the next. Only uv's and npm's download caches persist, which keeps the per-render setup to seconds for Python and under a minute for Remotion's packages. The voice side (`GPU_DIR`) keeps its state on purpose: models, checkpoints, clips and the Whisper build.
 
 Rendering is CPU-bound in both styles; the host's GPU isn't used.
 
