@@ -46,7 +46,7 @@ voice_kit/
   engines/            per-engine generation scripts (GPU host)
 ```
 
-`scripts/compute.sh` runs GPU jobs on the backend set by `COMPUTE` in `config.env` (`ssh` today; it defaults to `ssh` when `GPU_HOST` is set). Its verbs are `setup`, `run-pending`, `train`, `status`, `eval` and `fetch`; `setup` copies the GPU-host files and `clips/` to `$GPU_HOST:$GPU_DIR`. Engines pick their device with `device.py`: CUDA, then MPS, then CPU, and `setup` prints the one it found. A CPU fallback prints a warning; training refuses to run on the CPU. Set `VK_DEVICE` (`cuda`, `mps` or `cpu`) in `config.env` to override; `compute.sh` passes it to the GPU host.
+`scripts/compute.sh` runs GPU jobs on the backend set by `COMPUTE` in `config.env` (`ssh` today; it defaults to `ssh` when `GPU_HOST` is set). Its verbs are `setup`, `run-pending`, `train`, `status`, `eval`, `fetch` and `render` (`make render video=<n> where=remote`; see `docs/TECH_NOTES.md`); `setup` copies the GPU-host files and `clips/` to `$GPU_HOST:$GPU_DIR`. Engines pick their device with `device.py`: CUDA, then MPS, then CPU, and `setup` prints the one it found. A CPU fallback prints a warning; training refuses to run on the CPU. Set `VK_DEVICE` (`cuda`, `mps` or `cpu`) in `config.env` to override; `compute.sh` passes it to the GPU host.
 
 ---
 
