@@ -9,7 +9,7 @@ COMPUTE_SH = scripts/compute.sh
 IS_REMOTION = $(wildcard videos/$(video)/package.json)
 NEED_VERSION = @[ -n "$(version)" ] || { echo "usage: make $@ version=v2 ..."; exit 1; }
 
-.PHONY: help setup models new draft narrate render voiceover studio sheet redo session record deploy-gpu voice-process train train-status train-eval lint format check
+.PHONY: help setup models new draft narrate render voiceover studio sheet redo finish bump session record deploy-gpu voice-process train train-status train-eval lint format check
 
 help:
 	@echo "Setup"
@@ -31,6 +31,8 @@ help:
 	@echo "  make voiceover video=<name>        narration, copied into the project's public/"
 	@echo "  make studio video=<name>           live preview (long-running)"
 	@echo "  make draft video=<name> | make render video=<name>"
+	@echo "Batch"
+	@echo "  make finish video=\"<name> <name>\" [where=remote] [fresh=1]   narrate, verify and render each, with progress and a log per video"
 	@echo "Checking"
 	@echo "  make sheet video=<name> [every=5] [file=<mp4>]   contact sheets of the newest render, plus duration and audio"
 	@echo "Voice model (training runs on the compute backend)"
@@ -43,6 +45,7 @@ help:
 	@echo "  make train-eval version=v2 ckpts=\"1800 2400 3000\" [refs=02_s02+02_s05]   export + score; samples copied to voice_kit/generated/eval/"
 	@echo "Code"
 	@echo "  make lint | make format | make check"
+	@echo "  make bump part=patch|minor|major   raise the plugin version everywhere and date the changelog (merging releases it)"
 
 setup:
 	uv sync
@@ -130,6 +133,14 @@ train-eval:
 	$(if $(refs),VK_REFS=$(refs),) $(COMPUTE_SH) eval $(version) $(ckpts)
 	$(COMPUTE_SH) fetch $(version)
 	@echo "samples: voice_kit/generated/eval/mine_$(version)/ (listen, then set EXPLAINER_VOICE=mine:ft$(version)-<N>:$(or $(refs),s02+s05):tuned)"
+
+finish:
+	@[ -n "$(video)" ] || { echo "usage: make finish video=\"<name> <name> ...\" [where=remote] [fresh=1]"; exit 1; }
+	@WHERE=$(where) FRESH=$(fresh) scripts/finish.sh $(video)
+
+bump:
+	@[ -n "$(part)$(version)" ] || { echo "usage: make bump part=patch|minor|major (or version=X.Y.Z)"; exit 1; }
+	uv run python scripts/bump.py $(or $(version),$(part))
 
 redo:
 	@[ -n "$(video)" ] && [ -n "$(match)" ] || { echo "usage: make redo video=<name> match=\"<phrase>\" [publish=1]"; exit 1; }

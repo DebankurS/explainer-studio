@@ -41,9 +41,10 @@ Recording, training, evaluating or deploying a voice: read [`docs/agents/voice-m
 - Use `make` targets (`make help`). Run `make check` after code changes.
 - Before opening or updating a PR, and after any change to a command, flag, default, template, file format or API, re-sync the agent docs by following [`.claude/skills/sync-agent-docs/SKILL.md`](.claude/skills/sync-agent-docs/SKILL.md) (`/sync-agent-docs` in Claude Code).
 - **Never commit** recordings, clips, checkpoints, generated audio or video, `config.env`, `AGENTS.local.md` or `CLAUDE.local.md`.
+- **Releases:** a PR with user-facing changes adds its `CHANGELOG.md` entries and runs `make bump part=patch|minor` before merging; merging releases it.
 - Before anything leaves the machine (commit, push, PR, issue, comment), check it for private details by following [`.claude/skills/privacy-check/SKILL.md`](.claude/skills/privacy-check/SKILL.md) (`/privacy-check` in Claude Code).
 - **Voices:** clone only with the owner's consent; never imitate a real person. For published or monetised videos, use the publish voice and check the licence table in `README.md`.
-- Long jobs (training, renders) run in the background; wait on a command that exits when the job does.
+- **Long jobs** (`make deploy-gpu`, `make finish`, training): offer the user one command to run in their own terminal (in Claude Code, `! <command>`) and wait for them to say it finished; then read its log once. Don't poll. If they'd rather you ran it, run it in the background and wait on a command that exits when the job does.
 - Keep `explainer/voice.py` and `explainer/words.py` free of Manim imports; other styles depend on them.
 - Code style: Ruff (`make format`), no code comments.
 

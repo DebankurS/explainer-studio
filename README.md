@@ -217,6 +217,7 @@ Two more engines, **Orpheus 3B** (LoRA fine-tuning) and **Dia 1.6B** (zero-shot 
 | `make draft video=<n>` | quick preview (Manim: silent 480p; Remotion: quarter size) |
 | `make narrate video=<n>` | generate and verify narration (Manim) |
 | `make render video=<n> [where=remote]` | final 1080p render (Manim or Remotion), here or on the GPU host |
+| `make finish video="<n> <n>" [where=remote] [fresh=1]` | narrate, verify and render several videos in one go, with progress, timings and a log per video (`videos/<n>/finish.log`) |
 | `make studio video=<n>` | live Remotion Studio preview |
 | `make sheet video=<n> [every=5]` | contact sheets of the newest render, plus its duration and audio |
 | `make redo video=<n> match="<phrase>"` | new take (new seed) of just the lines containing the phrase; both styles |
