@@ -154,8 +154,10 @@ A new version never touches the old one: checkpoints go to `ckpts/mine_v2/` on t
 ### 4. Pick the best checkpoint
 
 ```bash
-make train-eval version=v2 ckpts="1200 1800 2400 3000"
+make train-eval version=v2 ckpts="1200 1800 2400 3000" refs=02_s02+02_s05
 ```
+
+`refs` names the reference clips by id (default `s02+s05`, from session 01); pick about 8–10 s of clean, verified clips. Use the same refs in `EXPLAINER_VOICE`.
 
 This exports each checkpoint, scores it on the GPU host, and copies the samples to `voice_kit/generated/eval/mine_v2/` on your laptop.
 
