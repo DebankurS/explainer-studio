@@ -4,7 +4,7 @@ from pathlib import Path
 
 from manim import FadeOut, MarkupText, MathTex, Scene, SingleStringMathTex, Tex, Text, config
 
-from explainer.voice import VOICE_MINE, tts
+from explainer.voice import VOICE_MINE, tts, voice_dir_of
 from explainer.words import estimate_words, load_words, norm
 
 FONTS_DIR = Path(__file__).resolve().parent / "fonts"
@@ -51,7 +51,7 @@ class NarratedScene(Scene):
 
     @property
     def voice_dir(self):
-        return Path(sys.modules[type(self).__module__].__file__).resolve().parent / "voice"
+        return voice_dir_of(Path(sys.modules[type(self).__module__].__file__).resolve().parent)
 
     @contextmanager
     def vo(self, text, pad=0.45):

@@ -7,15 +7,19 @@ import soundfile as sf
 
 from explainer.loudness import TARGET_LUFS, level_dir
 from explainer.voice import (
+    OUTPUT,
     PRONUNCIATIONS_FILE,
+    ROOT,
     VOICE_MINE,
     VOICE_PUBLISH,
     assemble,
+    build_dir,
     collect,
     parse_script,
     retake,
     retake_keys,
     unlisted_terms,
+    voice_dir_of,
 )
 from explainer.words import ensure_words, load_words, whisper_available
 
@@ -24,7 +28,7 @@ def video_lines(video_dir):
     script = video_dir / "script.md"
     if script.exists():
         return [e["text"] for e in parse_script(script) if "text" in e]
-    recorded = video_dir / "voice" / "lines.json"
+    recorded = voice_dir_of(video_dir) / "lines.json"
     if recorded.exists():
         return json.loads(recorded.read_text())
     return None
@@ -91,15 +95,15 @@ def main(argv=None):
     p.add_argument("match", help="case-insensitive text that the lines to retake contain")
     p.add_argument("--publish", action="store_true", help="the video uses EXPLAINER_PUBLISH_VOICE")
     p = sub.add_parser("retake-failed", help="give the lines that failed verification a new take (used by narrate.sh)")
-    p.add_argument("voice_dir", type=Path, help="videos/<name>/voice")
+    p.add_argument("voice_dir", type=Path, help="build/<name>/voice")
     p.add_argument("pending", type=Path, help="the batch's pending.json")
     p.add_argument("keys", help="JSON list of failed line keys, as printed by verify.py")
     p = sub.add_parser("words", help="add Whisper word timings to every narrated line that lacks them")
-    p.add_argument("voice_dir", type=Path, help="videos/<name>/voice")
+    p.add_argument("voice_dir", type=Path, help="build/<name>/voice")
     p = sub.add_parser("level", help=f"level every narrated line to {TARGET_LUFS:g} LUFS with ffmpeg loudnorm")
-    p.add_argument("voice_dir", type=Path, help="videos/<name>/voice")
+    p.add_argument("voice_dir", type=Path, help="build/<name>/voice")
     p = sub.add_parser("terms", help="list acronyms and mixed-case names in the narration that have no pronunciation entry")
-    p.add_argument("voice_dir", type=Path, help="videos/<name>/voice")
+    p.add_argument("voice_dir", type=Path, help="build/<name>/voice")
     args = parser.parse_args(argv)
     if args.command == "terms":
         return terms(args.voice_dir)
@@ -119,7 +123,7 @@ def main(argv=None):
         if lines is None:
             print("no narration lines recorded yet: run `make narrate` (or `make draft`) once first", file=sys.stderr)
             return 1
-        hits = retake(args.video_dir / "voice", args.match, lines)
+        hits = retake(voice_dir_of(args.video_dir), args.match, lines)
         if not hits:
             print(f"no line contains {args.match!r}", file=sys.stderr)
             return 1
@@ -129,14 +133,17 @@ def main(argv=None):
             print("note: Kokoro is deterministic, so a new take sounds the same; reword the line instead", file=sys.stderr)
         return 0
 
-    voice_dir = args.script.resolve().parent / "voice"
+    video_dir = args.script.resolve().parent
+    voice_dir = voice_dir_of(video_dir)
     if args.command == "collect":
         entries, missing = collect(args.script, voice, voice_dir)
         lines = sum("text" in e for e in entries)
         print(f"{lines} lines, {missing} without audio" + (f" -> {voice_dir / 'pending.json'}" if missing else ""))
     else:
-        out, lines, seconds = assemble(args.script, voice, voice_dir, args.script.resolve().parent / "out", gap=args.gap)
-        print(f"{lines} lines, {seconds:.1f}s -> {out}/voiceover.wav, timeline.json, subtitles.srt")
+        out_dir = build_dir(video_dir) / "public" if (video_dir / "package.json").exists() else OUTPUT / video_dir.name
+        out, lines, seconds = assemble(args.script, voice, voice_dir, out_dir, gap=args.gap)
+        shown = out.relative_to(ROOT) if out.is_relative_to(ROOT) else out
+        print(f"{lines} lines, {seconds:.1f}s -> {shown}/voiceover.wav, timeline.json, subtitles.srt, captions.json")
     return 0
 
 

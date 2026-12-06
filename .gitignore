@@ -28,4 +28,7 @@ config.env
 docs/private/
 
 **/node_modules/
+/package-lock.json
 videos/
+/build/
+/output/

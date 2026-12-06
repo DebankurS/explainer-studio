@@ -1,0 +1,7 @@
+{
+  "name": "explainer-studio-videos",
+  "private": true,
+  "workspaces": [
+    "videos/*"
+  ]
+}
