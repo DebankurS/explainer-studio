@@ -27,6 +27,7 @@ The reference for how everything works and why. The READMEs explain how to use t
         ▼
 ┌──────── Local machine ───────────────────────────────────────────────────────────────┐
 │ Kokoro lines only: trim_leak.py ─► verify.py (Whisper, must print []) ─► voice/      │
+│ explainer level (each line to -16 LUFS; skips lines already there)                   │
 │ explainer words (cached timings; Whisper only for lines still missing them)          │
 │                                 ┌─► Manim: render (or where=remote)                  │
 │                                 └─► Remotion, voice-over: explainer assemble ─► out/ │
@@ -90,6 +91,7 @@ The package is installed editable through `[build-system]` hatchling in `pyproje
 ### Word timing (`explainer/words.py`)
 
 - `tts()` records `voice/index.json` (`{key: text}`), so every cached clip knows its text. `explainer words <voice_dir>` (run at the end of `scripts/narrate.sh`) adds `<key>.words.json` to clips that lack it.
+- `explainer level <voice_dir>` (run by `scripts/narrate.sh` just before `explainer words`) levels each clip to -16 LUFS with ffmpeg's `loudnorm` (true peak -1.5 dBFS), keeping its length. Clips within 1 LU of the target are skipped, so reruns don't process audio twice and older videos get levelled on their next `make narrate` without regenerating anything. Before this, narration kept whatever level the engine produced, often far below the -14 to -16 LUFS that video platforms use.
 - Whisper's default segment timestamps (`-ml 1`) lag by about one word, so token-level DTW times are used instead. A word's end is its last token's DTW time, its start is the previous word's end, and the first word starts where the audio first rises above -50 dBFS.
 - Script words are aligned to heard words with `difflib`. Words Whisper wrote differently ("voice-over" and "voiceover") or missed get times spread across the gap by character count. Lines without word files (no Whisper model) get estimated times.
 

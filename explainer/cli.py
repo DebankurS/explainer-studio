@@ -5,6 +5,7 @@ from pathlib import Path
 
 import soundfile as sf
 
+from explainer.loudness import TARGET_LUFS, level_dir
 from explainer.voice import VOICE_MINE, VOICE_PUBLISH, assemble, collect, parse_script, retake, retake_keys
 from explainer.words import ensure_words, load_words, whisper_available
 
@@ -39,6 +40,16 @@ def add_words(voice_dir):
     return 0
 
 
+def level(voice_dir):
+    levelled = level_dir(voice_dir)
+    if not levelled:
+        print("loudness up to date")
+        return 0
+    lufs = [value for _, value in levelled]
+    print(f"levelled {len(levelled)} lines to {TARGET_LUFS:g} LUFS (now {min(lufs):.1f} to {max(lufs):.1f})")
+    return 0
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="explainer", description="Voice-over tools for narrated videos")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -61,7 +72,11 @@ def main(argv=None):
     p.add_argument("keys", help="JSON list of failed line keys, as printed by verify.py")
     p = sub.add_parser("words", help="add Whisper word timings to every narrated line that lacks them")
     p.add_argument("voice_dir", type=Path, help="videos/<name>/voice")
+    p = sub.add_parser("level", help=f"level every narrated line to {TARGET_LUFS:g} LUFS with ffmpeg loudnorm")
+    p.add_argument("voice_dir", type=Path, help="videos/<name>/voice")
     args = parser.parse_args(argv)
+    if args.command == "level":
+        return level(args.voice_dir)
     if args.command == "words":
         return add_words(args.voice_dir)
     if args.command == "retake-failed":

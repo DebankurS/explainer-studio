@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## 0.5.0 (2026-12-06)
+
+### Narration loudness
+- Narration is levelled to -16 LUFS, the usual web loudness, with ffmpeg's `loudnorm` (`explainer level`, run by `make narrate` and `make voiceover`). It used to be left at whatever level each voice produced, often far quieter than other videos. Lines already levelled are skipped and line lengths don't change, so rerunning `make narrate` levels an existing video without regenerating its audio; then render again.
+
 ## 0.4.1 (2026-12-06)
 
 ### Repository layout
