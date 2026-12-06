@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Voice tone validation
+- Added spectral tone validation (`take_check.py` / `make record`): measures 200–500 Hz low-mid energy against 2–8 kHz presence energy on active speech frames using pitch-adjusted thresholds derived from the 28 bundled English Kokoro voices, adding `tone` (`ok`, `warn`, `block`), `tone_db`, and `pitch_hz` to `.qc.json` reports and suggesting mic placement fixes (hand-span or more distance, off-axis angle, away from walls/corners, mic low-cut) when a take is boomy.
+- `make voice-process` (`voice_kit/process.py`) runs the tone check on each denoised clip, records `tone` and `tone_db` in `manifest.csv`, marks failing clips as `TONE` so they are excluded from training, and reports how many clips failed on tone.
+- `make train` (`voice_kit/train.sh` and `Makefile`) stops when 50% or more of recorded clips fail the tone check and lists which sessions they come from.
+- `refs.build_ref` and `eval_ckpts.py` warn when a reference clip fails the tone check. `eval_ckpts.py` and `score_dir.py` report tone scores and verdicts per checkpoint and per sample, and `score_dir.py` now builds its real-clip centroid from `manifest.csv` instead of `s*.wav`.
+- Added `-D` (`--compensate-delay`) to `deep-filter` in `voice_kit/process.py` and `voice_kit/record.py`, and updated recording tips in `voice_kit/README.md`, `voice_kit/new_session.py`, `voice_kit/sessions/02_general/script.md`, `docs/TECH_NOTES.md`, and `docs/agents/voice-model.md`.
+
 ## 0.10.1 (2026-12-07)
 
 ### Pronunciations

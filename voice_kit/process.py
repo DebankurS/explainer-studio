@@ -8,6 +8,7 @@ from pathlib import Path
 
 import numpy as np
 import soundfile as sf
+from take_check import measure_tone
 
 from explainer.words import WHISPER_MODEL
 from explainer.words import transcribe as transcribe_timed
@@ -147,7 +148,7 @@ def denoise(src, dst):
     with tempfile.TemporaryDirectory() as tmp:
         f32 = Path(tmp) / src.name
         subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(src), "-c:a", "pcm_f32le", str(f32)], check=True)
-        subprocess.run([str(DEEP_FILTER), "-o", str(Path(tmp) / "out"), str(f32)], check=True, capture_output=True)
+        subprocess.run([str(DEEP_FILTER), "-D", "-o", str(Path(tmp) / "out"), str(f32)], check=True, capture_output=True)
         subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(Path(tmp) / "out" / src.name), "-c:a", "pcm_s24le", str(dst)], check=True)
 
 
@@ -271,6 +272,8 @@ def process_session(session):
                         score=0,
                         takes=0,
                         duration=0,
+                        tone="",
+                        tone_db="",
                         file="",
                         text=text,
                         heard="",
@@ -285,14 +288,19 @@ def process_session(session):
                 heard = transcribe_text(CLIPS / name)
                 if clip_matches(text, heard):
                     break
+            tone_info = measure_tone(clip, sr)
+            words_ok = clip_matches(text, heard)
+            status = "TONE" if words_ok and tone_info["tone"] == "block" else ("OK" if words_ok else "CHECK")
             rows.append(
                 dict(
                     id=name[:-4],
                     session=session.name,
-                    status="OK" if clip_matches(text, heard) else "CHECK",
+                    status=status,
                     score=round(score, 3),
                     takes=len(takes),
                     duration=round(len(clip) / sr, 2),
+                    tone=tone_info["tone"],
+                    tone_db="" if tone_info["tone_db"] is None else tone_info["tone_db"],
                     file=name,
                     text=text,
                     heard=heard,
@@ -309,16 +317,22 @@ def process_session(session):
             if not 2.0 <= t1 - t0 <= 12.0:
                 continue
             name = f"{prefix}f{tag}{k:02d}.wav"
-            sf.write(CLIPS / name, audio[int(t0 * sr) : int(t1 * sr)], sr, subtype="PCM_24")
+            clip = audio[int(t0 * sr) : int(t1 * sr)]
+            sf.write(CLIPS / name, clip, sr, subtype="PCM_24")
             heard = transcribe_text(CLIPS / name)
+            tone_info = measure_tone(clip, sr)
+            words_ok = clip_matches(seg["text"], heard, threshold=0.9)
+            status = "TONE" if words_ok and tone_info["tone"] == "block" else ("FREE" if words_ok else "CHECK")
             rows.append(
                 dict(
                     id=name[:-4],
                     session=session.name,
-                    status="FREE" if clip_matches(seg["text"], heard, threshold=0.9) else "CHECK",
+                    status=status,
                     score=1.0,
                     takes=1,
                     duration=round(t1 - t0, 2),
+                    tone=tone_info["tone"],
+                    tone_db="" if tone_info["tone_db"] is None else tone_info["tone_db"],
                     file=name,
                     text=seg["text"],
                     heard=heard,
@@ -332,18 +346,26 @@ def main():
     rows = []
     for session in sorted(p for p in SESSIONS.iterdir() if p.is_dir()):
         rows += process_session(session)
+    if not rows:
+        print("no clips found")
+        return 0
     with open(CLIPS / "manifest.csv", "w", newline="") as f:
         writer = csv.DictWriter(f, fieldnames=list(rows[0].keys()))
         writer.writeheader()
         writer.writerows(rows)
     for r in rows:
-        print(f"{r['id']:<10} {r['status']:<7} score={r['score']:<5} takes={r['takes']} dur={r['duration']:>5}s  {r['text'][:55]}")
-        if r["status"] not in ("OK", "FREE"):
+        tone_note = f"tone={r['tone']}" + (f"({r['tone_db']:+}dB)" if r["tone_db"] != "" else "") if r["tone"] else ""
+        print(
+            f"{r['id']:<10} {r['status']:<7} score={r['score']:<5} takes={r['takes']} dur={r['duration']:>5}s  {tone_note:<17} {r['text'][:55]}"
+        )
+        if r["status"] not in ("OK", "FREE") and r["status"] != "TONE":
             print(f"           heard: {r['heard']}")
     usable = [r for r in rows if r["status"] in ("OK", "FREE")]
+    tone_failed = sum(1 for r in rows if r["tone"] == "block")
     total = sum(float(r["duration"]) for r in usable)
     print(
-        f"\n{len(usable)} of {len(rows)} clips verified for training, {total / 60:.1f} minutes, from {len({r['session'] for r in rows})} session(s)"
+        f"\n{len(usable)} of {len(rows)} clips verified for training, {total / 60:.1f} minutes, "
+        f"from {len({r['session'] for r in rows})} session(s); {tone_failed} failed tone"
     )
 
 

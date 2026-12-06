@@ -1,8 +1,10 @@
+import csv
 import json
 import sys
 
 import numpy as np
 import soundfile as sf
+from scipy import signal
 
 RATE = 48000
 FRAME = 0.05
@@ -18,6 +20,18 @@ ROOM_TONE_SPREAD = 6
 CLIP_LEVEL = 0.999
 CLIP_RUN = 3
 TONE_ABOVE = 15
+
+TONE_LOW_MID = (200, 500)
+TONE_PRESENCE = (2000, 8000)
+TONE_PITCH_ANCHOR = 150.0
+TONE_PITCH_SLOPE = -2.5
+TONE_WARN_DB = 14.5
+TONE_BLOCK_DB = 18.0
+TONE_TRAIN_FAIL_SHARE = 0.5
+TONE_FIX = (
+    "move back from the mic (a hand-span or more), angle it slightly off-axis, "
+    "move away from walls and corners, and use the mic's low-cut if it has one"
+)
 
 
 def db(x):
@@ -98,6 +112,94 @@ def room_tone(levels, rough_floor):
     return room[room <= base + 10], clicks
 
 
+def _estimate_pitch_hz(frames, sr):
+    lo, hi = int(sr / 350), int(sr / 70)
+    f0s = []
+    for frame in frames:
+        f = frame - np.mean(frame)
+        if np.sqrt(np.mean(f**2)) < 1e-4 or len(f) <= hi:
+            continue
+        n = len(f)
+        acf = np.correlate(f, f, mode="full")[n - 1 :]
+        cum = np.cumsum(f**2)
+        denom = cum[-1] + np.concatenate(([cum[-1]], cum[-1] - cum[:-1]))[:n]
+        nsdf = np.where(denom > 1e-12, 2.0 * acf / denom, 0.0)
+        seg = nsdf[lo : hi + 1]
+        peak = float(np.max(seg))
+        if peak < 0.5:
+            continue
+        thresh = max(0.5, 0.8 * peak)
+        lag = None
+        for i in range(1, len(seg) - 1):
+            if seg[i] >= thresh and seg[i] >= seg[i - 1] and seg[i] >= seg[i + 1]:
+                lag = lo + i
+                break
+        if lag is None:
+            lag = lo + int(np.argmax(seg))
+        f0s.append(sr / lag)
+    return float(np.median(f0s)) if len(f0s) >= 3 else None
+
+
+def measure_tone(audio, sr, speech_mask=None):
+    if audio.ndim > 1:
+        audio = audio[:, 0]
+    audio = np.asarray(audio, dtype=np.float64)
+    hop = int(sr * FRAME)
+    n = len(audio) // hop
+    if n == 0 or len(audio) < int(0.4 * sr):
+        return dict(tone="ok", tone_db=None, pitch_hz=None)
+    frames = audio[: n * hop].reshape(n, hop)
+    if speech_mask is None or len(speech_mask) != n:
+        levels = 10 * np.log10(np.mean(frames**2, axis=1) + 1e-12)
+        speech_mask = (levels > float(np.percentile(levels, 95)) - 20) & (levels > -60)
+    if not np.any(speech_mask):
+        return dict(tone="ok", tone_db=None, pitch_hz=None)
+    speech = frames[speech_mask].reshape(-1)
+    if len(speech) < int(0.4 * sr):
+        return dict(tone="ok", tone_db=None, pitch_hz=None)
+    nperseg = min(max(256, int(2 ** np.floor(np.log2(0.05 * sr)))), len(speech))
+    freqs, psd = signal.welch(speech, fs=sr, nperseg=nperseg, noverlap=nperseg // 2)
+    lm_mask = (freqs >= TONE_LOW_MID[0]) & (freqs <= TONE_LOW_MID[1])
+    pr_hi = min(TONE_PRESENCE[1], sr / 2.0)
+    pr_mask = (freqs >= TONE_PRESENCE[0]) & (freqs <= pr_hi)
+    if not np.any(lm_mask) or not np.any(pr_mask):
+        return dict(tone="ok", tone_db=None, pitch_hz=None)
+    low_mid = float(np.trapezoid(psd[lm_mask], freqs[lm_mask]))
+    presence = float(np.trapezoid(psd[pr_mask], freqs[pr_mask]))
+    tone_db = round(float(10 * np.log10((low_mid + 1e-18) / (presence + 1e-18))), 2)
+    pitch_hz = _estimate_pitch_hz(frames[speech_mask], sr)
+    ref_pitch = float(np.clip(pitch_hz, 75.0, 300.0)) if pitch_hz else TONE_PITCH_ANCHOR
+    adj = TONE_PITCH_SLOPE * float(np.log2(ref_pitch / TONE_PITCH_ANCHOR))
+    warn_limit = TONE_WARN_DB + adj
+    block_limit = TONE_BLOCK_DB + adj
+    tone = "block" if tone_db > block_limit else ("warn" if tone_db > warn_limit else "ok")
+    return dict(tone=tone, tone_db=tone_db, pitch_hz=round(pitch_hz, 1) if pitch_hz else None)
+
+
+def check_tone_file(path):
+    audio, sr = sf.read(str(path), dtype="float32", always_2d=False)
+    return measure_tone(audio, sr)
+
+
+def validate_training_manifest(manifest_path):
+    rows = list(csv.DictReader(open(manifest_path)))
+    recorded = [r for r in rows if r.get("file")]
+    failed = [r for r in recorded if r.get("tone") == "block"]
+    usable = [r for r in recorded if r.get("status") in ("OK", "FREE")]
+    if not failed:
+        return
+    sessions = ", ".join(sorted({r["session"] for r in failed}))
+    if len(failed) >= len(recorded) * TONE_TRAIN_FAIL_SHARE or not usable:
+        sys.exit(
+            f"training refused: {len(failed)} of {len(recorded)} clips failed the tone check "
+            f"(sessions: {sessions}). {TONE_FIX.capitalize()}, re-record, and run make voice-process."
+        )
+    print(
+        f"warning: {len(failed)} of {len(recorded)} clips failed the tone check and were skipped (sessions: {sessions})",
+        file=sys.stderr,
+    )
+
+
 def analyse(audio, sr, overflows=0):
     if audio.ndim > 1:
         audio = audio[:, 0]
@@ -110,16 +212,21 @@ def analyse(audio, sr, overflows=0):
     room_tone_ok = room_levels is not None
     floor = float(np.median(room_levels)) if room_tone_ok else rough_floor
     spread = float(np.percentile(room_levels, 90) - np.percentile(room_levels, 10)) if room_tone_ok else 0.0
-    speech = levels[levels > floor + SPEECH_ABOVE_FLOOR]
+    speech_mask = levels > floor + SPEECH_ABOVE_FLOOR
+    speech = levels[speech_mask]
     speech_level = db(np.mean(10 ** (speech / 10))) if len(speech) else floor
     snr = speech_level - floor
     room = audio[int(ROOM_TONE[0] * sr) : int(ROOM_TONE[0] * sr) + len(room_levels) * int(sr * FRAME)] if room_tone_ok else np.array([])
+    tone_info = measure_tone(audio, sr, speech_mask) if peak >= -60 and len(speech) else dict(tone="ok", tone_db=None, pitch_hz=None)
     report = dict(
         seconds=round(seconds, 2),
         peak_db=round(peak, 1),
         speech_db=round(speech_level, 1),
         floor_db=round(floor, 1),
         snr_db=round(snr, 1),
+        tone=tone_info["tone"],
+        tone_db=tone_info["tone_db"],
+        pitch_hz=tone_info["pitch_hz"],
         room_tone=room_tone_ok,
         room_tone_spread_db=round(spread, 1),
         room_tone_clicks=clicks,
@@ -159,6 +266,10 @@ def analyse(audio, sr, overflows=0):
             warn.append("DC offset: the mic or interface may be faulty")
         if report["tones_hz"]:
             warn.append(f"steady hum at {', '.join(map(str, report['tones_hz']))} Hz (cleaning removes steady hum)")
+        if tone_info["tone"] == "block":
+            block.append(f"boomy tone (low-mid {tone_info['tone_db']:+.1f} dB vs presence): {TONE_FIX}")
+        elif tone_info["tone"] == "warn":
+            warn.append(f"slightly boomy tone (low-mid {tone_info['tone_db']:+.1f} dB vs presence): {TONE_FIX}")
     report["verdict"] = "block" if block else ("ok" if snr >= SNR_CLEAN else "clean")
     report["block"] = block
     report["warn"] = warn
@@ -185,9 +296,10 @@ VERDICTS = {
 
 
 def describe(report):
+    tone_part = f" | tone {report['tone']} ({report['tone_db']:+.1f} dB)" if report.get("tone_db") is not None else ""
     lines = [
         f"{report['seconds']:.1f}s | peak {report['peak_db']:.1f} dB | voice {report['speech_db']:.1f} dB | "
-        f"background {report['floor_db']:.1f} dB | voice above background {report['snr_db']:.0f} dB",
+        f"background {report['floor_db']:.1f} dB | voice above background {report['snr_db']:.0f} dB{tone_part}",
         VERDICTS[report["verdict"]],
     ]
     lines += [f"  - {b}" for b in report["block"]]
@@ -206,6 +318,9 @@ def check_file(path, overflows=0):
 
 
 def main():
+    if len(sys.argv) >= 3 and sys.argv[1] == "--check-manifest":
+        validate_training_manifest(sys.argv[2])
+        return 0
     report = check_file(sys.argv[1])
     print(json.dumps(report, indent=2) if "--json" in sys.argv else describe(report))
     return 1 if report["verdict"] == "block" else 0

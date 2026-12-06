@@ -36,7 +36,7 @@ ssh_setup() {
   local engines=()
   for d in "$REPO"/gpu/engines/*/; do engines+=("$(basename "$d")"); done
   ssh "$GPU_HOST" "mkdir -p $GPU_DIR/clips $GPU_DIR/ckpts $GPU_DIR/generated $GPU_DIR/models $GPU_DIR/train_data/Emilia_ZH_EN_pinyin $(printf "$GPU_DIR/engines/%s " "${engines[@]}")"
-  rsync -a "$VK"/{narrate.py,refs.py,device.py,export_trained.py,eval_ckpts.py,score_dir.py,train.sh,run_pending.sh,check_pending.sh,process.py,trim_leak.py,verify.py} "$REPO"/gpu/{pyproject.toml,uv.lock} "$GPU_HOST:$GPU_DIR/"
+  rsync -a "$VK"/{narrate.py,refs.py,device.py,take_check.py,export_trained.py,eval_ckpts.py,score_dir.py,train.sh,run_pending.sh,check_pending.sh,process.py,trim_leak.py,verify.py} "$REPO"/gpu/{pyproject.toml,uv.lock} "$GPU_HOST:$GPU_DIR/"
   rsync -a --delete --exclude __pycache__ "$REPO/explainer/" "$GPU_HOST:$GPU_DIR/explainer/"
   for e in "${engines[@]}"; do
     rsync -a "$VK"/engines/"$e"*.py "$REPO"/gpu/engines/"$e"/{pyproject.toml,uv.lock} "$GPU_HOST:$GPU_DIR/engines/$e/"

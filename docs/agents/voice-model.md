@@ -8,10 +8,10 @@ Follow this when recording, processing, training, evaluating or deploying a voic
 
 1. **Hand over the recorder.** It needs an interactive terminal, so the user runs `make record` in their own terminal tab, in the same terminal app as the agent (macOS grants mic access per app). Give them the exact command and the take ids from `script.md`. After a take: `p` plays it, `c` plays a cleaned preview, `r` records again, Enter keeps it.
 2. **Review each take** from `voice_kit/sessions/<NN_name>/<take>.qc.json` (or `make record session=<NN_name> take=<id> check=1`; exit 1 means blocked).
-   - `block`: tell the user the fix for each reason (lower the gain, move closer, stop the noise source, allow mic access) and ask for `r`. Blocked audio is kept in `prev/`; never move it back by hand.
-   - `clean`: fine; `make voice-process` removes steady noise. `ok`: fine.
+   - `block`: tell the user the fix for each reason (lower the gain, move closer, stop the noise source, allow mic access, or for boomy `tone` move back a hand-span or more, angle slightly off-axis, move away from walls/corners, and enable the mic's low-cut) and ask for `r`. Blocked audio is kept in `prev/`; never move it back by hand.
+   - `clean`: fine; `make voice-process` removes steady noise. `ok`: fine. If `tone` is `warn`, share the placement fix before the next take.
    - 🔍 Compare against the session's other takes: `peak_db` and `speech_db` within about 2 dB, `floor_db` no more than 6 dB worse, and the same `device`. Drift means the gain, distance or room changed; say so before the next take.
-3. **Process.** `make voice-process`, then report the `CHECK` and `MISSING` lines (with what each `CHECK` clip says, from `heard`) and the verified minutes it prints. Those clips aren't trained on; offer to re-record them. Under 30 minutes in total, suggest another session.
+3. **Process.** `make voice-process`, then report the `CHECK`, `TONE`, and `MISSING` lines (with what each `CHECK` clip says, from `heard`) and the verified minutes it prints. Those clips aren't trained on; offer to re-record them. Under 30 minutes in total, suggest another session.
 4. 🔍 **Before `make train` or `make deploy-gpu`:** they sync `voice_kit/clips/` to the GPU host with `--delete`. Voices whose references name clips (`EXPLAINER_VOICE=…:s02+s05`) break when those clip ids change or disappear. Check `config.env`, tell the user, and agree new reference clips first.
 5. **Keep it private.** Takes, `.qc.json` reports, device names and level measurements describe the user's voice and room. They stay local: never in commits, PRs, issues or docs.
 

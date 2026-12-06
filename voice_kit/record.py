@@ -196,7 +196,7 @@ def play_cleaned(sd, path, seconds=20):
     with tempfile.TemporaryDirectory() as tmp:
         src = Path(tmp) / "preview.wav"
         sf.write(str(src), audio, sr, subtype="FLOAT")
-        subprocess.run([str(DEEP_FILTER), "-o", str(Path(tmp) / "out"), str(src)], check=True, capture_output=True)
+        subprocess.run([str(DEEP_FILTER), "-D", "-o", str(Path(tmp) / "out"), str(src)], check=True, capture_output=True)
         cleaned, sr = sf.read(str(Path(tmp) / "out" / src.name), dtype="float32")
     print(f"cleaned preview of the first {seconds} s (make voice-process applies the same cleaning)")
     play(sd, cleaned, sr)

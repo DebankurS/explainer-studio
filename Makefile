@@ -154,6 +154,7 @@ check:
 
 train:
 	$(NEED_VERSION)
+	@[ ! -f voice_kit/clips/manifest.csv ] || uv run python voice_kit/take_check.py --check-manifest voice_kit/clips/manifest.csv
 	$(COMPUTE_SH) setup
 	$(COMPUTE_SH) train $(version) $(or $(epochs),300)
 
