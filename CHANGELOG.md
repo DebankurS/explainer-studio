@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+## 0.4.0 (2026-12-06)
+
+### Releases
+- `make bump part=patch|minor|major` (or `version=X.Y.Z`) raises the version in all four manifests and turns the changelog's `Unreleased` entries into a dated section; merging the PR releases it. It refuses an empty `Unreleased` section or a version that isn't newer. `AGENTS.md` and `CONTRIBUTING.md` make the bump part of every PR with user-facing changes.
+- The changelog now dates 0.3.0, whose entries had stayed under `Unreleased`.
+
+### Batch runs
+- `make finish video="<n> <n>" [where=remote] [fresh=1]` narrates, verifies and renders each video in turn (voice-over videos stop after narration). It prints a progress header and elapsed time per video, writes `videos/<n>/finish.log`, and ends with the list of failures.
+- `AGENTS.md`: for long, decision-free jobs (`make deploy-gpu`, `make finish`, training), agents hand the user one command to run in their own terminal and wait to hear it finished, then read the log once, instead of polling. Polling a long job costs tokens on every check.
+
 ### Remote rendering
 - Python is pinned (3.13 for the main project, 3.12 for the GPU engines) with `requires-python` in each `pyproject.toml`. Without the pin, uv picked whichever Python was newest on the machine, so environments differed between hosts.
 - Scripts run Python only through `uv run`; the Makefile and scripts stop with an install link when `uv` is missing, locally or on the GPU host.
@@ -33,6 +43,8 @@
 - **Choosing a style:** agents use the style the user names, and otherwise ask them to choose between Manim, Remotion and voice-over (with a recommendation) instead of picking one. `make new` without `style=` shows a menu in a terminal and fails with the list of styles when run non-interactively; it no longer defaults to Manim.
 - **Diagrams:** the README's "How it works" shows all three styles and the local Kokoro voice. The architecture diagram in `docs/TECH_NOTES.md` covers the Kokoro path and script-based styles, and the voice lifecycle diagrams include `make record` and its quality check.
 - **Platforms:** the README lists macOS and Linux as supported local machines, with install commands for each, and Windows (through WSL2) as planned in #8. A Windows PC running Linux in WSL2 works as the GPU host (tested in #13), and `make train-status` now finds `nvidia-smi` there (WSL keeps it in `/usr/lib/wsl/lib`, off the SSH `PATH`). It no longer claims one machine can be both the local machine and the GPU host (`COMPUTE=local` is planned). Badges list the three styles and the three voices.
+
+## 0.3.0 (2026-12-06)
 
 ### Skills
 - The plugin is version 0.3.0.
