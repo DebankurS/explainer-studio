@@ -27,7 +27,7 @@ jobs:
         run: |
           uv run python - <<'EOF'
           from explainer.voice import parse_script
-          entries = parse_script("videos/hello_voiceover/script.md")
+          entries = parse_script("examples/hello_voiceover/script.md")
           assert sum("text" in e for e in entries) == 3, entries
           assert any("pause" in e for e in entries), entries
           print("script parsing ok:", entries)

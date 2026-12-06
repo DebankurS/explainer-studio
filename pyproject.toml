@@ -34,7 +34,7 @@ select = ["E", "F", "W", "I", "B", "UP"]
 ignore = ["E501", "E731", "E741", "B905"]
 
 [tool.ruff.lint.per-file-ignores]
-"videos/**/*.py" = ["F403", "F405"]
+"examples/**/*.py" = ["F403", "F405"]
 "templates/**/*.py" = ["F403", "F405"]
 "docs/assets/*.py" = ["F403", "F405"]
 "voice_kit/engines/*.py" = ["E402"]

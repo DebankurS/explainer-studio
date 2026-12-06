@@ -47,7 +47,7 @@
 
 <p align="center">
   <img src="docs/assets/preview.png" alt="Stills from the example attention video" width="100%">
-  <br><sub>Stills from <code>videos/attention</code>: a 6½-minute explainer of transformer attention, narrated by a fine-tuned voice.</sub>
+  <br><sub>Stills from <code>examples/attention</code>: a 6½-minute explainer of transformer attention, narrated by a fine-tuned voice.</sub>
 </p>
 
 ## How it works
@@ -89,6 +89,7 @@ The Remotion style also needs Node.js 20.19 or later (Homebrew's `node` on macOS
 git clone https://github.com/DebankurS/explainer-studio.git && cd explainer-studio
 make setup
 make models
+mkdir -p videos && cp -r examples/attention videos/
 make narrate video=attention
 make render video=attention
 ```
@@ -202,7 +203,7 @@ Every new recording session can feed a new model version. The full guide is [`vo
 | `mine:ft3000:s02+s05:tuned` | F5-TTS fine-tuned on your voice | GPU host | personal and non-commercial videos in your voice |
 | `chatterbox:s02+s05` | Chatterbox zero-shot clone of your voice | GPU host | published or monetised videos in your voice |
 
-Set `EXPLAINER_VOICE` (default voice) and `EXPLAINER_PUBLISH_VOICE` (used with `publish=1` or `VOICE_PUBLISH`) in `config.env`. A one-off override also works, before or after the command: `EXPLAINER_VOICE=kokoro:bm_george make narrate video=attention` or `make narrate video=attention EXPLAINER_VOICE=kokoro:bm_george`.
+Set `EXPLAINER_VOICE` (default voice) and `EXPLAINER_PUBLISH_VOICE` (used with `publish=1` or `VOICE_PUBLISH`) in `config.env`. A one-off override also works, before or after the command: `EXPLAINER_VOICE=kokoro:bm_george make narrate video=my_topic` or `make narrate video=my_topic EXPLAINER_VOICE=kokoro:bm_george`.
 
 Two more engines, **Orpheus 3B** (LoRA fine-tuning) and **Dia 1.6B** (zero-shot cloning), are installed as experiments and not yet evaluated. See [`voice_kit/engines/`](voice_kit/engines/).
 
@@ -238,14 +239,23 @@ explainer/          the Python package
   voice.py          voice core: voices, narration cache, scripts, voice-over assembly (any style)
   manim_style.py    NarratedScene for the Manim style
   cli.py            `explainer collect | assemble`
-videos/             one folder per video
-  attention/        example: transformer attention (Manim)
-  hello_voiceover/  example: script → voice-over track
+videos/             one folder per video (git-ignored: your own work stays local)
+examples/           reference sources; copy one into videos/ to build it
+  attention/        transformer attention (Manim)
+  hello_voiceover/  script → voice-over track
 templates/          starters used by `make new`
 scripts/            narrate.sh, new_video.sh, compute.sh (GPU job dispatcher)
 voice_kit/          recording sessions, clip processing, training and narration scripts
 gpu/                uv environments for the GPU host (F5-TTS, Chatterbox, Orpheus, Dia)
 docs/               STYLES.md, TECH_NOTES.md, assets
+```
+
+To build an example, copy it into `videos/` and narrate and render it with whatever voice you have set up:
+
+```bash
+mkdir -p videos && cp -r examples/attention videos/
+make narrate video=attention
+make render video=attention
 ```
 
 ## Licences

@@ -12,7 +12,7 @@ make check
 `make setup` installs dependencies and creates `config.env`. `make check` runs lint, a format check, an import test, and shell syntax checks; CI runs the same thing.
 
 You don't need a GPU or a voice model to work on most of the project:
-- `make draft video=attention` renders silently, at estimated line lengths.
+- `make draft video=<name>` renders silently, at estimated line lengths (copy `examples/attention` into `videos/` for a first try).
 - The `explainer` package, templates, and scripts can all be developed locally.
 - GPU-host code (`voice_kit/narrate.py`, `voice_kit/engines/`) needs an NVIDIA GPU to run, but not to lint.
 
