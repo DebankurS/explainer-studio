@@ -144,7 +144,7 @@ set -euo pipefail
 [[ -s "$HOME/.nvm/nvm.sh" ]] && source "$HOME/.nvm/nvm.sh" > /dev/null
 cd "${1/#\~/$HOME}"
 command -v npx > /dev/null || { echo "Node.js 20.19+ is not installed on this host" >&2; exit 1; }
-npm install --silent --no-audit --no-fund --prefer-offline
+npm install --loglevel=error --no-audit --no-fund --prefer-offline || npm install --loglevel=error --no-audit --no-fund
 npx remotion render ".work/$2/src/index.ts" Video "output/$2.mp4" --config=".work/$2/remotion.config.ts" --public-dir=".work/$2/public"
 REMOTE
     ssh ${tty[@]+"${tty[@]}"} "$GPU_HOST" "bash $dir/render.sh $dir $video"

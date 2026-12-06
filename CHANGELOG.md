@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## 0.8.2 (2026-12-06)
+
+### Remote rendering
+- Remote Remotion renders no longer fail silently when the lockfile pins a package version newer than the GPU host's npm cache knows. The host ran `npm install --silent --prefer-offline`, which trusted its stale version list, stopped with `ETARGET`, and printed nothing. It now retries online when the offline-first install fails, and shows npm's errors.
+
 ## 0.8.1 (2026-12-06)
 
 ### Pronunciations
