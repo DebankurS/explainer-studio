@@ -228,6 +228,7 @@ Two more engines, **Orpheus 3B** (LoRA fine-tuning) and **Dia 1.6B** (zero-shot 
 | `make migrate [video=<n>]` | move videos from the older `videos/` and `build/` folders into `.work/` and `output/`, without regenerating narration |
 | `make redo video=<n> match="<phrase>"` | new take (new seed) of just the lines containing the phrase; both styles |
 | `make narrate video=<n> fresh=1` | regenerate every line |
+| `make names video=<n>` | list names in the script with no pronunciation entry, without narrating (the agent fills these in) |
 | `make voiceover video=<n> [publish=1] [keep=1]` | voice-over track, timeline with word times, subtitles, and word-level captions (a voice-over video's `.work/<n>/` is then deleted unless `keep=1`) |
 | `make session name=<n> [packs=… talk=…]` | new recording session script: mostly free-talk prompts plus short packs |
 | `make record session=<n> take=<id>` | record one take from your mic: live meter, then a quality check that blocks takes too noisy to clean (`check=1` checks an existing file) |
