@@ -26,7 +26,7 @@ make render video=my_topic
 - `make narrate` generates, trims, and verifies your voice for every `self.vo()` line.
 - `make render` produces the final 1080p video with the narration; add `where=remote` to render on the GPU host (see the README).
 
-`with self.vo("…"):` plays the line while the animations inside the block run, then waits until the line ends. See `videos/attention/attention.py` for a complete example.
+`with self.vo("…"):` plays the line while the animations inside the block run, then waits until the line ends. See `examples/attention/attention.py` for a complete example.
 
 `vo()` yields the line (a float of its duration in seconds). `line.cue("word")` waits until that word is spoken, and `line.at("word")` returns its time within the line; pass `2` for the second occurrence. Word times come from Whisper after `make narrate`, and are estimated before that.
 
@@ -71,7 +71,7 @@ Output (`out/`):
 | `subtitles.srt` | standard subtitles, one cue per line, ready for YouTube or any editor |
 | `captions.json` | word-level captions in Remotion's `Caption` format (`text`, `startMs`, `endMs`, `timestampMs`, `confidence`) |
 
-Use `make voiceover video=my_topic publish=1` to narrate with `EXPLAINER_PUBLISH_VOICE` (Kokoro by default, or Chatterbox for your own voice) for published work. See `videos/hello_voiceover/` for a working example.
+Use `make voiceover video=my_topic publish=1` to narrate with `EXPLAINER_PUBLISH_VOICE` (Kokoro by default, or Chatterbox for your own voice) for published work. See `examples/hello_voiceover/` for a working example.
 
 ## Adding a new style
 

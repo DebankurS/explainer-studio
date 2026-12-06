@@ -47,7 +47,7 @@
 
 <p align="center">
   <img src="docs/assets/preview.png" alt="Stills from the example attention video" width="100%">
-  <br><sub>Stills from <code>videos/attention</code>: a 6½-minute explainer of transformer attention, narrated by a fine-tuned voice.</sub>
+  <br><sub>Stills from <code>examples/attention</code>: a 6½-minute explainer of transformer attention, narrated by a fine-tuned voice.</sub>
 </p>
 
 ## How it works
@@ -238,9 +238,10 @@ explainer/          the Python package
   voice.py          voice core: voices, narration cache, scripts, voice-over assembly (any style)
   manim_style.py    NarratedScene for the Manim style
   cli.py            `explainer collect | assemble`
-videos/             one folder per video
-  attention/        example: transformer attention (Manim)
-  hello_voiceover/  example: script → voice-over track
+videos/             one folder per video (git-ignored: your own work stays local)
+examples/           reference sources; copy one into videos/ to build it
+  attention/        transformer attention (Manim)
+  hello_voiceover/  script → voice-over track
 templates/          starters used by `make new`
 scripts/            narrate.sh, new_video.sh, compute.sh (GPU job dispatcher)
 voice_kit/          recording sessions, clip processing, training and narration scripts

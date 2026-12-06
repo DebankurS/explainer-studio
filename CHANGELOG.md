@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.4.1 (2026-12-06)
+
+### Repository layout
+- `videos/` is git-ignored as a whole, so the videos you make stay local and `git status` stays clean. The per-file rules for Remotion's generated `public/` files are gone, including the bundled fonts that `make new` and `make voiceover` copy into `public/fonts/`, which were showing up as untracked.
+- The two examples moved to `examples/attention/` and `examples/hello_voiceover/`; copy one into `videos/` to build it. The CI parsing test, playbooks, `docs/STYLES.md` and `README.md` point to the new paths.
+
 ## 0.4.0 (2026-12-06)
 
 ### Releases
