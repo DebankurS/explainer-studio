@@ -75,12 +75,19 @@ def unlisted_terms(lines, table=None):
     return found
 
 
-def spoken_text(text, table=None):
+def spoken_form(term, entry, voice=None):
+    if isinstance(entry, str):
+        return entry
+    engine = voice.split(":")[0] if voice else None
+    return entry.get(engine, entry.get("*", term))
+
+
+def spoken_text(text, voice=None, table=None):
     table = PRONUNCIATIONS if table is None else table
     if not table:
         return text
     pattern = r"(?<!\w)(" + "|".join(re.escape(w) for w in sorted(table, key=len, reverse=True)) + r")(s?)(?!\w)"
-    return re.sub(pattern, lambda m: table[m.group(1)] + m.group(2), text)
+    return re.sub(pattern, lambda m: spoken_form(m.group(1), table[m.group(1)], voice) + m.group(2), text)
 
 
 def work_dir(video_dir):
@@ -127,7 +134,7 @@ def tts(text, voice, voice_dir):
     voice_dir.mkdir(parents=True, exist_ok=True)
     record_line(voice_dir, text)
     take = load_takes(voice_dir).get(text, 0)
-    spoken = spoken_text(text)
+    spoken = spoken_text(text, voice)
     key = line_key(spoken, voice, take)
     record_key(voice_dir, key, text)
     path = voice_dir / f"{key}.wav"
@@ -222,7 +229,7 @@ def assemble(script, voice, voice_dir, out_dir, gap=0.6, lead=0.5):
             t += entry["pause"]
             chunks.append(("pause", entry["pause"]))
             continue
-        path = Path(voice_dir) / f"{line_key(spoken_text(entry['text']), voice, takes.get(entry['text'], 0))}.wav"
+        path = Path(voice_dir) / f"{line_key(spoken_text(entry['text'], voice), voice, takes.get(entry['text'], 0))}.wav"
         if not path.exists():
             raise FileNotFoundError(f"no audio for line: {entry['text'][:60]!r}; run scripts/narrate.sh first")
         audio, rate = sf.read(path, dtype="float32")

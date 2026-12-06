@@ -1,10 +1,14 @@
 {
- "vLLM": "vee el el em",
- "SGLang": "S G Lang",
- "KV": "kay vee",
+ "vLLM": {"*": "vLLM", "chatterbox": "vee el el em"},
+ "SGLang": {"*": "SGLang", "chatterbox": "S G Lang"},
+ "KV": {"*": "KV", "chatterbox": "kay vee"},
+ "PagedAttention": {"*": "PagedAttention", "chatterbox": "paged attention"},
+ "RadixAttention": {"*": "RadixAttention", "chatterbox": "radix attention"},
  "CPU": "CPU",
  "GPT": "GPT",
  "GPU": "GPU",
+ "JSON": "JSON",
+ "KB": "KB",
  "LLM": "LLM",
  "LRU": "LRU"
 }
