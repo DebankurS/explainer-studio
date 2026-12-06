@@ -23,7 +23,7 @@ from explainer.words import ensure_words
 items = json.loads(Path(sys.argv[1]).read_text())
 for i, item in enumerate(items, 1):
     wav = Path(sys.argv[2]) / f"{item['key']}.wav"
-    ensure_words(wav, item["text"], sf.info(str(wav)).duration)
+    ensure_words(wav, item.get("line", item["text"]), sf.info(str(wav)).duration)
     print(f"PROGRESS timings {i} {len(items)}", flush=True)
 PY
 uv run python verify.py "$PENDING" "$OUT"

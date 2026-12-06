@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## 0.8.1 (2026-12-06)
+
+### Pronunciations
+- Word timings for lines generated on the GPU host now use the script's spelling. They were built from the respelled text, so a line saying "vLLM" had word timings and captions reading "vee el el em", and a Manim cue on "vLLM" fell back to an estimate. Run `make deploy-gpu` once to update the host. To fix narration made with 0.6.0 to 0.8.0, delete the `.words.json` files of lines that contain a respelled name and run `make narrate` again; the audio is reused.
+
 ## 0.8.0 (2026-12-06)
 
 ### Working folder
