@@ -14,7 +14,7 @@
 - Remote Manim renders hide `SyntaxWarning`s, which `pydub` raises for its regex strings under Python 3.13 (a bug in that library; Python raises them while compiling, before a module filter can match), which the fresh environment printed on every render.
 - Remote Manim renders check for the Pango and Cairo headers before installing, and name the packages when they're missing: `manimpango` publishes no Linux wheels and compiles on install.
 - The README lists what the host needs for each style, including the headless-browser libraries a minimal WSL2 Ubuntu lacks.
-- The agent-docs review on PRs runs again when the `recheck-docs` label is added; it still doesn't run on every push.
+- The agent-docs review on PRs runs on every push, not only when the PR is opened; a newer push cancels a review still running. The `recheck-docs` label runs it again without pushing.
 
 ### Evaluation references
 - `make train-eval … refs=<id>+<id>` chooses the reference clips; they were hard-coded to session 01's `s02+s05`. Scoring compares against the verified scripted clips in the manifest instead of files named `s*.wav`, so sessions after 01 work.

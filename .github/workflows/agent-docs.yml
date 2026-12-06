@@ -2,7 +2,7 @@ name: Agent docs
 
 on:
   pull_request:
-    types: [opened, reopened, ready_for_review, labeled]
+    types: [opened, synchronize, reopened, ready_for_review, labeled]
     paths:
       - Makefile
       - pyproject.toml
@@ -18,6 +18,10 @@ on:
       - docs/**
       - skills/**
       - .claude/skills/**
+
+concurrency:
+  group: agent-docs-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
 
 jobs:
   sync:
