@@ -249,6 +249,14 @@ gpu/                uv environments for the GPU host (F5-TTS, Chatterbox, Orpheu
 docs/               STYLES.md, TECH_NOTES.md, assets
 ```
 
+To build an example, copy it into `videos/` and narrate and render it with whatever voice you have set up:
+
+```bash
+cp -r examples/attention videos/
+make narrate video=attention
+make render video=attention
+```
+
 ## Licences
 
 This project's code is released under the **[MIT License](LICENSE)**: use, modify, and share it freely, including commercially. The models it uses keep their own terms:
