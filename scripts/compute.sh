@@ -154,7 +154,7 @@ cd "${1/#\~/$HOME}"
 command -v latex > /dev/null || { echo "LaTeX is not installed on this host (Ubuntu: sudo apt install texlive-latex-extra texlive-fonts-recommended texlive-science dvisvgm)" >&2; exit 1; }
 pkg-config --exists pangocairo 2> /dev/null || { echo "Pango and Cairo headers are missing on this host; Manim builds its text library from source on Linux (Ubuntu: sudo apt install libpango1.0-dev libcairo2-dev pkg-config)" >&2; exit 1; }
 uv sync --quiet
-export PYTHONWARNINGS="ignore::SyntaxWarning:pydub.utils"
+export PYTHONWARNINGS="ignore::SyntaxWarning"
 cd "videos/$2"
 uv run manim -r 1920,1080 --frame_rate 30 "$2.py" "$3"
 if [[ -s voice/pending.json ]]; then echo "warning: some lines had no narration; run make narrate video=$2 first" >&2; fi
