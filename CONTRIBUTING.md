@@ -62,5 +62,5 @@ To release, raise `version` in all four places that hold it and merge. On `main`
 ## Pull requests
 
 - Keep changes focused, and describe what you changed and why.
-- Run `make check` before opening a PR, and re-sync the agent docs (`/sync-agent-docs` in Claude Code, or follow `.claude/skills/sync-agent-docs/SKILL.md`). Every PR runs the same check in CI, and Claude comments on any agent doc the change made stale.
+- Run `make check` before opening a PR, and re-sync the agent docs (`/sync-agent-docs` in Claude Code, or follow `.claude/skills/sync-agent-docs/SKILL.md`). Every PR runs the same check in CI, and Claude comments on any agent doc the change made stale. That review runs when the PR is opened, reopened or marked ready, not on later pushes; after fixing what it found, add the `recheck-docs` label to run it again (the label is removed once the review finishes).
 - For changes to visuals or voice, include a short clip or screenshot if you can.

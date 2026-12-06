@@ -6,6 +6,7 @@
 - `make render video=<n> where=remote` renders on the GPU host (any SSH host, including Linux in WSL2) and copies the mp4 back, so the local machine stays free. Without `where=`, rendering stays local. `RENDER_DIR` in `config.env` sets the folder on the host.
 - Agents ask where to render when `GPU_HOST` is set, unless the user already said.
 - The README lists what the host needs for each style, including the headless-browser libraries a minimal WSL2 Ubuntu lacks.
+- The agent-docs review on PRs runs again when the `recheck-docs` label is added; it still doesn't run on every push.
 
 ### Evaluation references
 - `make train-eval … refs=<id>+<id>` chooses the reference clips; they were hard-coded to session 01's `s02+s05`. Scoring compares against the verified scripted clips in the manifest instead of files named `s*.wav`, so sessions after 01 work.
