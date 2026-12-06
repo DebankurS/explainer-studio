@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -uo pipefail
 
-[[ $# -ge 1 ]] || { echo "usage: scripts/finish.sh <video>... (WHERE=remote, FRESH=1 from the environment)" >&2; exit 1; }
+[[ $# -ge 1 ]] || { echo "usage: scripts/finish.sh <video>... (WHERE=remote, FRESH=1, KEEP=1 from the environment)" >&2; exit 1; }
 cd "$(dirname "$0")/.."
 T0=$SECONDS
 elapsed() { printf '%dm%02ds' $(((SECONDS - $1) / 60)) $(((SECONDS - $1) % 60)); }
@@ -10,29 +10,34 @@ i=0
 for n in "$@"; do
   i=$((i + 1))
   V0=$SECONDS
-  log="build/$n/finish.log"
+  work=".work/$n"
+  log="$work/finish.log"
   tag="[$i/$#] $n"
-  if [[ ! -d "videos/$n" ]]; then
-    echo "=== $tag: no such video ==="
+  if [[ ! -d "$work" ]]; then
+    if [[ -d "videos/$n" ]]; then
+      echo "=== $tag: videos/$n is in the old layout; run make migrate first ==="
+    else
+      echo "=== $tag: no such video ($work/) ==="
+    fi
     failed+=("$n")
     continue
   fi
-  mkdir -p "build/$n"
   : > "$log"
-  if [[ -f "videos/$n/script.md" ]]; then step=voiceover; else step=narrate; fi
+  if [[ -f "$work/script.md" ]]; then step=voiceover; else step=narrate; fi
+  if [[ -f "$work/package.json" ]]; then renders=1; else renders=""; fi
   echo
   echo "=== $tag: narration ==="
-  if ! make "$step" video="$n" ${FRESH:+fresh=1} 2>&1 | tee -a "$log"; then
+  if ! make "$step" video="$n" ${KEEP:+keep=1} ${FRESH:+fresh=1} 2>&1 | tee -a "$log"; then
     echo "=== $tag: NARRATION FAILED (log: $log) ==="
     failed+=("$n")
     continue
   fi
-  if [[ "$step" == voiceover && ! -f "videos/$n/package.json" ]]; then
+  if [[ "$step" == voiceover && -z "$renders" ]]; then
     echo "=== $tag: done in $(elapsed $V0), voice-over only (total $(elapsed $T0)) ==="
     continue
   fi
   echo "=== $tag: narration done in $(elapsed $V0); rendering${WHERE:+ ($WHERE)} ==="
-  if make render video="$n" ${WHERE:+where=$WHERE} 2>&1 | tee -a "$log"; then
+  if make render video="$n" ${KEEP:+keep=1} ${WHERE:+where=$WHERE} 2>&1 | tee -a "$log"; then
     echo "=== $tag: done in $(elapsed $V0) (total $(elapsed $T0)) ==="
   else
     echo "=== $tag: RENDER FAILED (log: $log) ==="

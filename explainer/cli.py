@@ -13,13 +13,13 @@ from explainer.voice import (
     VOICE_MINE,
     VOICE_PUBLISH,
     assemble,
-    build_dir,
     collect,
     parse_script,
     retake,
     retake_keys,
     unlisted_terms,
     voice_dir_of,
+    work_dir,
 )
 from explainer.words import ensure_words, load_words, whisper_available
 
@@ -91,19 +91,19 @@ def main(argv=None):
         if name == "assemble":
             p.add_argument("--gap", type=float, default=0.6, help="silence between lines, in seconds")
     p = sub.add_parser("redo", help="give matching lines a new take (new seed) so the next narration regenerates them")
-    p.add_argument("video_dir", type=Path, help="videos/<name>")
+    p.add_argument("video_dir", type=Path, help=".work/<name>")
     p.add_argument("match", help="case-insensitive text that the lines to retake contain")
     p.add_argument("--publish", action="store_true", help="the video uses EXPLAINER_PUBLISH_VOICE")
     p = sub.add_parser("retake-failed", help="give the lines that failed verification a new take (used by narrate.sh)")
-    p.add_argument("voice_dir", type=Path, help="build/<name>/voice")
+    p.add_argument("voice_dir", type=Path, help=".work/<name>/voice")
     p.add_argument("pending", type=Path, help="the batch's pending.json")
     p.add_argument("keys", help="JSON list of failed line keys, as printed by verify.py")
     p = sub.add_parser("words", help="add Whisper word timings to every narrated line that lacks them")
-    p.add_argument("voice_dir", type=Path, help="build/<name>/voice")
+    p.add_argument("voice_dir", type=Path, help=".work/<name>/voice")
     p = sub.add_parser("level", help=f"level every narrated line to {TARGET_LUFS:g} LUFS with ffmpeg loudnorm")
-    p.add_argument("voice_dir", type=Path, help="build/<name>/voice")
+    p.add_argument("voice_dir", type=Path, help=".work/<name>/voice")
     p = sub.add_parser("terms", help="list acronyms and mixed-case names in the narration that have no pronunciation entry")
-    p.add_argument("voice_dir", type=Path, help="build/<name>/voice")
+    p.add_argument("voice_dir", type=Path, help=".work/<name>/voice")
     args = parser.parse_args(argv)
     if args.command == "terms":
         return terms(args.voice_dir)
@@ -140,7 +140,7 @@ def main(argv=None):
         lines = sum("text" in e for e in entries)
         print(f"{lines} lines, {missing} without audio" + (f" -> {voice_dir / 'pending.json'}" if missing else ""))
     else:
-        out_dir = build_dir(video_dir) / "public" if (video_dir / "package.json").exists() else OUTPUT / video_dir.name
+        out_dir = work_dir(video_dir) / "public" if (video_dir / "package.json").exists() else OUTPUT / video_dir.name
         out, lines, seconds = assemble(args.script, voice, voice_dir, out_dir, gap=args.gap)
         shown = out.relative_to(ROOT) if out.is_relative_to(ROOT) else out
         print(f"{lines} lines, {seconds:.1f}s -> {shown}/voiceover.wav, timeline.json, subtitles.srt, captions.json")

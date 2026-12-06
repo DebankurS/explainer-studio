@@ -3,13 +3,16 @@ ifeq ($(shell command -v uv),)
 $(error uv is required: https://docs.astral.sh/uv/getting-started/installation/)
 endif
 TEX := PATH="/Library/TeX/texbin:$$PATH"
-SCENE_FILE = videos/$(video)/$(video).py
+WORK = .work/$(video)
+SCENE_FILE = $(WORK)/$(video).py
 SCENE_CLASS = $(shell sed -n 's/^class \([A-Za-z0-9_]*\)(NarratedScene).*/\1/p' $(SCENE_FILE) 2>/dev/null | head -1)
 COMPUTE_SH = scripts/compute.sh
-IS_REMOTION = $(wildcard videos/$(video)/package.json)
-MEDIA_DIR = --media_dir ../../build/$(video)/media
-REMOTION_ENTRY = videos/$(video)/src/index.ts
-REMOTION_FLAGS = --config=videos/$(video)/remotion.config.ts --public-dir=build/$(video)/public
+IS_REMOTION = $(wildcard $(WORK)/package.json)
+MEDIA_DIR = --media_dir media
+REMOTION_ENTRY = $(WORK)/src/index.ts
+REMOTION_FLAGS = --config=$(WORK)/remotion.config.ts --public-dir=$(WORK)/public
+NEED_WORK = @[ -d "$(WORK)" ] || { if [ -d videos/$(video) ]; then echo "videos/$(video) is in the old layout: run make migrate"; else echo "no such video: $(WORK)/ (a finished video keeps only its output; make it again, and render with keep=1 to keep the working files)"; fi; exit 1; }
+CLEANUP = $(if $(keep),@echo "kept $(WORK)/ (keep=1)",@scripts/cleanup.sh $(video))
 export PYTHONDONTWRITEBYTECODE := 1
 NEED_VERSION = @[ -n "$(version)" ] || { echo "usage: make $@ version=v2 ..."; exit 1; }
 
@@ -21,24 +24,26 @@ help:
 	@echo "  make models                        download Whisper + the Kokoro starter voice (add training=1 for voice-training tools)"
 	@echo "  make deploy-gpu                    set up / update the compute backend (COMPUTE in config.env)"
 	@echo "Videos (Manim style)"
-	@echo "  make new name=<name> [style=manim]  scaffold videos/<name>/<name>.py (without style=, asks which style)"
+	@echo "  make new name=<name> [style=manim]  scaffold .work/<name>/<name>.py (without style=, asks which style)"
 	@echo "  make draft video=<name>            quick 480p preview"
 	@echo "  make narrate video=<name>          generate + verify narration with your configured voice"
-	@echo "  make render video=<name> [where=remote]   final 1080p render to output/<name>.mp4, here or on GPU_HOST (copied back)"
+	@echo "  make render video=<name> [where=remote] [keep=1]   final 1080p render to output/<name>.mp4, here or on GPU_HOST (copied back),"
+	@echo "                                     then deletes the working files in .work/<name>/ (keep=1 keeps them)"
 	@echo "  make narrate video=<name> fresh=1  regenerate every line"
 	@echo "  make redo video=<name> match=\"<phrase>\"   new take of the lines containing <phrase> (works for both styles)"
 	@echo "Videos (voice-over only, any visual style)"
 	@echo "  make new name=<name> style=voiceover"
-	@echo "  make voiceover video=<name>        output/<name>/: voiceover.wav + timeline.json (with word times) + subtitles.srt + captions.json"
+	@echo "  make voiceover video=<name> [keep=1]   output/<name>/: voiceover.wav + timeline.json (with word times) + subtitles.srt + captions.json,"
+	@echo "                                     then deletes the working files in .work/<name>/ (keep=1 keeps them)"
 	@echo "Videos (Remotion style: React visuals timed to the voice-over)"
 	@echo "  make new name=<name> style=remotion   Remotion project + script.md"
-	@echo "  make voiceover video=<name>        narration and timeline, written to build/<name>/public/"
+	@echo "  make voiceover video=<name>        narration and timeline, written to .work/<name>/public/"
 	@echo "  make studio video=<name>           live preview (long-running)"
 	@echo "  make draft video=<name> | make render video=<name>"
 	@echo "Batch"
-	@echo "  make finish video=\"<name> <name>\" [where=remote] [fresh=1]   narrate, verify and render each, with progress and a log per video"
+	@echo "  make finish video=\"<name> <name>\" [where=remote] [fresh=1] [keep=1]   narrate, verify and render each, with progress and a log per video"
 	@echo "Layout"
-	@echo "  make migrate [video=<name>]        move older videos' generated files into build/ and output/ (no narration is regenerated)"
+	@echo "  make migrate [video=<name>]        move videos from videos/ and build/ into .work/ and output/ (no narration is regenerated)"
 	@echo "Checking"
 	@echo "  make sheet video=<name> [every=5] [file=<mp4>]   contact sheets of the newest render, plus duration and audio"
 	@echo "Voice model (training runs on the compute backend)"
@@ -70,35 +75,43 @@ new:
 
 draft:
 	@[ -n "$(video)" ] || { echo "usage: make draft video=<name>"; exit 1; }
+	$(NEED_WORK)
 ifneq ($(IS_REMOTION),)
-	npx remotion render $(REMOTION_ENTRY) Video build/$(video)/draft.mp4 $(REMOTION_FLAGS) --scale=0.25 --jpeg-quality=60 --log=error
-	@echo "draft: build/$(video)/draft.mp4"
+	npx remotion render $(REMOTION_ENTRY) Video $(WORK)/draft.mp4 $(REMOTION_FLAGS) --scale=0.25 --jpeg-quality=60 --log=error
+	@echo "draft: $(WORK)/draft.mp4"
 else
-	cd videos/$(video) && $(TEX) uv run manim -ql --disable_caching $(MEDIA_DIR) $(video).py $(SCENE_CLASS)
-	@echo "draft: build/$(video)/media/videos/$(video)/480p15/$(SCENE_CLASS).mp4"
+	cd $(WORK) && $(TEX) uv run manim -ql --disable_caching $(MEDIA_DIR) $(video).py $(SCENE_CLASS)
+	@echo "draft: $(WORK)/media/videos/$(video)/480p15/$(SCENE_CLASS).mp4"
 endif
 
 narrate:
 	@[ -n "$(video)" ] || { echo "usage: make narrate video=<name>"; exit 1; }
-	@[ -z "$(IS_REMOTION)$(wildcard videos/$(video)/script.md)" ] || { echo "videos/$(video) is narrated from script.md: use make voiceover video=$(video)"; exit 1; }
-	$(if $(fresh),rm -f build/$(video)/voice/*.wav,)
+	$(NEED_WORK)
+	@[ -z "$(IS_REMOTION)$(wildcard $(WORK)/script.md)" ] || { echo "$(WORK) is narrated from script.md: use make voiceover video=$(video)"; exit 1; }
+	$(if $(fresh),rm -f $(WORK)/voice/*.wav,)
 	scripts/narrate.sh $(SCENE_FILE) $(SCENE_CLASS)
 
 render:
-	@[ -n "$(video)" ] || { echo "usage: make render video=<name> [where=local|remote]"; exit 1; }
+	@[ -n "$(video)" ] || { echo "usage: make render video=<name> [where=local|remote] [keep=1]"; exit 1; }
 	@case "$(or $(where),local)" in local|remote) ;; *) echo "where=$(where): expected local or remote"; exit 1;; esac
+	$(NEED_WORK)
+	@[ -n "$(IS_REMOTION)" ] || [ ! -f $(WORK)/script.md ] || { echo "$(WORK) is a voice-over: use make voiceover video=$(video)"; exit 1; }
 ifeq ($(where),remote)
 	$(COMPUTE_SH) render $(video) $(SCENE_CLASS)
 else ifneq ($(IS_REMOTION),)
+	@mkdir -p output
 	npx remotion render $(REMOTION_ENTRY) Video output/$(video).mp4 $(REMOTION_FLAGS) --log=error
 	@echo "video: output/$(video).mp4"
 else
-	cd videos/$(video) && $(TEX) uv run manim -r 1920,1080 --frame_rate 30 $(MEDIA_DIR) $(video).py $(SCENE_CLASS)
-	@mkdir -p output && mv build/$(video)/media/videos/$(video)/1080p30/$(SCENE_CLASS).mp4 output/$(video).mp4
+	cd $(WORK) && $(TEX) uv run manim -r 1920,1080 --frame_rate 30 $(MEDIA_DIR) $(video).py $(SCENE_CLASS)
+	@mkdir -p output && mv $(WORK)/media/videos/$(video)/1080p30/$(SCENE_CLASS).mp4 output/$(video).mp4
 	@echo "video: output/$(video).mp4"
 endif
+	$(CLEANUP)
 
 studio:
+	@[ -n "$(video)" ] || { echo "usage: make studio video=<name>"; exit 1; }
+	$(NEED_WORK)
 	@[ -n "$(IS_REMOTION)" ] || { echo "usage: make studio video=<name> (Remotion-style videos only)"; exit 1; }
 	npx remotion studio $(REMOTION_ENTRY) $(REMOTION_FLAGS)
 
@@ -107,9 +120,13 @@ sheet:
 	scripts/sheet.sh $(video) "$(file)" $(or $(every),5)
 
 voiceover:
-	@[ -n "$(video)" ] || { echo "usage: make voiceover video=<name> [publish=1]"; exit 1; }
-	$(if $(fresh),rm -f build/$(video)/voice/*.wav,)
-	scripts/narrate.sh videos/$(video)/script.md $(if $(publish),--publish,)
+	@[ -n "$(video)" ] || { echo "usage: make voiceover video=<name> [publish=1] [keep=1]"; exit 1; }
+	$(NEED_WORK)
+	$(if $(fresh),rm -f $(WORK)/voice/*.wav,)
+	scripts/narrate.sh $(WORK)/script.md $(if $(publish),--publish,)
+ifeq ($(IS_REMOTION),)
+	$(CLEANUP)
+endif
 
 voice-process:
 	uv run python voice_kit/process.py
@@ -146,8 +163,8 @@ train-eval:
 	@echo "samples: voice_kit/generated/eval/mine_$(version)/ (listen, then set EXPLAINER_VOICE=mine:ft$(version)-<N>:$(or $(refs),s02+s05):tuned)"
 
 finish:
-	@[ -n "$(video)" ] || { echo "usage: make finish video=\"<name> <name> ...\" [where=remote] [fresh=1]"; exit 1; }
-	@WHERE=$(where) FRESH=$(fresh) scripts/finish.sh $(video)
+	@[ -n "$(video)" ] || { echo "usage: make finish video=\"<name> <name> ...\" [where=remote] [fresh=1] [keep=1]"; exit 1; }
+	@WHERE=$(where) FRESH=$(fresh) KEEP=$(keep) scripts/finish.sh $(video)
 
 migrate:
 	scripts/migrate.sh $(video)
@@ -158,12 +175,13 @@ bump:
 
 redo:
 	@[ -n "$(video)" ] && [ -n "$(match)" ] || { echo "usage: make redo video=<name> match=\"<phrase>\" [publish=1]"; exit 1; }
-	@if [ -f videos/$(video)/script.md ]; then \
-		uv run explainer redo videos/$(video) "$(match)" $(if $(publish),--publish,) && \
-		scripts/narrate.sh videos/$(video)/script.md $(if $(publish),--publish,); \
+	$(NEED_WORK)
+	@if [ -f $(WORK)/script.md ]; then \
+		uv run explainer redo $(WORK) "$(match)" $(if $(publish),--publish,) && \
+		scripts/narrate.sh $(WORK)/script.md $(if $(publish),--publish,); \
 	else \
-		[ -f build/$(video)/voice/lines.json ] || (cd videos/$(video) && $(TEX) uv run manim --dry_run --progress_bar none $(MEDIA_DIR) $(video).py $(SCENE_CLASS) > /dev/null); \
-		uv run explainer redo videos/$(video) "$(match)" && \
+		[ -f $(WORK)/voice/lines.json ] || (cd $(WORK) && $(TEX) uv run manim --dry_run --progress_bar none $(MEDIA_DIR) $(video).py $(SCENE_CLASS) > /dev/null); \
+		uv run explainer redo $(WORK) "$(match)" && \
 		scripts/narrate.sh $(SCENE_FILE) $(SCENE_CLASS) && \
 		echo "re-render to hear it in the video: make render video=$(video)"; \
 	fi

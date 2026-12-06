@@ -17,7 +17,7 @@ export PATH="/Library/TeX/texbin:$PATH"
 TARGET="$1"
 VIDEO_DIR="$(cd "$(dirname "$TARGET")" && pwd)"
 NAME="$(basename "$VIDEO_DIR")"
-BUILD="$REPO/build/$NAME"
+BUILD="$REPO/.work/$NAME"
 VOICE="$BUILD/voice"
 PENDING="$VOICE/pending.json"
 RAW="$REPO/voice_kit/generated/${NAME}_raw"
@@ -81,7 +81,7 @@ case "$TARGET" in
     if [[ -f "$VIDEO_DIR/package.json" ]]; then
       mkdir -p "$BUILD/public/fonts"
       cp "$REPO"/explainer/fonts/*.{otf,ttf} "$BUILD/public/fonts/"
-      echo "copied the bundled fonts into build/$NAME/public/; next: make draft video=$NAME or make render video=$NAME"
+      echo "copied the bundled fonts into .work/$NAME/public/; next: make draft video=$NAME or make render video=$NAME"
     fi
     ;;
 esac

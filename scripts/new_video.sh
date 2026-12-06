@@ -4,10 +4,11 @@ set -euo pipefail
 NAME="${1:?usage: scripts/new_video.sh <name> <manim|remotion|voiceover>}"
 STYLE="${2:-}"
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
-DIR="$REPO/videos/$NAME"
+DIR="$REPO/.work/$NAME"
 
 [[ "$NAME" =~ ^[a-z][a-z0-9_]*$ ]] || { echo "name must be lowercase letters, digits and underscores" >&2; exit 1; }
-[[ -e "$DIR" ]] && { echo "videos/$NAME already exists" >&2; exit 1; }
+[[ -e "$DIR" ]] && { echo ".work/$NAME already exists" >&2; exit 1; }
+[[ -e "$REPO/videos/$NAME" ]] && { echo "videos/$NAME already exists in the old layout: run make migrate" >&2; exit 1; }
 if [[ -z "$STYLE" ]]; then
   if [[ ! -t 0 ]]; then
     echo "choose a style: make new name=$NAME style=manim|remotion|voiceover" >&2
@@ -31,33 +32,33 @@ case "$STYLE" in
   manim)
     CLASS="$(uv run --project "$REPO" python -c "import sys; print(''.join(w.capitalize() for w in sys.argv[1].split('_')))" "$NAME")Explained"
     sed -e "s/SceneName/$CLASS/" -e "s/TITLE/$NAME/" "$REPO/templates/manim/scene.py" > "$DIR/$NAME.py"
-    echo "created videos/$NAME/$NAME.py ($CLASS)"
+    echo "created .work/$NAME/$NAME.py ($CLASS)"
     echo "next:"
     echo "  make draft video=$NAME              # quick silent preview"
     echo "  make narrate video=$NAME            # generate + verify narration"
-    echo "  make render video=$NAME             # final 1080p in output/$NAME.mp4"
+    echo "  make render video=$NAME             # final 1080p in output/$NAME.mp4, then .work/$NAME/ is deleted (keep=1 keeps it)"
     ;;
   voiceover)
     sed -e "s/TITLE/$NAME/" "$REPO/templates/voiceover/script.md" > "$DIR/script.md"
-    echo "created videos/$NAME/script.md"
+    echo "created .work/$NAME/script.md"
     echo "next:"
-    echo "  make voiceover video=$NAME          # voiceover.wav + timeline.json + subtitles.srt in output/$NAME/"
+    echo "  make voiceover video=$NAME          # voiceover.wav + timeline.json + subtitles.srt in output/$NAME/, then .work/$NAME/ is deleted (keep=1 keeps it)"
     ;;
   remotion)
-    command -v npm > /dev/null || { rmdir "$DIR"; echo "the remotion style needs Node.js 20.19+ (npm)" >&2; exit 1; }
+    command -v npm > /dev/null || { rmdir "$DIR"; rmdir "$REPO/.work" 2> /dev/null || true; echo "the remotion style needs Node.js 20.19+ (npm)" >&2; exit 1; }
     cp -R "$REPO/templates/remotion/." "$DIR/"
     sed -i.bak "s/NAME/$NAME/g" "$DIR/package.json" && rm "$DIR/package.json.bak"
     sed -e "s/TITLE/$NAME/" "$REPO/templates/voiceover/script.md" > "$DIR/script.md"
-    mkdir -p "$REPO/build/$NAME/public/fonts"
-    cp "$REPO"/explainer/fonts/*.{otf,ttf} "$REPO/build/$NAME/public/fonts/"
+    mkdir -p "$DIR/public/fonts"
+    cp "$REPO"/explainer/fonts/*.{otf,ttf} "$DIR/public/fonts/"
     (cd "$REPO" && npm install --no-fund --no-audit --loglevel=error)
-    echo "created videos/$NAME (Remotion project + script.md; packages in the shared node_modules/)"
+    echo "created .work/$NAME (Remotion project + script.md; packages in the shared node_modules/)"
     echo "next:"
-    echo "  make voiceover video=$NAME          # narration + timeline in build/$NAME/public/"
+    echo "  make voiceover video=$NAME          # narration + timeline in .work/$NAME/public/"
     echo "  make studio video=$NAME             # live preview"
     echo "  make draft video=$NAME              # quick low-res render"
-    echo "  make render video=$NAME             # final 1080p in output/$NAME.mp4"
+    echo "  make render video=$NAME             # final 1080p in output/$NAME.mp4, then .work/$NAME/ is deleted (keep=1 keeps it)"
     ;;
   *)
-    rmdir "$DIR"; echo "style must be manim, voiceover or remotion" >&2; exit 1 ;;
+    rmdir "$DIR"; rmdir "$REPO/.work" 2> /dev/null || true; echo "style must be manim, voiceover or remotion" >&2; exit 1 ;;
 esac

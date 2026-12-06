@@ -25,12 +25,12 @@ Work through these steps in order. Each 🔍 is a quality gate: a step is done o
    | **Remotion** | `.mp4`: React scenes timed to narration | kinetic text, UI and product demos, charts, web-style motion | [`docs/agents/remotion.md`](docs/agents/remotion.md) |
    | **Voice-over** | `voiceover.wav`, `timeline.json`, `subtitles.srt`, `captions.json` | slides, screen recordings, visuals made elsewhere | [`docs/agents/voiceover.md`](docs/agents/voiceover.md) |
 
-3. **Fix individual lines.** The same text always produces the same audio, so rerunning changes nothing.
+3. **Fix individual lines.** The same text always produces the same audio, so rerunning changes nothing. Fixes need the working files in `.work/<topic>/`, which a successful final render deletes unless it had `keep=1`.
    - **Bad take:** `make redo video=<topic> match="<phrase>"` gives those lines a new take.
    - **Mispronounced word:** add it to `explainer/pronunciations.json` with a spoken form ("vLLM": "vee el el em"), then narrate again. Every video gets the fix, and only lines containing the word are regenerated. A name that sounds right as written gets itself as its entry ("GPU": "GPU"), which stops the warning.
    - **Everything:** add `fresh=1`.
    - Kokoro (the default voice) is deterministic: reword instead of redoing.
-4. **Hand over.** Tell the user the output path (`output/<topic>.mp4`, or `output/<topic>/` for a voice-over), the duration, and anything you weren't sure about. Open or play files only when asked.
+4. **Hand over.** Tell the user the output path (`output/<topic>.mp4`, or `output/<topic>/` for a voice-over), the duration, whether `.work/<topic>/` was kept, and anything you weren't sure about. Open or play files only when asked.
 
 ## Voice model work (GPU host)
 
@@ -53,7 +53,7 @@ Recording, training, evaluating or deploying a voice: read [`docs/agents/voice-m
 
 | Need | Look at |
 |---|---|
-| How styles work, output formats, where files go (`videos/` for sources, `build/` for generated files, `output/` for results), adding a style | `docs/STYLES.md` |
+| How styles work, output formats, where files go (`.work/<name>/` while you make a video, `output/` for results), adding a style | `docs/STYLES.md` |
 | Internals, formats, troubleshooting | `docs/TECH_NOTES.md` |
 | Skills that wrap these playbooks | `skills/make-explainer-video/` (videos), `skills/record-voice-session/` (voice recording) |
 | Machine-specific notes, if present | `AGENTS.local.md` (for Claude Code, make `CLAUDE.local.md` a symlink to it: `ln -s AGENTS.local.md CLAUDE.local.md`) |

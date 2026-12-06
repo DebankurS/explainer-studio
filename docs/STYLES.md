@@ -5,7 +5,7 @@ The voice pipeline doesn't care how the visuals are made. Every style produces n
 | Style | Status | Visuals made with | Timing comes from |
 |---|---|---|---|
 | **Manim** | ✅ built | Python animations ([Manim Community](https://www.manim.community/)) | each `self.vo()` block waits for its line |
-| **Remotion** | ✅ built | React components ([Remotion](https://www.remotion.dev/)) | `build/<name>/public/timeline.json`: one `<Sequence>` per line, word cues inside |
+| **Remotion** | ✅ built | React components ([Remotion](https://www.remotion.dev/)) | `.work/<name>/public/timeline.json`: one `<Sequence>` per line, word cues inside |
 | **Voice-over** | ✅ built | anything: slides, screen recordings, a video editor, footage | `output/<name>/timeline.json`, `subtitles.srt`, `captions.json` |
 | Slides | 💡 planned | Marp, reveal.js, Keynote | advance on each timeline entry |
 | Web animation | 💡 planned | Motion Canvas, D3 | timeline JSON imported into the animation |
@@ -16,11 +16,12 @@ The voice pipeline doesn't care how the visuals are made. Every style produces n
 
 | Folder | Holds | In git |
 |---|---|---|
-| `videos/<name>/` | what you write: `script.md`, an outline, the Manim scene `.py`, Remotion's `src/`, `package.json` and config | no (your own work stays local) |
-| `build/<name>/` | everything generated along the way: narration (`voice/`), word timings, Manim's `media/`, drafts, contact sheets (`sheets/`), `finish.log`, Remotion's `public/` | no |
+| `.work/<name>/` | hidden working files while you make a video: what you write (`script.md`, the Manim scene `.py`, Remotion's `src/`, `package.json` and config) and what's generated along the way (narration in `voice/`, word timings, Manim's `media/`, drafts, contact sheets in `sheets/`, `finish.log`, Remotion's `public/`) | no |
 | `output/` | finished results only: `<name>.mp4`, or `<name>/` for a voice-over | no |
 
-Narration in `build/<name>/voice/` is the one expensive thing to regenerate; everything else in `build/` can be deleted. Remotion videos share one `node_modules/` at the repo root (an npm workspace over `videos/*`). Videos made before this layout move over with `make migrate`, which moves their files without regenerating any narration.
+A video's working files are temporary. When its final render succeeds (`make render`, `make voiceover` for a voice-over video, or `make finish`), `.work/<name>/` is deleted and only the result in `output/` remains, so changing a finished video means making it again. Add `keep=1` to keep the working files while you're still iterating; a failed render deletes nothing. Drafts, `make narrate`, `make studio` and a Remotion video's `make voiceover` never delete anything.
+
+Narration in `.work/<name>/voice/` is the one expensive thing to regenerate. Remotion videos share one `node_modules/` at the repo root (an npm workspace over `.work/*`). Videos in the older `videos/` and `build/` folders move over with `make migrate`, which moves their files without regenerating any narration.
 
 ## Manim style
 
@@ -31,10 +32,10 @@ make narrate video=my_topic
 make render video=my_topic
 ```
 
-- `make new` scaffolds `videos/my_topic/my_topic.py`, a `NarratedScene` subclass.
-- `make draft` renders a silent 480p preview using estimated line lengths, into `build/my_topic/media/`.
+- `make new` scaffolds `.work/my_topic/my_topic.py`, a `NarratedScene` subclass.
+- `make draft` renders a silent 480p preview using estimated line lengths, into `.work/my_topic/media/`.
 - `make narrate` generates, trims, and verifies your voice for every `self.vo()` line.
-- `make render` produces the final 1080p video with the narration in `output/my_topic.mp4`; add `where=remote` to render on the GPU host (see the README).
+- `make render` produces the final 1080p video with the narration in `output/my_topic.mp4`, then deletes `.work/my_topic/` (`keep=1` keeps it); add `where=remote` to render on the GPU host (see the README).
 
 `with self.vo("…"):` plays the line while the animations inside the block run, then waits until the line ends. See `examples/attention/attention.py` for a complete example.
 
@@ -52,10 +53,10 @@ make draft video=my_topic
 make render video=my_topic
 ```
 
-- `make new` copies `templates/remotion/` into `videos/my_topic/`, adds a `script.md`, and runs `npm install` at the repo root, which installs every Remotion video's packages into one shared `node_modules/`. It needs Node.js 20.19+.
-- `make voiceover` narrates `script.md` as in the voice-over style and writes `voiceover.wav`, `timeline.json`, `subtitles.srt` and `captions.json`, plus the bundled fonts, into `build/my_topic/public/`, the project's public folder (`--public-dir`). Put your own images in `src/` and import them, so they stay with the source.
+- `make new` copies `templates/remotion/` into `.work/my_topic/`, adds a `script.md`, and runs `npm install` at the repo root, which installs every Remotion video's packages into one shared `node_modules/`. It needs Node.js 20.19+.
+- `make voiceover` narrates `script.md` as in the voice-over style and writes `voiceover.wav`, `timeline.json`, `subtitles.srt` and `captions.json`, plus the bundled fonts, into `.work/my_topic/public/`, the project's public folder (`--public-dir`). Put your own images in `src/` and import them.
 - The `Video` composition loads `timeline.json` in `calculateMetadata`, sets its length from the narration, and places one `<Sequence>` per line. `src/scenes.tsx` maps a phrase from a line to the component that draws it; other lines get a word-by-word title. Scene props carry the line with times relative to the scene, and `cue(line, "word", fps)` returns a word's frame.
-- `make studio` runs Remotion Studio; `make draft` renders at quarter size to `build/my_topic/draft.mp4`; `make render` writes `output/my_topic.mp4` (add `where=remote` to render on the GPU host).
+- `make studio` runs Remotion Studio; `make draft` renders at quarter size to `.work/my_topic/draft.mp4`; `make render` writes `output/my_topic.mp4`, then deletes `.work/my_topic/` (`keep=1` keeps it; add `where=remote` to render on the GPU host).
 - Remotion's licence: free for individuals and companies of up to 3 people; bigger companies need a paid licence.
 
 ## Voice-over style
@@ -65,7 +66,7 @@ make new name=my_topic style=voiceover
 make voiceover video=my_topic
 ```
 
-`make new` scaffolds `videos/my_topic/script.md`; `make voiceover` writes everything into `output/my_topic/`.
+`make new` scaffolds `.work/my_topic/script.md`; `make voiceover` writes everything into `output/my_topic/`, then deletes `.work/my_topic/` (`keep=1` keeps it).
 
 Script format (`script.md`):
 - Each paragraph is one narration line, and each line is one generated audio clip.
@@ -90,10 +91,10 @@ A style needs only two things from the voice core, `explainer.voice`:
 ```python
 from explainer.voice import VOICE_MINE, tts, voice_dir_of
 
-voice_dir = voice_dir_of("videos/my_topic")
+voice_dir = voice_dir_of(".work/my_topic")
 path, seconds = tts("A line of narration.", VOICE_MINE, voice_dir)
 ```
 
-- `voice_dir_of()` returns `build/<name>/voice/`. `path` is `None` (and the line is queued in `voice_dir/pending.json`) until `scripts/narrate.sh` has generated it.
+- `voice_dir_of()` returns `.work/<name>/voice/`. `path` is `None` (and the line is queued in `voice_dir/pending.json`) until `scripts/narrate.sh` has generated it.
 - Either drive your visuals from per-line durations (like the Manim style), or generate the track first and read `timeline.json` (like the voice-over style).
 - Put a template under `templates/<style>/`, add a case to `scripts/new_video.sh`, and document it here.

@@ -29,6 +29,7 @@ docs/private/
 
 **/node_modules/
 /package-lock.json
+/.work/
 videos/
 /build/
 /output/

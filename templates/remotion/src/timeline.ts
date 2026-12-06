@@ -28,7 +28,7 @@ export const localize = (line: Line, offset: number): Line => ({
 export const loadTimeline = async (signal?: AbortSignal): Promise<Line[]> => {
   const response = await fetch(staticFile("timeline.json"), { signal });
   if (!response.ok) {
-    throw new Error("timeline.json is missing from build/<name>/public/: run `make voiceover video=<name>` first");
+    throw new Error("timeline.json is missing from .work/<name>/public/: run `make voiceover video=<name>` first");
   }
   return response.json();
 };

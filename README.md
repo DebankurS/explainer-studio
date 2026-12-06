@@ -93,7 +93,7 @@ The Remotion style also needs Node.js 20.19 or later (Homebrew's `node` on macOS
 git clone https://github.com/DebankurS/explainer-studio.git && cd explainer-studio
 make setup
 make models
-mkdir -p videos && cp -r examples/attention videos/
+mkdir -p .work && cp -r examples/attention .work/
 make narrate video=attention
 make render video=attention
 ```
@@ -101,7 +101,7 @@ make render video=attention
 - `make setup` installs the dependencies and creates `config.env` (starter voice: Kokoro).
 - `make models` downloads Whisper (for verification) and the Kokoro voice, about 2 GB.
 - `make narrate` narrates the example video with the starter voice; every line is verified.
-- `make render` renders it at 1080p to `output/attention.mp4`.
+- `make render` renders it at 1080p to `output/attention.mp4`, then deletes the working copy in `.work/attention/` (add `keep=1` to keep it).
 
 **Upgrade to your own voice** (optional): you need a GPU host, meaning any Linux machine with an NVIDIA GPU that you can reach over SSH. That can be your own workstation, a Windows PC with an NVIDIA GPU running Linux in WSL2, or a rented cloud GPU. The host needs `uv`, `rsync`, `ffmpeg` and a C compiler (`apt install rsync ffmpeg build-essential` on Ubuntu). Set `GPU_HOST` in `config.env` (that selects `COMPUTE=ssh`; for a non-default port, use a `Host` alias in `~/.ssh/config`), then:
 
@@ -164,10 +164,10 @@ make narrate video=gradient_descent
 make render video=gradient_descent
 ```
 
-- `make new` scaffolds `videos/gradient_descent/gradient_descent.py`.
+- `make new` scaffolds `.work/gradient_descent/gradient_descent.py`, in a hidden working folder.
 - `make draft` renders a silent 480p preview so you can check the layout.
 - `make narrate` generates your voice for every line and verifies it.
-- `make render` produces the final 1080p video, `output/gradient_descent.mp4`.
+- `make render` produces the final 1080p video, `output/gradient_descent.mp4`, and deletes `.work/gradient_descent/` (`keep=1` keeps it for more changes).
 
 ```python
 from manim import *
@@ -188,7 +188,7 @@ make new name=product_demo style=voiceover
 make voiceover video=product_demo
 ```
 
-Edit `videos/product_demo/script.md` (one paragraph per line), then `make voiceover` writes `voiceover.wav`, `timeline.json`, `subtitles.srt` and `captions.json` to `output/product_demo/`.
+Edit `.work/product_demo/script.md` (one paragraph per line), then `make voiceover` writes `voiceover.wav`, `timeline.json`, `subtitles.srt` and `captions.json` to `output/product_demo/` and deletes `.work/product_demo/` (`keep=1` keeps it).
 
 More on both, and on adding new styles: [`docs/STYLES.md`](docs/STYLES.md).
 
@@ -221,14 +221,14 @@ Two more engines, **Orpheus 3B** (LoRA fine-tuning) and **Dia 1.6B** (zero-shot 
 | `make new name=<n> style=manim\|remotion\|voiceover` | scaffold a new video (without `style=`, it asks) |
 | `make draft video=<n>` | quick preview (Manim: silent 480p; Remotion: quarter size) |
 | `make narrate video=<n>` | generate and verify narration (Manim) |
-| `make render video=<n> [where=remote]` | final 1080p render (Manim or Remotion) to `output/<n>.mp4`, here or on the GPU host |
-| `make finish video="<n> <n>" [where=remote] [fresh=1]` | narrate, verify and render several videos in one go, with progress, timings and a log per video (`build/<n>/finish.log`) |
+| `make render video=<n> [where=remote] [keep=1]` | final 1080p render (Manim or Remotion) to `output/<n>.mp4`, here or on the GPU host; then deletes `.work/<n>/` unless `keep=1` |
+| `make finish video="<n> <n>" [where=remote] [fresh=1] [keep=1]` | narrate, verify and render several videos in one go, with progress, timings and a log per video (`.work/<n>/finish.log`, kept when a video fails) |
 | `make studio video=<n>` | live Remotion Studio preview |
-| `make sheet video=<n> [every=5]` | contact sheets of the newest render or draft (in `build/<n>/sheets/`), plus its duration and audio |
-| `make migrate [video=<n>]` | move videos made before 0.7.0 into the `videos/`, `build/`, `output/` layout, without regenerating narration |
+| `make sheet video=<n> [every=5]` | contact sheets of the newest render or draft (in `.work/<n>/sheets/`, or a temporary folder once the working files are gone), plus its duration and audio |
+| `make migrate [video=<n>]` | move videos from the older `videos/` and `build/` folders into `.work/` and `output/`, without regenerating narration |
 | `make redo video=<n> match="<phrase>"` | new take (new seed) of just the lines containing the phrase; both styles |
 | `make narrate video=<n> fresh=1` | regenerate every line |
-| `make voiceover video=<n> [publish=1]` | voice-over track, timeline with word times, subtitles, and word-level captions |
+| `make voiceover video=<n> [publish=1] [keep=1]` | voice-over track, timeline with word times, subtitles, and word-level captions (a voice-over video's `.work/<n>/` is then deleted unless `keep=1`) |
 | `make session name=<n> [packs=… talk=…]` | new recording session script: mostly free-talk prompts plus short packs |
 | `make record session=<n> take=<id>` | record one take from your mic: live meter, then a quality check that blocks takes too noisy to clean (`check=1` checks an existing file) |
 | `make voice-process` | recording sessions → training clips |
@@ -244,27 +244,28 @@ explainer/          the Python package
   voice.py          voice core: voices, narration cache, scripts, voice-over assembly (any style)
   manim_style.py    NarratedScene for the Manim style
   cli.py            `explainer collect | assemble`
-videos/             one folder per video, holding only what you write (git-ignored: your own work stays local)
-build/              generated files per video: narration, word timings, Manim media, drafts, sheets, logs (git-ignored)
+.work/              hidden working folder per video while you make it: script, scene code, narration, drafts, logs (git-ignored)
 output/             finished videos, <name>.mp4, and voice-over tracks, <name>/ (git-ignored)
-examples/           reference sources; copy one into videos/ to build it
+examples/           reference sources; copy one into .work/ to build it
   attention/        transformer attention (Manim)
   hello_voiceover/  script → voice-over track
 templates/          starters used by `make new`
-scripts/            narrate.sh, new_video.sh, compute.sh (GPU job dispatcher), migrate.sh
+scripts/            narrate.sh, new_video.sh, compute.sh (GPU job dispatcher), cleanup.sh, migrate.sh
 voice_kit/          recording sessions, clip processing, training and narration scripts
 gpu/                uv environments for the GPU host (F5-TTS, Chatterbox, Orpheus, Dia)
 docs/               STYLES.md, TECH_NOTES.md, assets
-package.json        npm workspace over videos/*, so Remotion videos share one node_modules/
+package.json        npm workspace over .work/*, so Remotion videos share one node_modules/
 tsconfig.json       lets Remotion, run from the repo root, compile each video's remotion.config.ts
 ```
 
-Videos made before 0.7.0 kept generated files (narration, `media/`, `out/`, `public/`, `node_modules/`) inside `videos/<n>/`. Run `make migrate` once to move them into `build/` and `output/`; it moves files without regenerating narration, skips anything whose destination already exists, and, once the shared `node_modules/` is installed, moves each video's own copy to the Trash (macOS) or deletes it (elsewhere).
+Each video's working files live in `.work/<n>/` only until its final render succeeds; then that folder is deleted and only `output/` remains, so changing a finished video means making it again. `keep=1` on `make render`, `make voiceover` or `make finish` keeps them; a failed render deletes nothing.
 
-To build an example, copy it into `videos/` and narrate and render it with whatever voice you have set up:
+Videos made with 0.7.x live in `videos/<n>/` and `build/<n>/`, and older ones kept everything (narration, `media/`, `out/`, `public/`, `node_modules/`) in `videos/<n>/`. Run `make migrate` once to move them into `.work/<n>/` and `output/`; it moves files without regenerating narration, skips anything whose destination already exists, removes the emptied `videos/` and `build/`, and reinstalls the shared `node_modules/` for Remotion videos, moving each video's own copy to the Trash (macOS) or deleting it (elsewhere).
+
+To build an example, copy it into `.work/` and narrate and render it with whatever voice you have set up:
 
 ```bash
-mkdir -p videos && cp -r examples/attention videos/
+mkdir -p .work && cp -r examples/attention .work/
 make narrate video=attention
 make render video=attention
 ```
