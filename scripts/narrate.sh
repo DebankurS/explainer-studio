@@ -66,6 +66,7 @@ while :; do
   echo "retrying the lines that failed with a new take (retry $attempt of $RETRIES)"
   uv run --project "$REPO" explainer retake-failed "$VIDEO_DIR/voice" "$PENDING" "$FAILED"
 done
+uv run --project "$REPO" explainer level "$VIDEO_DIR/voice"
 uv run --project "$REPO" explainer words "$VIDEO_DIR/voice"
 
 case "$TARGET" in
