@@ -47,8 +47,12 @@
 
 <p align="center">
   <img src="docs/assets/preview.png" alt="Stills from the example attention video" width="100%">
-  <br><sub>Stills from <code>examples/attention</code>: a 6½-minute explainer of transformer attention, narrated by a fine-tuned voice.</sub>
+  <br><sub>Stills from <code>examples/attention</code>: a 6½-minute explainer of transformer attention, narrated by a cloned voice.</sub>
 </p>
+
+https://github.com/user-attachments/assets/f9609d94-0af8-45fa-bf9f-603777584e02
+
+<p align="center"><sub>A minute from the same video, with sound: the dot product, then the attention grid. Narrated by a Chatterbox clone of the author's voice.</sub></p>
 
 ## How it works
 
