@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## 0.7.1 (2026-12-06)
+
+### Repository layout
+- `make migrate` now sets up the shared Remotion `node_modules/`. It used to install while each video still had its own packages, so npm kept them in each video, and the migration ended with "the shared node_modules/ has no Remotion". It now moves the per-video copies (and a root `package-lock.json` that points at them) to the Trash first, then installs once at the root, and stops with an error if Remotion is still missing.
+
 ## 0.7.0 (2026-12-06)
 
 ### Output and file layout

@@ -86,15 +86,15 @@ for n in ${remotion[@]+"${remotion[@]}"}; do
   [[ -d "videos/$n/node_modules" ]] && with_modules+=("$n")
 done
 if [[ ${#remotion[@]} -gt 0 ]]; then
+  for n in ${with_modules[@]+"${with_modules[@]}"}; do discard "videos/$n/node_modules"; done
+  if [[ -f package-lock.json ]] && grep -q '"videos/[^"]*/node_modules/' package-lock.json; then
+    discard package-lock.json
+  fi
   echo "installing the shared node_modules/ for ${#remotion[@]} Remotion video(s)"
   npm install --no-fund --no-audit --loglevel=error
-  if [[ ${#with_modules[@]} -gt 0 ]]; then
-    if [[ -x node_modules/.bin/remotion ]]; then
-      for n in "${with_modules[@]}"; do discard "videos/$n/node_modules"; done
-      npm install --no-fund --no-audit --loglevel=error
-    else
-      echo "the shared node_modules/ has no Remotion; kept each video's own node_modules/" >&2
-    fi
+  if [[ ! -x node_modules/.bin/remotion ]]; then
+    echo "the shared node_modules/ has no Remotion; run npm install in the repo root and check its output" >&2
+    exit 1
   fi
 fi
 
