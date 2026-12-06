@@ -15,6 +15,7 @@ Work through these steps in order. Each 🔍 is a quality gate: a step is done o
    - Decide the length and the audience.
    - Write the narration first: short paragraphs of 1–4 sentences, one idea each, conversational, about 150 words per minute.
    - **Spell symbols the way they're spoken:** "W Q", "root d k", "x squared". The voice reads text literally.
+   - **Write names as they're written** ("vLLM", "KV", "GPU"), not letter by letter: spaced letters sound choppy. `explainer/pronunciations.json` respells names for the voice only; subtitles and captions keep the real spelling. `make narrate` lists acronyms and mixed-case names that have no entry yet.
    - 🔍 Show the user the outline before building visuals, if they're available.
 2. **Build it.** Read the style's playbook before writing any code, then follow it through its last 🔍.
 
@@ -26,7 +27,7 @@ Work through these steps in order. Each 🔍 is a quality gate: a step is done o
 
 3. **Fix individual lines.** The same text always produces the same audio, so rerunning changes nothing.
    - **Bad take:** `make redo video=<topic> match="<phrase>"` gives those lines a new take.
-   - **Mispronounced word:** reword it or spell it phonetically, then narrate again.
+   - **Mispronounced word:** add it to `explainer/pronunciations.json` with a spoken form ("vLLM": "vee el el em"), then narrate again. Every video gets the fix, and only lines containing the word are regenerated. A name that sounds right as written gets itself as its entry ("GPU": "GPU"), which stops the warning.
    - **Everything:** add `fresh=1`.
    - Kokoro (the default voice) is deterministic: reword instead of redoing.
 4. **Hand over.** Tell the user the output path, the duration, and anything you weren't sure about. Open or play files only when asked.

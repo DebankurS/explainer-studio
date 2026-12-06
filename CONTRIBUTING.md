@@ -21,7 +21,7 @@ You don't need a GPU or a voice model to work on most of the project:
 - **Python environments:** uv only (`uv add`, `uv run`). No pip, no `requirements.txt`, and no bare `python3` in scripts. Versions are pinned: 3.13 for the main project, 3.12 for the GPU engines (`requires-python` in each `pyproject.toml`).
 - **Style:** `make format` (Ruff, 140 columns). Code is written without comments; explain the why in commit messages and docs.
 - **Manim text:** use `Text(..., disable_ligatures=True)`, and `MathTex` for math.
-- **Narration:** spell symbols as they're spoken ("W Q", not "W_Q").
+- **Narration:** spell symbols as they're spoken ("W Q", not "W_Q"), and write names as they're written ("vLLM"). Fix a mispronounced name in `explainer/pronunciations.json`, where the fix applies to every video, not by respelling it in one script.
 - **Never commit** voice recordings, clips, checkpoints, generated audio or video, or `config.env`. `.gitignore` already excludes them; please keep it that way.
 
 ## Adding a visual style

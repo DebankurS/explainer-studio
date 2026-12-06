@@ -27,7 +27,7 @@ def main(pending_path, audio_dir):
             bad.append(item["key"])
             continue
         text = heard(wav)
-        score = similarity(norm_words(item["text"]), norm_words(text))
+        score = max(similarity(norm_words(t), norm_words(text)) for t in {item["text"], item.get("line", item["text"])})
         ok = score >= THRESHOLD
         if not ok:
             print(f"BAD {i:>2} {score:.3f}  {item['text'][:60]}\n      heard: {text}", flush=True)

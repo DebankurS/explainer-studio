@@ -91,7 +91,7 @@ The package is installed editable through `[build-system]` hatchling in `pyproje
 ### Word timing (`explainer/words.py`)
 
 - `tts()` records `voice/index.json` (`{key: text}`), so every cached clip knows its text. `explainer words <voice_dir>` (run at the end of `scripts/narrate.sh`) adds `<key>.words.json` to clips that lack it.
-- `explainer level <voice_dir>` (run by `scripts/narrate.sh` just before `explainer words`) levels each clip to -16 LUFS with ffmpeg's `loudnorm` (true peak -1.5 dBFS), keeping its length. Clips within 1 LU of the target are skipped, so reruns don't process audio twice and older videos get levelled on their next `make narrate` without regenerating anything. Before this, narration kept whatever level the engine produced, often far below the -14 to -16 LUFS that video platforms use.
+- `explainer level <voice_dir>` (run by `scripts/narrate.sh` just before `explainer words`) levels each clip to -16 LUFS with ffmpeg's `loudnorm` (true peak -1.5 dBFS), keeping its length. Single-pass `loudnorm` measures over a 3-second window, so short clips can land a few LU off; a correction step then re-measures each clip with pyloudnorm and applies a gain toward the target, with a light lookahead limiter (4x oversampled) holding the true peak under the ceiling. Clips within 1 LU of the target with peaks under the ceiling are skipped, so reruns don't process audio twice and older videos get levelled on their next `make narrate` without regenerating anything. Before this, narration kept whatever level the engine produced, often far below the -14 to -16 LUFS that video platforms use.
 - Whisper's default segment timestamps (`-ml 1`) lag by about one word, so token-level DTW times are used instead. A word's end is its last token's DTW time, its start is the previous word's end, and the first word starts where the audio first rises above -50 dBFS.
 - Script words are aligned to heard words with `difflib`. Words Whisper wrote differently ("voice-over" and "voiceover") or missed get times spread across the gap by character count. Lines without word files (no Whisper model) get estimated times.
 
@@ -239,6 +239,12 @@ The fine-tuned F5 often starts a line with the end of its reference ("But stick 
 3. If the best match is at position > 0 with a score of at least 0.8, the audio is cut 80 ms before that word, with a 10 ms linear fade-in.
 
 Otherwise the file is copied unchanged. In the attention video, 31 of 37 lines were trimmed (by 1.4–2.1 s).
+
+### Pronunciations
+
+`explainer/pronunciations.json` maps a written name to what the voice should say (`"vLLM": "vee el el em"`). `tts()` swaps whole, case-sensitive matches (plus a plural `s`) before a line goes to the engine; the script text stays in `index.json`, `lines.json`, subtitles, captions and word timings. The cache key is built from the spoken text, so changing an entry regenerates exactly the lines that contain it. A pending item whose text was respelled also carries `line`, the original; `trim_leak.py` and `verify.py` accept a match against either, because Whisper usually writes the name ("vLLM"), not the respelling. `explainer terms` (run by `narrate.sh`) lists acronyms, mixed-case names and words with digits that have no entry. An entry that maps a name to itself marks it as checked.
+
+The starting entries were picked by generating each name several ways with a Chatterbox voice and comparing what Whisper heard and how long the name took. Spaced letters ("L L M", 0.8 s) were about twice as slow as the name ("LLM", 0.44 s); "KV" was once heard as "Kiwi", and "SGLang" as "sglank".
 
 ### `verify.py`
 
