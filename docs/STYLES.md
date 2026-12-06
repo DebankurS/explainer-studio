@@ -24,7 +24,7 @@ make render video=my_topic
 - `make new` scaffolds `videos/my_topic/my_topic.py`, a `NarratedScene` subclass.
 - `make draft` renders a silent 480p preview using estimated line lengths.
 - `make narrate` generates, trims, and verifies your voice for every `self.vo()` line.
-- `make render` produces the final 1080p video with the narration.
+- `make render` produces the final 1080p video with the narration; add `where=remote` to render on the GPU host (see the README).
 
 `with self.vo("…"):` plays the line while the animations inside the block run, then waits until the line ends. See `videos/attention/attention.py` for a complete example.
 
@@ -45,7 +45,7 @@ make render video=my_topic
 - `make new` copies `templates/remotion/` into `videos/my_topic/`, adds a `script.md`, and runs `npm install`. It needs Node.js 20.19+.
 - `make voiceover` narrates `script.md` as in the voice-over style, then copies `voiceover.wav`, `timeline.json` and `captions.json` into `public/`.
 - The `Video` composition loads `timeline.json` in `calculateMetadata`, sets its length from the narration, and places one `<Sequence>` per line. `src/scenes.tsx` maps a phrase from a line to the component that draws it; other lines get a word-by-word title. Scene props carry the line with times relative to the scene, and `cue(line, "word", fps)` returns a word's frame.
-- `make studio` runs Remotion Studio; `make draft` renders at quarter size; `make render` writes `out/my_topic.mp4`.
+- `make studio` runs Remotion Studio; `make draft` renders at quarter size; `make render` writes `out/my_topic.mp4` (add `where=remote` to render on the GPU host).
 - Remotion's licence: free for individuals and companies of up to 3 people; bigger companies need a paid licence.
 
 ## Voice-over style
