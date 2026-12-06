@@ -29,7 +29,7 @@ mkdir -p "$DIR"
 
 case "$STYLE" in
   manim)
-    CLASS="$(python3 -c "import sys; print(''.join(w.capitalize() for w in sys.argv[1].split('_')))" "$NAME")Explained"
+    CLASS="$(uv run --project "$REPO" python -c "import sys; print(''.join(w.capitalize() for w in sys.argv[1].split('_')))" "$NAME")Explained"
     sed -e "s/SceneName/$CLASS/" -e "s/TITLE/$NAME/" "$REPO/templates/manim/scene.py" > "$DIR/$NAME.py"
     echo "created videos/$NAME/$NAME.py ($CLASS)"
     echo "next:"
@@ -48,7 +48,8 @@ case "$STYLE" in
     cp -R "$REPO/templates/remotion/." "$DIR/"
     sed -i.bak "s/NAME/$NAME/g" "$DIR/package.json" && rm "$DIR/package.json.bak"
     sed -e "s/TITLE/$NAME/" "$REPO/templates/voiceover/script.md" > "$DIR/script.md"
-    mkdir -p "$DIR/public"
+    mkdir -p "$DIR/public/fonts"
+    cp "$REPO"/explainer/fonts/*.{otf,ttf} "$DIR/public/fonts/"
     (cd "$DIR" && npm install --no-fund --no-audit --loglevel=error)
     echo "created videos/$NAME (Remotion project + script.md)"
     echo "next:"

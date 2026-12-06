@@ -33,16 +33,14 @@ def trim(wav_path, start, fade=0.01):
 
 def main(items_path, src_dir, dst_dir):
     items = json.loads(Path(items_path).read_text())
-    for item in items:
+    for i, item in enumerate(items, 1):
         src = Path(src_dir) / f"{item['key']}.wav"
         dst = Path(dst_dir) / f"{item['key']}.wav"
         shutil.copyfile(src, dst)
         start = leak_start(dst, item["text"])
-        if start is None:
-            print(f"kept     {item['text'][:60]}")
-            continue
-        trim(dst, start)
-        print(f"trimmed {start:5.2f}s  {item['text'][:60]}")
+        if start is not None:
+            trim(dst, start)
+        print(f"PROGRESS trim {i} {len(items)}", flush=True)
 
 
 if __name__ == "__main__":

@@ -18,7 +18,7 @@ You don't need a GPU or a voice model to work on most of the project:
 
 ## Conventions
 
-- **Python environments:** uv only (`uv add`, `uv run`). No pip, no `requirements.txt`.
+- **Python environments:** uv only (`uv add`, `uv run`). No pip, no `requirements.txt`, and no bare `python3` in scripts. Versions are pinned: 3.13 for the main project, 3.12 for the GPU engines (`requires-python` in each `pyproject.toml`).
 - **Style:** `make format` (Ruff, 140 columns). Code is written without comments; explain the why in commit messages and docs.
 - **Manim text:** use `Text(..., disable_ligatures=True)`, and `MathTex` for math.
 - **Narration:** spell symbols as they're spoken ("W Q", not "W_Q").
@@ -62,5 +62,5 @@ To release, raise `version` in all four places that hold it and merge. On `main`
 ## Pull requests
 
 - Keep changes focused, and describe what you changed and why.
-- Run `make check` before opening a PR, and re-sync the agent docs (`/sync-agent-docs` in Claude Code, or follow `.claude/skills/sync-agent-docs/SKILL.md`). Every PR runs the same check in CI, and Claude comments on any agent doc the change made stale.
+- Run `make check` before opening a PR, and re-sync the agent docs (`/sync-agent-docs` in Claude Code, or follow `.claude/skills/sync-agent-docs/SKILL.md`). Every PR runs the same check in CI, and Claude comments on any agent doc the change made stale. That review runs on every push to the PR (a newer push cancels a review still running); add the `recheck-docs` label to run it again without pushing (the label is removed once the review finishes).
 - For changes to visuals or voice, include a short clip or screenshot if you can.

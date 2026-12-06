@@ -5,7 +5,7 @@
 <p align="center">
   <a href="https://github.com/DebankurS/explainer-studio/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/DebankurS/explainer-studio/actions/workflows/ci.yml/badge.svg"></a>
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-green.svg"></a>
-  <img alt="Python 3.12" src="https://img.shields.io/badge/python-3.12-blue.svg">
+  <img alt="Python 3.13" src="https://img.shields.io/badge/python-3.13-blue.svg">
   <a href="https://docs.astral.sh/uv/"><img alt="uv" src="https://img.shields.io/badge/managed%20by-uv-purple.svg"></a>
   <img alt="Platforms: macOS, Linux" src="https://img.shields.io/badge/platform-macOS%20%7C%20Linux-lightgrey.svg">
   <img alt="Visuals: Manim, Remotion, voice-over" src="https://img.shields.io/badge/visuals-Manim%20%7C%20Remotion%20%7C%20voice--over-orange.svg">
@@ -41,7 +41,7 @@
 
 - 🎙️ **Narrates in your own voice.** A TTS model fine-tuned on a few minutes of your recordings, plus a commercially licensed alternative for published work.
 - 🧩 **Works with any visual style.** Build animations in Manim, React scenes in Remotion, or export a voice-over track with a timeline and subtitles for slides, screen recordings, web animation, or a video editor.
-- ✅ **Checks every line.** Each generated line is transcribed with Whisper and compared with the script before it's used. Bad takes are caught before you render, not after.
+- ✅ **Checks every line.** Each generated line is transcribed with Whisper and compared with the script before it's used. A line that fails gets up to two new takes automatically, and anything still failing is flagged before you render, not after.
 - ⏱️ **Times itself.** In Manim, animations wait for the narration, so editing a sentence re-times the video.
 - 📈 **Grows with you.** Record more sessions and retrain; model versions never break existing videos.
 
@@ -69,8 +69,8 @@
 
 | | Role | Runs on |
 |---|---|---|
-| **Local machine** | scripts, rendering, the starter voice, recording, transcription, verification | macOS or Linux. Windows through WSL2 is planned in #8; the voice recorder already runs natively on Windows. |
-| **GPU host** (optional) | your own voice: generation and fine-tuning | any Linux machine with an NVIDIA GPU, over SSH, including a Windows PC running Linux in WSL2 (tested in #13). Running both roles on one machine (`COMPUTE=local`) is planned. |
+| **Local machine** | scripts, rendering (by default), the starter voice, recording, transcription, verification | macOS or Linux. Windows through WSL2 is planned in #8; the voice recorder already runs natively on Windows. |
+| **GPU host** (optional) | your own voice: generation and fine-tuning; rendering, when you ask for it with `where=remote` | any Linux machine with an NVIDIA GPU, over SSH, including a Windows PC running Linux in WSL2 (tested in #13). Running both roles on one machine (`COMPUTE=local`) is planned. |
 
 ## Quick start
 
@@ -106,7 +106,16 @@ make deploy-gpu
 ```
 
 - `make models training=1` adds the denoiser used for training data.
-- `make deploy-gpu` installs the voice engines on the GPU host and checks the GPU.
+- `make deploy-gpu` installs the voice engines and Whisper on the GPU host and checks the GPU. Lines generated there are also checked there, so narration barely uses your machine.
+
+**Render on the GPU host too** (optional): `make render video=<n> where=remote` copies the video to the host, renders it there and copies the mp4 back, so your laptop stays free. Rendering uses the CPU, not the GPU, so it isn't always faster; it frees your machine. The host (Linux, or Linux in WSL2 on Windows) needs:
+
+| Style | On the host |
+|---|---|
+| Manim | `uv`, LaTeX, and the Pango and Cairo headers (Manim's text library has no Linux wheels, so it compiles on first install): `sudo apt install texlive-latex-extra texlive-fonts-recommended texlive-science dvisvgm libpango1.0-dev libcairo2-dev pkg-config` |
+| Remotion | Node.js 20.19+ (nvm works) and the libraries for Remotion's headless browser, which minimal installs such as WSL2's Ubuntu often lack: `sudo apt install libnss3 libdbus-1-3 libatk1.0-0t64 libatk-bridge2.0-0t64 libcups2t64 libgbm1 libasound2t64 libxrandr2 libxkbcommon0 libxfixes3 libxcomposite1 libxdamage1 libpango-1.0-0 libcairo2` (Ubuntu 24.04 names) |
+
+Each render runs in a fresh folder under `~/explainer-render` on the host (`RENDER_DIR` in `config.env`) that is deleted afterwards, so the host keeps no render state between runs.
 
 Then record, train, and switch. See [Your voice](#your-voice).
 
@@ -207,7 +216,7 @@ Two more engines, **Orpheus 3B** (LoRA fine-tuning) and **Dia 1.6B** (zero-shot 
 | `make new name=<n> style=manim\|remotion\|voiceover` | scaffold a new video (without `style=`, it asks) |
 | `make draft video=<n>` | quick preview (Manim: silent 480p; Remotion: quarter size) |
 | `make narrate video=<n>` | generate and verify narration (Manim) |
-| `make render video=<n>` | final 1080p render (Manim or Remotion) |
+| `make render video=<n> [where=remote]` | final 1080p render (Manim or Remotion), here or on the GPU host |
 | `make studio video=<n>` | live Remotion Studio preview |
 | `make sheet video=<n> [every=5]` | contact sheets of the newest render, plus its duration and audio |
 | `make redo video=<n> match="<phrase>"` | new take (new seed) of just the lines containing the phrase; both styles |
@@ -254,6 +263,7 @@ This project's code is released under the **[MIT License](LICENSE)**: use, modif
 | DeepFilterNet | MIT / Apache-2.0 | ✅ |
 | Resemblyzer | Apache-2.0 | ✅ |
 | Manim | MIT | ✅ |
+| Bundled fonts: Inter, JetBrains Mono NL / TeX Gyre Heros, Pagella | SIL Open Font License / GUST Font License | ✅ |
 | Remotion (optional style) | Remotion Licence | ✅ free for individuals and companies of up to 3 people; bigger companies need a paid licence |
 
 For monetised videos, use Kokoro or Chatterbox (set as `EXPLAINER_PUBLISH_VOICE`). Voice recordings, clips, and checkpoints are excluded by `.gitignore`; never publish them. They're personal biometric data.

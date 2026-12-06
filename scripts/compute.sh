@@ -10,10 +10,12 @@ usage: scripts/compute.sh <verb> [args]
   info                                 the backend in use (COMPUTE in config.env)
   setup                                install or update the engines where jobs run
   run-pending <pending.json> <out_dir> generate narration lines with a GPU engine
+  check <pending.json> <raw_dir> <voice_dir>  trim, time and verify generated lines with Whisper on the host
   train <version> [epochs]             start fine-tuning in the background
   status <version>                     GPU usage, latest update, saved checkpoints
   eval <version> <ckpt>...             export and score checkpoints
   fetch <version>                      copy evaluation samples back
+  render <video> [scene_class]         render a narrated video at 1080p on the host, copy the mp4 back
 USAGE
   exit 1
 }
@@ -33,8 +35,9 @@ ssh_remote() {
 ssh_setup() {
   local engines=()
   for d in "$REPO"/gpu/engines/*/; do engines+=("$(basename "$d")"); done
-  ssh "$GPU_HOST" "mkdir -p $GPU_DIR/clips $GPU_DIR/ckpts $GPU_DIR/generated $GPU_DIR/train_data/Emilia_ZH_EN_pinyin $(printf "$GPU_DIR/engines/%s " "${engines[@]}")"
-  rsync -a "$VK"/{narrate.py,refs.py,device.py,export_trained.py,eval_ckpts.py,score_dir.py,train.sh,run_pending.sh} "$REPO"/gpu/{pyproject.toml,uv.lock} "$GPU_HOST:$GPU_DIR/"
+  ssh "$GPU_HOST" "mkdir -p $GPU_DIR/clips $GPU_DIR/ckpts $GPU_DIR/generated $GPU_DIR/models $GPU_DIR/train_data/Emilia_ZH_EN_pinyin $(printf "$GPU_DIR/engines/%s " "${engines[@]}")"
+  rsync -a "$VK"/{narrate.py,refs.py,device.py,export_trained.py,eval_ckpts.py,score_dir.py,train.sh,run_pending.sh,check_pending.sh,process.py,trim_leak.py,verify.py} "$REPO"/gpu/{pyproject.toml,uv.lock} "$GPU_HOST:$GPU_DIR/"
+  rsync -a --delete --exclude __pycache__ "$REPO/explainer/" "$GPU_HOST:$GPU_DIR/explainer/"
   for e in "${engines[@]}"; do
     rsync -a "$VK"/engines/"$e"*.py "$REPO"/gpu/engines/"$e"/{pyproject.toml,uv.lock} "$GPU_HOST:$GPU_DIR/engines/$e/"
   done
@@ -43,6 +46,7 @@ ssh_setup() {
   fi
   ssh "$GPU_HOST" "$(ssh_env) bash -s -- $GPU_DIR" <<'REMOTE'
 set -euo pipefail
+command -v uv > /dev/null || { echo "uv is not installed on the GPU host: https://docs.astral.sh/uv/getting-started/installation/" >&2; exit 1; }
 cd "${1/#\~/$HOME}"
 uv sync --quiet
 for e in engines/*/; do (cd "$e" && uv sync --quiet); done
@@ -51,6 +55,28 @@ LIB=.venv/lib/python3.12
 [[ -e $LIB/ckpts ]] || ln -s "$PWD/ckpts" $LIB/ckpts
 VOCAB=train_data/Emilia_ZH_EN_pinyin/vocab.txt
 [[ -f $VOCAB ]] || uv run python -c "from cached_path import cached_path; import shutil; shutil.copy(cached_path('hf://SWivid/F5-TTS/F5TTS_v1_Base/vocab.txt'), '$VOCAB')"
+if [[ ! -x whisper.cpp/build/bin/whisper-cli ]]; then
+  if [[ ! -d whisper.cpp ]]; then
+    echo "whisper.cpp: cloning"
+    git clone -q --depth 1 https://github.com/ggml-org/whisper.cpp
+  fi
+  CUDA=OFF
+  for d in /usr/local/cuda/bin /usr/lib/wsl/lib; do [[ -d $d ]] && PATH="$PATH:$d"; done
+  command -v nvcc > /dev/null && CUDA=ON
+  LOG="$PWD/whisper-build.log"
+  echo "whisper.cpp: building whisper-cli (CUDA $CUDA; about 10 minutes with CUDA), also logged to $LOG"
+  if ! { cmake -S whisper.cpp -B whisper.cpp/build -DGGML_CUDA=$CUDA -DCMAKE_BUILD_TYPE=Release && cmake --build whisper.cpp/build -j --config Release --target whisper-cli; } 2>&1 | tee "$LOG"; then
+    echo "whisper.cpp: build failed; full log in $LOG" >&2
+    exit 1
+  fi
+  echo "whisper.cpp: built"
+fi
+WM=models/ggml-large-v3-turbo.bin
+if [[ ! -f $WM ]]; then
+  echo "whisper model: downloading ggml-large-v3-turbo.bin (1.6 GB)"
+  curl -fL --progress-bar -o $WM.part https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo.bin
+  mv $WM.part $WM
+fi
 uv run python device.py
 REMOTE
 }
@@ -61,8 +87,16 @@ ssh_run_pending() {
   echo "generating on $GPU_HOST"
   mkdir -p "$out"
   rsync -a "$pending" "$GPU_HOST:$GPU_DIR/generated/${name}.pending.json"
-  ssh "$GPU_HOST" "$(ssh_env) $GPU_DIR/run_pending.sh $GPU_DIR/generated/${name}.pending.json $GPU_DIR/generated/${name}" 2>&1 | grep -aE "^\[|Error|error:|warning:" || true
+  ssh "$GPU_HOST" "$(ssh_env) $GPU_DIR/run_pending.sh $GPU_DIR/generated/${name}.pending.json $GPU_DIR/generated/${name}" 2>&1 | grep --line-buffered -aE "^PROGRESS|Error|error:|warning:" | progress_bars || true
   rsync -a "$GPU_HOST:$GPU_DIR/generated/${name}/" "$out/"
+}
+
+ssh_check() {
+  local pending="$1" name out="$3"
+  name="$(basename "$2")"
+  rsync -a "$pending" "$GPU_HOST:$GPU_DIR/generated/${name}.pending.json"
+  ssh "$GPU_HOST" "$(ssh_env) $GPU_DIR/check_pending.sh $GPU_DIR/generated/${name}.pending.json $GPU_DIR/generated/${name} $GPU_DIR/generated/${name}_checked" | progress_bars
+  rsync -a "$GPU_HOST:$GPU_DIR/generated/${name}_checked/" "$out/"
 }
 
 ssh_train() {
@@ -84,6 +118,53 @@ ssh_eval() {
 ssh_fetch() {
   mkdir -p "$VK/generated/eval/mine_$1"
   rsync -a "$GPU_HOST:$GPU_DIR/generated/eval/mine_$1/" "$VK/generated/eval/mine_$1/"
+}
+
+ssh_render() {
+  local video="$1" scene="${2:-}" src="$REPO/videos/$1" dir
+  [[ -d "$src" ]] || { echo "no such video: videos/$video" >&2; exit 1; }
+  dir="${RENDER_DIR:-explainer-render}/$video-$(date +%Y%m%d-%H%M%S)-$$"
+  trap "ssh $GPU_HOST 'rm -rf $dir' || true" EXIT
+  echo "rendering on $GPU_HOST in a fresh folder, $dir (removed afterwards)"
+  ssh "$GPU_HOST" "mkdir -p $dir/videos/$video"
+  rsync -a "$REPO"/{pyproject.toml,uv.lock,README.md} "$GPU_HOST:$dir/"
+  rsync -a "$REPO/explainer/" "$GPU_HOST:$dir/explainer/"
+  rsync -a --exclude node_modules --exclude out --exclude media --exclude pending.json "$src/" "$GPU_HOST:$dir/videos/$video/"
+  local tty=()
+  [[ -t 0 ]] && tty=(-t)
+  if [[ -f "$src/package.json" ]]; then
+    ssh "$GPU_HOST" "cat > $dir/render.sh" <<'REMOTE'
+set -euo pipefail
+[[ -s "$HOME/.nvm/nvm.sh" ]] && source "$HOME/.nvm/nvm.sh" > /dev/null
+cd "${1/#\~/$HOME}"
+command -v npx > /dev/null || { echo "Node.js 20.19+ is not installed on this host" >&2; exit 1; }
+npm ci --silent --no-audit --no-fund --prefer-offline
+npx remotion render Video "out/$2.mp4"
+REMOTE
+    ssh ${tty[@]+"${tty[@]}"} "$GPU_HOST" "bash $dir/render.sh $dir/videos/$video $video"
+    mkdir -p "$src/out"
+    rsync -a "$GPU_HOST:$dir/videos/$video/out/$video.mp4" "$src/out/"
+    echo "video: videos/$video/out/$video.mp4"
+  else
+    [[ -n "$scene" ]] || { echo "no NarratedScene class found in videos/$video/$video.py" >&2; exit 1; }
+    ssh "$GPU_HOST" "cat > $dir/render.sh" <<'REMOTE'
+set -euo pipefail
+command -v uv > /dev/null || { echo "uv is not installed on the GPU host: https://docs.astral.sh/uv/getting-started/installation/" >&2; exit 1; }
+cd "${1/#\~/$HOME}"
+command -v latex > /dev/null || { echo "LaTeX is not installed on this host (Ubuntu: sudo apt install texlive-latex-extra texlive-fonts-recommended texlive-science dvisvgm)" >&2; exit 1; }
+pkg-config --exists pangocairo 2> /dev/null || { echo "Pango and Cairo headers are missing on this host; Manim builds its text library from source on Linux (Ubuntu: sudo apt install libpango1.0-dev libcairo2-dev pkg-config)" >&2; exit 1; }
+uv sync --quiet
+export PYTHONWARNINGS="ignore::SyntaxWarning"
+cd "videos/$2"
+uv run manim -r 1920,1080 --frame_rate 30 "$2.py" "$3"
+if [[ -s voice/pending.json ]]; then echo "warning: some lines had no narration; run make narrate video=$2 first" >&2; fi
+REMOTE
+    ssh ${tty[@]+"${tty[@]}"} "$GPU_HOST" "$(ssh_env)${EXPLAINER_VOICE:+ export EXPLAINER_VOICE='$EXPLAINER_VOICE';}${EXPLAINER_PUBLISH_VOICE:+ export EXPLAINER_PUBLISH_VOICE='$EXPLAINER_PUBLISH_VOICE';} bash $dir/render.sh $dir $video $scene"
+    local out="media/videos/$video/1080p30"
+    mkdir -p "$src/$out"
+    rsync -a --exclude partial_movie_files "$GPU_HOST:$dir/videos/$video/$out/" "$src/$out/"
+    echo "video: videos/$video/$out/$scene.mp4"
+  fi
 }
 
 none_info() {

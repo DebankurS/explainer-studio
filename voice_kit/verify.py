@@ -23,16 +23,16 @@ def main(pending_path, audio_dir):
     for i, item in enumerate(items, 1):
         wav = Path(audio_dir) / f"{item['key']}.wav"
         if not wav.exists():
-            print(f"MISSING {i:>2} {item['text'][:60]}")
+            print(f"MISSING {i:>2} {item['text'][:60]}", flush=True)
             bad.append(item["key"])
             continue
         text = heard(wav)
         score = similarity(norm_words(item["text"]), norm_words(text))
         ok = score >= THRESHOLD
-        print(f"{'OK ' if ok else 'BAD'} {i:>2} {score:.3f}  {item['text'][:60]}")
         if not ok:
-            print(f"      heard: {text}")
+            print(f"BAD {i:>2} {score:.3f}  {item['text'][:60]}\n      heard: {text}", flush=True)
             bad.append(item["key"])
+        print(f"PROGRESS verify {i} {len(items)}", flush=True)
     print(json.dumps(bad))
 
 

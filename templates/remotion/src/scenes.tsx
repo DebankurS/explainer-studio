@@ -1,5 +1,6 @@
 import { AbsoluteFill, Easing, interpolate, useCurrentFrame, useVideoConfig } from "remotion";
 import { Line, cue } from "./timeline";
+import { SANS } from "./fonts";
 
 export type SceneProps = { readonly line: Line };
 
@@ -8,7 +9,7 @@ const WordByWord: React.FC<SceneProps> = ({ line }) => {
   const { fps } = useVideoConfig();
   return (
     <AbsoluteFill style={{ justifyContent: "center", alignItems: "center", padding: "100px 160px" }}>
-      <div style={{ fontFamily: "Inter, system-ui, sans-serif", fontSize: 84, fontWeight: 700, color: "white", textAlign: "center", lineHeight: 1.2 }}>
+      <div style={{ fontFamily: SANS, fontSize: 84, fontWeight: 700, color: "white", textAlign: "center", lineHeight: 1.2 }}>
         {line.words.map((w, i) => {
           const at = Math.round(w.start * fps);
           return (

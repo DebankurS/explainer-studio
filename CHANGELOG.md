@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+### Remote rendering
+- Python is pinned (3.13 for the main project, 3.12 for the GPU engines) with `requires-python` in each `pyproject.toml`. Without the pin, uv picked whichever Python was newest on the machine, so environments differed between hosts.
+- Scripts run Python only through `uv run`; the Makefile and scripts stop with an install link when `uv` is missing, locally or on the GPU host.
+- Narration retries failed lines with new takes, up to `NARRATE_RETRIES` times (default 2), before reporting them. Kokoro failures still stop at once, since rerunning gives the same audio.
+- Narration and checking show progress bars (generate, trim, timings, verify) instead of one line per sentence.
+- `make render video=<n> where=remote` renders on the GPU host (any SSH host, including Linux in WSL2) and copies the mp4 back, so the local machine stays free. Without `where=`, rendering stays local. Each render runs in a fresh folder on the host, deleted afterwards (stateless); only uv's and npm's download caches persist. `RENDER_DIR` in `config.env` sets the parent folder.
+- Narration made on the GPU host is also trimmed, timed and verified there (`compute.sh check`), instead of running Whisper on the local machine. `make deploy-gpu` builds whisper.cpp on the host (with CUDA when `nvcc` is found) and downloads its model. Kokoro narration is still checked locally.
+- The Manim and Remotion playbooks ask where to render when `GPU_HOST` is set, unless the user already said.
+- **Bundled fonts:** `explainer/fonts/` holds TeX Gyre Heros and Pagella (with Pagella Math), Inter and JetBrains Mono NL, all free to redistribute (licences alongside). Manim registers them on import and uses Heros for `Text` by default; `SERIF` and `MONO` name the others. Remotion projects load them from `public/fonts/` through `src/fonts.ts` before rendering, with Inter as the sans. Every machine now renders the same fonts with nothing to install: Palatino, Helvetica Neue and Menlo exist only on macOS, so Linux hosts silently swapped them out. Manim's fonts have no contextual substitutions, because Manim can't switch them off and its glyph check rejects text such as `->` that Inter and JetBrains Mono draw as one arrow.
+- Remote Manim renders hide `SyntaxWarning`s, which `pydub` raises for its regex strings under Python 3.13 (a bug in that library; Python raises them while compiling, before a module filter can match), which the fresh environment printed on every render.
+- Remote Manim renders check for the Pango and Cairo headers before installing, and name the packages when they're missing: `manimpango` publishes no Linux wheels and compiles on install.
+- The README lists what the host needs for each style, including the headless-browser libraries a minimal WSL2 Ubuntu lacks.
+- The agent-docs review on PRs runs on every push, not only when the PR is opened; a newer push cancels a review still running. The `recheck-docs` label runs it again without pushing.
+
 ### Evaluation references
 - `make train-eval … refs=<id>+<id>` chooses the reference clips; they were hard-coded to session 01's `s02+s05`. Scoring compares against the verified scripted clips in the manifest instead of files named `s*.wav`, so sessions after 01 work.
 

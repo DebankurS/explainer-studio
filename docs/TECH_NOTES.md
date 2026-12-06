@@ -16,16 +16,19 @@ The reference for how everything works and why. The READMEs explain how to use t
 └──────────────────────────────────────────────────────────────────────────────────────────────┘
         │ rsync (COMPUTE=ssh)
         ▼
-┌──────── GPU host (~/voice_kit) ─────────────────────────────────────┐
-│ run_pending.sh ── f5 ──────► narrate.py (F5-TTS + trained_N.pt)     │
-│                └─ chatterbox ► engines/chatterbox/chatterbox_gen.py │
-│ writes <key>.wav (24 kHz, 16-bit, mono)                             │
-└─────────────────────────────────────────────────────────────────────┘
-        │ rsync back
+┌──────── GPU host (~/voice_kit) ──────────────────────────────────────────┐
+│ run_pending.sh ── f5 ──────► narrate.py (F5-TTS + trained_N.pt)          │
+│                └─ chatterbox ► engines/chatterbox/chatterbox_gen.py      │
+│ writes <key>.wav (24 kHz, 16-bit, mono)                                  │
+│ check_pending.sh (compute.sh check): trim_leak.py ─► word timings        │
+│   ─► verify.py (whisper.cpp, CUDA when nvcc is found; must print [])     │
+└──────────────────────────────────────────────────────────────────────────┘
+        │ rsync back: checked .wav + .words.json into voice/
         ▼
 ┌──────── Local machine ───────────────────────────────────────────────────────────────┐
-│ trim_leak.py (cut reference leak) ─► verify.py (Whisper, must print []) ─► voice/    │
-│ explainer words (word timings) ─┬─► Manim: render                                    │
+│ Kokoro lines only: trim_leak.py ─► verify.py (Whisper, must print []) ─► voice/      │
+│ explainer words (cached timings; Whisper only for lines still missing them)          │
+│                                 ┌─► Manim: render (or where=remote)                  │
 │                                 └─► Remotion, voice-over: explainer assemble ─► out/ │
 │                                     (Remotion also copies it into public/)           │
 └──────────────────────────────────────────────────────────────────────────────────────┘
@@ -46,7 +49,7 @@ make record ─► sessions/NN/<take>.wav (+ .qc.json) ─process.py─► clips
 |---|---|---|
 | macOS | 27.2.1 | local machine |
 | uv | 0.13.5 | both |
-| Python | 3.12.14 (local machine), 3.12.3 (GPU host) | uv-managed |
+| Python | 3.13 (local machine and remote renders), 3.12 (GPU-host engines) | uv-managed, pinned by `requires-python` in each `pyproject.toml`; scripts call Python only through `uv run` and stop with an install link when `uv` is missing |
 | Manim Community | 0.22.1 | local machine |
 | numpy | 2.5.5 | local machine |
 | TeX Live (MacTeX) | 2026, pdfTeX 1.40.29 | local machine |
@@ -237,7 +240,9 @@ Otherwise the file is copied unchanged. In the attention video, 31 of 37 lines w
 
 ### `verify.py`
 
-Each line is transcribed with Whisper and compared with its text (same normalisation and similarity as `process.py`). Threshold: **0.93**. It prints `OK` or `BAD` per line, with what was heard for failures, then a JSON list of failed keys, which must be `[]` before rendering.
+When lines fail, `narrate.sh` gives them a new take (`explainer retake-failed`, which bumps the take in `retakes.json`, so the key and seed change) and generates them again, up to `NARRATE_RETRIES` times (default 2). Kokoro is deterministic, so its failures stop at once: reword the line.
+
+It runs where the line was generated: on the GPU host for F5 and Chatterbox (through `check_pending.sh`, after the leak trim and word timing), and locally for Kokoro. The host builds whisper.cpp in `~/voice_kit/whisper.cpp` and downloads the model to `~/voice_kit/models/` during `make deploy-gpu`; `EXPLAINER_WHISPER_MODEL` points `explainer/words.py` at it. Each line is transcribed with Whisper and compared with its text (same normalisation and similarity as `process.py`). Threshold: **0.93**. It prints `OK` or `BAD` per line, with what was heard for failures, then a JSON list of failed keys, which must be `[]` before rendering.
 
 ## 6. Fine-tuning
 
@@ -294,6 +299,27 @@ Chosen by ear: **v1 trained_3000** for personal videos and **Chatterbox** for pu
 - **Contact-sheet check:** `ffmpeg -i video.mp4 -vf "fps=1/5,scale=640:-1,tile=3x3" sheet_%02d.png`.
 - `--disable_caching` avoids stale partial movies when only the audio changed.
 
+### Fonts
+
+Videos use only the fonts in `explainer/fonts/`: TeX Gyre Heros (Manim's sans; a Helvetica clone), Inter (Remotion's sans), TeX Gyre Pagella and Pagella Math (serif and math; a Palatino clone) and JetBrains Mono NL (mono). A font named in a scene but missing on the render machine is replaced without an error (Pango warns; Chrome doesn't), so system fonts such as Palatino, Helvetica Neue or Menlo, which only macOS has, made remote renders look different.
+
+- **Manim:** `explainer.manim_style` registers every file with `manimpango.register_font` on import and sets `Text` and `MarkupText` to Heros by default; `SERIF`, `SANS` and `MONO` hold the family names. Manim matches glyphs to characters one to one and can only disable `liga`, not `calt`, so fonts that draw `->` or `<=` as one glyph (Inter, JetBrains Mono) fail its check; Heros and the NL (no ligatures) mono don't.
+- **Remotion:** `make new` and `make voiceover` copy the files into `public/fonts/`; `src/fonts.ts` loads them with the `FontFace` API inside `delayRender`, so no frame renders before they're ready, and exports `SANS`, `SERIF`, `MONO` and `MATH`.
+
+### Remote rendering (`where=remote`)
+
+`make render video=<n> where=remote` calls `scripts/compute.sh render`, which uses the same SSH host as narration (`GPU_HOST`; a WSL2 instance works the same way):
+
+1. Copies `pyproject.toml`, `uv.lock`, `README.md`, `explainer/` and `videos/<n>/` into a new folder, `$RENDER_DIR/<n>-<timestamp>-<pid>` (`RENDER_DIR` defaults to `~/explainer-render`), leaving out `node_modules/`, `out/`, `media/` and `pending.json`. Narration must already be done; nothing is synthesised there.
+2. **Manim:** `uv sync`, then the same `manim -r 1920,1080 --frame_rate 30` command, with `EXPLAINER_VOICE` and `EXPLAINER_PUBLISH_VOICE` passed through so the scene finds the same narration files. It warns when lines had no narration.
+3. **Remotion:** sources `~/.nvm/nvm.sh` if present, runs `npm ci --prefer-offline`, then `npx remotion render`. Remotion downloads its own headless browser into the job's `node_modules`.
+4. Copies the mp4 back to where a local render puts it, so `make sheet` works unchanged.
+5. Deletes the job folder, whether the render worked or not.
+
+Renders are stateless: each starts from an empty folder, so nothing left by an earlier render (an old virtualenv, stale `node_modules`, a half-written file) can affect the next. Only uv's and npm's download caches persist, which keeps the per-render setup to seconds for Python and under a minute for Remotion's packages. The voice side (`GPU_DIR`) keeps its state on purpose: models, checkpoints, clips and the Whisper build.
+
+Rendering is CPU-bound in both styles; the host's GPU isn't used.
+
 ## 8. Decision log
 
 | Decision | Why | Alternatives considered |
@@ -337,6 +363,6 @@ Chosen by ear: **v1 trained_3000** for personal videos and **Chatterbox** for pu
 | Chatterbox environment | about 3 GB; model cache 13 GB (the full repository, including multilingual variants) |
 | `trained_3000.pt` | 0.67 GB |
 | A raw training checkpoint | 5.4 GB each (delete after exporting) |
-| Whisper model (local machine) | 1.6 GB |
+| Whisper model | 1.6 GB on the local machine, and again on the GPU host |
 | Session 01 recordings | 41 MB (4 files, 4.6 min of usable speech) |
 | Narration cache (attention) | about 15 MB (37 lines) |

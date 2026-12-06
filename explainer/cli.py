@@ -5,7 +5,7 @@ from pathlib import Path
 
 import soundfile as sf
 
-from explainer.voice import VOICE_MINE, VOICE_PUBLISH, assemble, collect, parse_script, retake
+from explainer.voice import VOICE_MINE, VOICE_PUBLISH, assemble, collect, parse_script, retake, retake_keys
 from explainer.words import ensure_words, load_words, whisper_available
 
 
@@ -55,11 +55,20 @@ def main(argv=None):
     p.add_argument("video_dir", type=Path, help="videos/<name>")
     p.add_argument("match", help="case-insensitive text that the lines to retake contain")
     p.add_argument("--publish", action="store_true", help="the video uses EXPLAINER_PUBLISH_VOICE")
+    p = sub.add_parser("retake-failed", help="give the lines that failed verification a new take (used by narrate.sh)")
+    p.add_argument("voice_dir", type=Path, help="videos/<name>/voice")
+    p.add_argument("pending", type=Path, help="the batch's pending.json")
+    p.add_argument("keys", help="JSON list of failed line keys, as printed by verify.py")
     p = sub.add_parser("words", help="add Whisper word timings to every narrated line that lacks them")
     p.add_argument("voice_dir", type=Path, help="videos/<name>/voice")
     args = parser.parse_args(argv)
     if args.command == "words":
         return add_words(args.voice_dir)
+    if args.command == "retake-failed":
+        items = json.loads(args.pending.read_text())
+        for text in retake_keys(args.voice_dir, items, set(json.loads(args.keys))):
+            print(f"new take: {text[:90]}")
+        return 0
     voice = VOICE_PUBLISH if args.publish else VOICE_MINE
 
     if args.command == "redo":

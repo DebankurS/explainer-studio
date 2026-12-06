@@ -2,11 +2,27 @@ import sys
 from contextlib import contextmanager
 from pathlib import Path
 
-from manim import FadeOut, MathTex, Scene, SingleStringMathTex, Tex, Text, config
+from manim import FadeOut, MarkupText, MathTex, Scene, SingleStringMathTex, Tex, Text, config
 
 from explainer.voice import VOICE_MINE, tts
 from explainer.words import estimate_words, load_words, norm
 
+FONTS_DIR = Path(__file__).resolve().parent / "fonts"
+SERIF = "TeX Gyre Pagella"
+SANS = "TeX Gyre Heros"
+MONO = "JetBrains Mono NL"
+
+
+def register_fonts():
+    import manimpango
+
+    for font in sorted(FONTS_DIR.glob("*.[ot]tf")):
+        manimpango.register_font(str(font))
+
+
+register_fonts()
+Text.set_default(font=SANS)
+MarkupText.set_default(font=SANS)
 SAFE_MARGIN = 0.5
 MIN_FONT_SIZE = 24
 

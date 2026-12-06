@@ -34,8 +34,9 @@ voice_kit/
   models/             ggml-large-v3-turbo.bin (Whisper)                  (download, git-ignored)
   tools/deep-filter   DeepFilterNet3 binary                              (download, git-ignored)
   process.py          sessions → clips (local machine)
-  verify.py           checks generated narration against its text with Whisper (local machine)
-  trim_leak.py        cuts the reference leak from the start of F5 output (local machine)
+  verify.py           checks generated narration against its text with Whisper (where it was generated)
+  trim_leak.py        cuts the reference leak from the start of F5 output (where it was generated)
+  check_pending.sh    trim, word timings and verification for a batch (GPU host)
   train.sh            builds a dataset and starts fine-tuning version vK (GPU host)
   export_trained.py   makes an F5 checkpoint usable for inference (GPU host)
   eval_ckpts.py       scores checkpoints; score_dir.py scores any folder (GPU host)
@@ -46,7 +47,7 @@ voice_kit/
   engines/            per-engine generation scripts (GPU host)
 ```
 
-`scripts/compute.sh` runs GPU jobs on the backend set by `COMPUTE` in `config.env` (`ssh` today; it defaults to `ssh` when `GPU_HOST` is set). Its verbs are `setup`, `run-pending`, `train`, `status`, `eval` and `fetch`; `setup` copies the GPU-host files and `clips/` to `$GPU_HOST:$GPU_DIR`. Engines pick their device with `device.py`: CUDA, then MPS, then CPU, and `setup` prints the one it found. A CPU fallback prints a warning; training refuses to run on the CPU. Set `VK_DEVICE` (`cuda`, `mps` or `cpu`) in `config.env` to override; `compute.sh` passes it to the GPU host.
+`scripts/compute.sh` runs GPU jobs on the backend set by `COMPUTE` in `config.env` (`ssh` today; it defaults to `ssh` when `GPU_HOST` is set). Its verbs are `setup`, `run-pending`, `train`, `status`, `eval`, `fetch`, `check` (trim, time and verify a generated batch on the host) and `render` (`make render video=<n> where=remote`; see `docs/TECH_NOTES.md`); `setup` copies the GPU-host files and `clips/` to `$GPU_HOST:$GPU_DIR`. Engines pick their device with `device.py`: CUDA, then MPS, then CPU, and `setup` prints the one it found. A CPU fallback prints a warning; training refuses to run on the CPU. Set `VK_DEVICE` (`cuda`, `mps` or `cpu`) in `config.env` to override; `compute.sh` passes it to the GPU host.
 
 ---
 

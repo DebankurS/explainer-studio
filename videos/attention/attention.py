@@ -2,8 +2,9 @@ import numpy as np
 from manim import *
 
 from explainer import NarratedScene
+from explainer.manim_style import SERIF
 
-FONT = "Palatino"
+FONT = SERIF
 Q_COL = YELLOW
 K_COL = TEAL_C
 V_COL = RED_C
