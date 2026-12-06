@@ -44,15 +44,15 @@ if [[ -f "$PENDING" ]]; then
     echo "$COUNT lines to generate with $ENGINE"
     "$REPO/scripts/compute.sh" run-pending "$PENDING" "$RAW"
   fi
-  (
-    cd "$REPO/voice_kit"
-    uv run python trim_leak.py "$PENDING" "$RAW" "$VIDEO_DIR/voice" > /dev/null
-    FAILED="$(uv run python verify.py "$PENDING" "$VIDEO_DIR/voice" | tee /dev/stderr | tail -1)"
-    if [[ "$FAILED" != "[]" ]]; then
-      echo "verification failed for: $FAILED (reword those lines or regenerate them)" >&2
-      exit 1
-    fi
-  )
+  if [[ "$ENGINE" == "kokoro" ]]; then
+    FAILED="$(cd "$REPO/voice_kit" && { uv run python -u trim_leak.py "$PENDING" "$RAW" "$VIDEO_DIR/voice" | progress_bars >&2; } && uv run python -u verify.py "$PENDING" "$VIDEO_DIR/voice" | progress_bars | tee /dev/stderr | tail -1)"
+  else
+    FAILED="$("$REPO/scripts/compute.sh" check "$PENDING" "$RAW" "$VIDEO_DIR/voice" | tee /dev/stderr | tail -1)"
+  fi
+  if [[ "$FAILED" != "[]" ]]; then
+    echo "verification failed for: $FAILED (reword those lines or regenerate them)" >&2
+    exit 1
+  fi
   rm "$PENDING"
 else
   echo "all narration already cached"

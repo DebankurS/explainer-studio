@@ -106,7 +106,7 @@ make deploy-gpu
 ```
 
 - `make models training=1` adds the denoiser used for training data.
-- `make deploy-gpu` installs the voice engines on the GPU host and checks the GPU.
+- `make deploy-gpu` installs the voice engines and Whisper on the GPU host and checks the GPU. Lines generated there are also checked there, so narration barely uses your machine.
 
 **Render on the GPU host too** (optional): `make render video=<n> where=remote` copies the video to the host, renders it there and copies the mp4 back, so your laptop stays free. Rendering uses the CPU, not the GPU, so it isn't always faster; it frees your machine. The host (Linux, or Linux in WSL2 on Windows) needs:
 

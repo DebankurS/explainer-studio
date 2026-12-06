@@ -9,6 +9,7 @@ from pathlib import Path
 import numpy as np
 import soundfile as sf
 
+from explainer.words import WHISPER_MODEL
 from explainer.words import transcribe as transcribe_timed
 
 ROOT = Path(__file__).resolve().parent
@@ -16,7 +17,6 @@ SESSIONS = ROOT / "sessions"
 CLEANED = ROOT / "cleaned"
 CLIPS = ROOT / "clips"
 DEEP_FILTER = ROOT / "tools" / "deep-filter"
-WHISPER_MODEL = ROOT / "models" / "ggml-large-v3-turbo.bin"
 MATCH_THRESHOLD = 0.6
 
 

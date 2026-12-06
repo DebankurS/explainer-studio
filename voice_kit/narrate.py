@@ -1,7 +1,6 @@
 import json
 import re
 import sys
-import time
 from pathlib import Path
 
 import soundfile as sf
@@ -47,6 +46,7 @@ def main(pending_path, out_dir):
     for i, item in enumerate(items, 1):
         target = out / f"{item['key']}.wav"
         if target.exists():
+            print(f"PROGRESS generate {i} {len(items)}", flush=True)
             continue
         model_name = item.get("model", "base")
         if model_name not in models:
@@ -56,7 +56,6 @@ def main(pending_path, out_dir):
         if ref_key not in refs:
             refs[ref_key] = build_ref(item["ref"], clips=clips)
         ref_file, ref_text = refs[ref_key]
-        start = time.time()
         wav, sr, _ = models[model_name].infer(
             ref_file=ref_file,
             ref_text=ref_text,
@@ -65,7 +64,7 @@ def main(pending_path, out_dir):
             **PRESETS[item.get("preset", "default")],
         )
         sf.write(target, wav, sr, subtype="PCM_16")
-        print(f"[{i}/{len(items)}] {time.time() - start:.1f}s {item['text'][:70]}", flush=True)
+        print(f"PROGRESS generate {i} {len(items)}", flush=True)
 
 
 if __name__ == "__main__":

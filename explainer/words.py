@@ -1,5 +1,6 @@
 import difflib
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -10,7 +11,9 @@ import numpy as np
 import soundfile as sf
 
 DTW_PRESET = "large.v3.turbo"
-WHISPER_MODEL = Path(__file__).resolve().parents[1] / "voice_kit" / "models" / "ggml-large-v3-turbo.bin"
+WHISPER_MODEL = Path(
+    os.environ.get("EXPLAINER_WHISPER_MODEL") or Path(__file__).resolve().parents[1] / "voice_kit" / "models" / "ggml-large-v3-turbo.bin"
+)
 
 
 def norm(token):

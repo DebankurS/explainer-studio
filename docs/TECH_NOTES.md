@@ -16,16 +16,19 @@ The reference for how everything works and why. The READMEs explain how to use t
 └──────────────────────────────────────────────────────────────────────────────────────────────┘
         │ rsync (COMPUTE=ssh)
         ▼
-┌──────── GPU host (~/voice_kit) ─────────────────────────────────────┐
-│ run_pending.sh ── f5 ──────► narrate.py (F5-TTS + trained_N.pt)     │
-│                └─ chatterbox ► engines/chatterbox/chatterbox_gen.py │
-│ writes <key>.wav (24 kHz, 16-bit, mono)                             │
-└─────────────────────────────────────────────────────────────────────┘
-        │ rsync back
+┌──────── GPU host (~/voice_kit) ──────────────────────────────────────────┐
+│ run_pending.sh ── f5 ──────► narrate.py (F5-TTS + trained_N.pt)          │
+│                └─ chatterbox ► engines/chatterbox/chatterbox_gen.py      │
+│ writes <key>.wav (24 kHz, 16-bit, mono)                                  │
+│ check_pending.sh (compute.sh check): trim_leak.py ─► word timings        │
+│   ─► verify.py (whisper.cpp, CUDA when nvcc is found; must print [])     │
+└──────────────────────────────────────────────────────────────────────────┘
+        │ rsync back: checked .wav + .words.json into voice/
         ▼
 ┌──────── Local machine ───────────────────────────────────────────────────────────────┐
-│ trim_leak.py (cut reference leak) ─► verify.py (Whisper, must print []) ─► voice/    │
-│ explainer words (word timings) ─┬─► Manim: render                                    │
+│ Kokoro lines only: trim_leak.py ─► verify.py (Whisper, must print []) ─► voice/      │
+│ explainer words (cached timings; Whisper only for lines still missing them)          │
+│                                 ┌─► Manim: render (or where=remote)                  │
 │                                 └─► Remotion, voice-over: explainer assemble ─► out/ │
 │                                     (Remotion also copies it into public/)           │
 └──────────────────────────────────────────────────────────────────────────────────────┘
@@ -237,7 +240,7 @@ Otherwise the file is copied unchanged. In the attention video, 31 of 37 lines w
 
 ### `verify.py`
 
-Each line is transcribed with Whisper and compared with its text (same normalisation and similarity as `process.py`). Threshold: **0.93**. It prints `OK` or `BAD` per line, with what was heard for failures, then a JSON list of failed keys, which must be `[]` before rendering.
+It runs where the line was generated: on the GPU host for F5 and Chatterbox (through `check_pending.sh`, after the leak trim and word timing), and locally for Kokoro. The host builds whisper.cpp in `~/voice_kit/whisper.cpp` and downloads the model to `~/voice_kit/models/` during `make deploy-gpu`; `EXPLAINER_WHISPER_MODEL` points `explainer/words.py` at it. Each line is transcribed with Whisper and compared with its text (same normalisation and similarity as `process.py`). Threshold: **0.93**. It prints `OK` or `BAD` per line, with what was heard for failures, then a JSON list of failed keys, which must be `[]` before rendering.
 
 ## 6. Fine-tuning
 
@@ -348,6 +351,6 @@ Rendering is CPU-bound in both styles; the host's GPU isn't used.
 | Chatterbox environment | about 3 GB; model cache 13 GB (the full repository, including multilingual variants) |
 | `trained_3000.pt` | 0.67 GB |
 | A raw training checkpoint | 5.4 GB each (delete after exporting) |
-| Whisper model (local machine) | 1.6 GB |
+| Whisper model | 1.6 GB on the local machine, and again on the GPU host |
 | Session 01 recordings | 41 MB (4 files, 4.6 min of usable speech) |
 | Narration cache (attention) | about 15 MB (37 lines) |
