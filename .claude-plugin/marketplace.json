@@ -11,7 +11,7 @@
       "name": "explainer-studio",
       "source": "./",
       "description": "Make narrated explainer videos with any coding agent: plan a script, build Manim animations, Remotion scenes or a voice-over track, generate Whisper-verified narration, and render.",
-      "version": "0.6.0",
+      "version": "0.7.0",
       "category": "productivity",
       "keywords": [
         "video",

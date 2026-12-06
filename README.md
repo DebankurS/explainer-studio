@@ -101,7 +101,7 @@ make render video=attention
 - `make setup` installs the dependencies and creates `config.env` (starter voice: Kokoro).
 - `make models` downloads Whisper (for verification) and the Kokoro voice, about 2 GB.
 - `make narrate` narrates the example video with the starter voice; every line is verified.
-- `make render` renders it at 1080p.
+- `make render` renders it at 1080p to `output/attention.mp4`.
 
 **Upgrade to your own voice** (optional): you need a GPU host, meaning any Linux machine with an NVIDIA GPU that you can reach over SSH. That can be your own workstation, a Windows PC with an NVIDIA GPU running Linux in WSL2, or a rented cloud GPU. The host needs `uv`, `rsync`, `ffmpeg` and a C compiler (`apt install rsync ffmpeg build-essential` on Ubuntu). Set `GPU_HOST` in `config.env` (that selects `COMPUTE=ssh`; for a non-default port, use a `Host` alias in `~/.ssh/config`), then:
 
@@ -113,7 +113,7 @@ make deploy-gpu
 - `make models training=1` adds the denoiser used for training data.
 - `make deploy-gpu` installs the voice engines and Whisper on the GPU host and checks the GPU. Lines generated there are also checked there, so narration barely uses your machine.
 
-**Render on the GPU host too** (optional): `make render video=<n> where=remote` copies the video to the host, renders it there and copies the mp4 back, so your laptop stays free. Rendering uses the CPU, not the GPU, so it isn't always faster; it frees your machine. The host (Linux, or Linux in WSL2 on Windows) needs:
+**Render on the GPU host too** (optional): `make render video=<n> where=remote` copies the video and its narration to the host, renders it there and copies the mp4 back to `output/<n>.mp4`, so your laptop stays free. Rendering uses the CPU, not the GPU, so it isn't always faster; it frees your machine. The host (Linux, or Linux in WSL2 on Windows) needs:
 
 | Style | On the host |
 |---|---|
@@ -167,7 +167,7 @@ make render video=gradient_descent
 - `make new` scaffolds `videos/gradient_descent/gradient_descent.py`.
 - `make draft` renders a silent 480p preview so you can check the layout.
 - `make narrate` generates your voice for every line and verifies it.
-- `make render` produces the final 1080p video.
+- `make render` produces the final 1080p video, `output/gradient_descent.mp4`.
 
 ```python
 from manim import *
@@ -188,7 +188,7 @@ make new name=product_demo style=voiceover
 make voiceover video=product_demo
 ```
 
-Edit `videos/product_demo/script.md` (one paragraph per line), then `make voiceover` writes `out/voiceover.wav`, `out/timeline.json`, and `out/subtitles.srt`.
+Edit `videos/product_demo/script.md` (one paragraph per line), then `make voiceover` writes `voiceover.wav`, `timeline.json`, `subtitles.srt` and `captions.json` to `output/product_demo/`.
 
 More on both, and on adding new styles: [`docs/STYLES.md`](docs/STYLES.md).
 
@@ -221,10 +221,11 @@ Two more engines, **Orpheus 3B** (LoRA fine-tuning) and **Dia 1.6B** (zero-shot 
 | `make new name=<n> style=manim\|remotion\|voiceover` | scaffold a new video (without `style=`, it asks) |
 | `make draft video=<n>` | quick preview (Manim: silent 480p; Remotion: quarter size) |
 | `make narrate video=<n>` | generate and verify narration (Manim) |
-| `make render video=<n> [where=remote]` | final 1080p render (Manim or Remotion), here or on the GPU host |
-| `make finish video="<n> <n>" [where=remote] [fresh=1]` | narrate, verify and render several videos in one go, with progress, timings and a log per video (`videos/<n>/finish.log`) |
+| `make render video=<n> [where=remote]` | final 1080p render (Manim or Remotion) to `output/<n>.mp4`, here or on the GPU host |
+| `make finish video="<n> <n>" [where=remote] [fresh=1]` | narrate, verify and render several videos in one go, with progress, timings and a log per video (`build/<n>/finish.log`) |
 | `make studio video=<n>` | live Remotion Studio preview |
-| `make sheet video=<n> [every=5]` | contact sheets of the newest render, plus its duration and audio |
+| `make sheet video=<n> [every=5]` | contact sheets of the newest render or draft (in `build/<n>/sheets/`), plus its duration and audio |
+| `make migrate [video=<n>]` | move videos made before 0.7.0 into the `videos/`, `build/`, `output/` layout, without regenerating narration |
 | `make redo video=<n> match="<phrase>"` | new take (new seed) of just the lines containing the phrase; both styles |
 | `make narrate video=<n> fresh=1` | regenerate every line |
 | `make voiceover video=<n> [publish=1]` | voice-over track, timeline with word times, subtitles, and word-level captions |
@@ -243,16 +244,22 @@ explainer/          the Python package
   voice.py          voice core: voices, narration cache, scripts, voice-over assembly (any style)
   manim_style.py    NarratedScene for the Manim style
   cli.py            `explainer collect | assemble`
-videos/             one folder per video (git-ignored: your own work stays local)
+videos/             one folder per video, holding only what you write (git-ignored: your own work stays local)
+build/              generated files per video: narration, word timings, Manim media, drafts, sheets, logs (git-ignored)
+output/             finished videos, <name>.mp4, and voice-over tracks, <name>/ (git-ignored)
 examples/           reference sources; copy one into videos/ to build it
   attention/        transformer attention (Manim)
   hello_voiceover/  script → voice-over track
 templates/          starters used by `make new`
-scripts/            narrate.sh, new_video.sh, compute.sh (GPU job dispatcher)
+scripts/            narrate.sh, new_video.sh, compute.sh (GPU job dispatcher), migrate.sh
 voice_kit/          recording sessions, clip processing, training and narration scripts
 gpu/                uv environments for the GPU host (F5-TTS, Chatterbox, Orpheus, Dia)
 docs/               STYLES.md, TECH_NOTES.md, assets
+package.json        npm workspace over videos/*, so Remotion videos share one node_modules/
+tsconfig.json       lets Remotion, run from the repo root, compile each video's remotion.config.ts
 ```
+
+Videos made before 0.7.0 kept generated files (narration, `media/`, `out/`, `public/`, `node_modules/`) inside `videos/<n>/`. Run `make migrate` once to move them into `build/` and `output/`; it moves files without regenerating narration, skips anything whose destination already exists, and, once the shared `node_modules/` is installed, moves each video's own copy to the Trash (macOS) or deletes it (elsewhere).
 
 To build an example, copy it into `videos/` and narrate and render it with whatever voice you have set up:
 

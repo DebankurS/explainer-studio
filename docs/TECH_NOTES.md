@@ -8,8 +8,8 @@ The reference for how everything works and why. The READMEs explain how to use t
 ┌──────── Local machine (repo, source of truth) ───────────────────────────────────────────────┐
 │ Manim:                <video>.py ── manim --dry_run ── NarratedScene.vo(text)                │
 │ Remotion, voice-over: script.md ── explainer collect (one line per paragraph)                │
-│        │ each line: cached <video>/voice/<key>.wav? ── yes ─► reuse                          │
-│        │                                          └─ no ─► <video>/voice/pending.json        │
+│        │ each line: cached build/<n>/voice/<key>.wav? ── yes ─► reuse                        │
+│        │                                          └─ no ─► build/<n>/voice/pending.json      │
 │        ▼                                                                                     │
 │ engine kokoro (default) ─► engines/kokoro_gen.py on the local CPU ─► straight to trim, below │
 │ engine f5, chatterbox    ─► scripts/compute.sh run-pending ─► GPU host                       │
@@ -29,9 +29,9 @@ The reference for how everything works and why. The READMEs explain how to use t
 │ Kokoro lines only: trim_leak.py ─► verify.py (Whisper, must print []) ─► voice/      │
 │ explainer level (each line to -16 LUFS; skips lines already there)                   │
 │ explainer words (cached timings; Whisper only for lines still missing them)          │
-│                                 ┌─► Manim: render (or where=remote)                  │
-│                                 └─► Remotion, voice-over: explainer assemble ─► out/ │
-│                                     (Remotion also copies it into public/)           │
+│                                 ┌─► Manim: render ─► output/<n>.mp4                  │
+│                                 ├─► voice-over: explainer assemble ─► output/<n>/    │
+│                                 └─► Remotion: explainer assemble ─► build/<n>/public │
 └──────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -73,7 +73,7 @@ The package is installed editable through `[build-system]` hatchling in `pyproje
 
 | Module | Depends on | Role |
 |---|---|---|
-| `explainer/voice.py` | numpy, soundfile (no Manim) | **voice core**, independent of visual style: config, voice strings, `tts()` cache, script parsing, voice-over assembly |
+| `explainer/voice.py` | numpy, soundfile (no Manim) | **voice core**, independent of visual style: config, voice strings, `tts()` cache, script parsing, voice-over assembly, and the `build/` and `output/` paths (`build_dir()`, `voice_dir_of()`) |
 | `explainer/manim_style.py` | manim | `NarratedScene`, the Manim adapter: `vo()` yields a `Line` with word cues, and checks the layout |
 | `explainer/words.py` | numpy, soundfile, whisper-cli (no Manim) | word timing: Whisper DTW token times (`-dtw large.v3.turbo -nfa -nf`) grouped into words, aligned to the script's words with difflib, cached as `voice/<key>.words.json` |
 | `explainer/cli.py` | voice core | `explainer collect` and `explainer assemble` for the voice-over style |
@@ -83,7 +83,7 @@ The package is installed editable through `[build-system]` hatchling in `pyproje
 
 - **Script:** paragraphs become narration lines (consecutive lines join with spaces). `#` headings and `<!-- -->` comments are skipped; `[pause N]` on its own line becomes N seconds of silence.
 - **Assembly:** 0.5 s lead-in, each line's audio, then a 0.6 s gap (`--gap`). Pauses add silence. All lines must share one sample rate (one voice per script).
-- **Outputs** (in `out/`):
+- **Outputs** (in `output/<n>/`; for a Remotion video, in `build/<n>/public/`, its public folder):
   - `voiceover.wav` (16-bit);
   - `timeline.json`: `[{index, start, end, text, file}]`, times in seconds from the start of the track;
   - `subtitles.srt`: one cue per line, `HH:MM:SS,mmm`.
@@ -98,7 +98,7 @@ The package is installed editable through `[build-system]` hatchling in `pyproje
 ### `NarratedScene(Scene)`
 
 - `VOICE` is a class attribute that defaults to `VOICE_MINE`. Override it per scene.
-- `voice_dir` is the `voice/` folder next to the scene's own `.py` file, found through `sys.modules[type(self).__module__].__file__`.
+- `voice_dir` is `build/<n>/voice/`, where `<n>` is the name of the folder holding the scene's own `.py` file (found through `sys.modules[type(self).__module__].__file__`). `build/` is relative to the `explainer` package, so a remote render finds the narration in its job folder.
 - `vo(text, pad=0.45)` is a context manager:
   1. `tts()` returns `(path, duration)`.
   2. If the audio exists, `add_sound(path)` puts it on the soundtrack at the current time.
@@ -303,7 +303,8 @@ Chosen by ear: **v1 trained_3000** for personal videos and **Chatterbox** for pu
 | Final | `-r 1920,1080 --frame_rate 30` | about 8–10 min |
 | Dry run | `--dry_run` (no output; collects pending lines) | about 1 min |
 
-- Manim caches LaTeX and text SVGs in `<video>/media/`. It's safe to delete; it regenerates.
+- Every Manim run gets `--media_dir build/<n>/media`, so LaTeX and text SVGs, partial movies and drafts land there. It's safe to delete; it regenerates. `make render` then moves the 1080p file to `output/<n>.mp4`.
+- `PYTHONDONTWRITEBYTECODE=1` (set by the Makefile and `scripts/config.sh`) stops Python writing `__pycache__/` next to the scene.
 - **Contact-sheet check:** `ffmpeg -i video.mp4 -vf "fps=1/5,scale=640:-1,tile=3x3" sheet_%02d.png`.
 - `--disable_caching` avoids stale partial movies when only the audio changed.
 
@@ -312,16 +313,28 @@ Chosen by ear: **v1 trained_3000** for personal videos and **Chatterbox** for pu
 Videos use only the fonts in `explainer/fonts/`: TeX Gyre Heros (Manim's sans; a Helvetica clone), Inter (Remotion's sans), TeX Gyre Pagella and Pagella Math (serif and math; a Palatino clone) and JetBrains Mono NL (mono). A font named in a scene but missing on the render machine is replaced without an error (Pango warns; Chrome doesn't), so system fonts such as Palatino, Helvetica Neue or Menlo, which only macOS has, made remote renders look different.
 
 - **Manim:** `explainer.manim_style` registers every file with `manimpango.register_font` on import and sets `Text` and `MarkupText` to Heros by default; `SERIF`, `SANS` and `MONO` hold the family names. Manim matches glyphs to characters one to one and can only disable `liga`, not `calt`, so fonts that draw `->` or `<=` as one glyph (Inter, JetBrains Mono) fail its check; Heros and the NL (no ligatures) mono don't.
-- **Remotion:** `make new` and `make voiceover` copy the files into `public/fonts/`; `src/fonts.ts` loads them with the `FontFace` API inside `delayRender`, so no frame renders before they're ready, and exports `SANS`, `SERIF`, `MONO` and `MATH`.
+- **Remotion:** `make new` and `make voiceover` copy the files into `build/<n>/public/fonts/`; `src/fonts.ts` loads them with the `FontFace` API inside `delayRender`, so no frame renders before they're ready, and exports `SANS`, `SERIF`, `MONO` and `MATH`.
+
+### File layout
+
+| Folder | Contents |
+|---|---|
+| `videos/<n>/` | authored sources only: `script.md`, the scene `.py`, Remotion's `src/`, `package.json`, `remotion.config.ts`, `tsconfig.json` |
+| `build/<n>/` | `voice/` (narration, word timings, `index.json`, `lines.json`, `retakes.json`, `pending.json`), `media/` (Manim), `public/` (Remotion), `draft.mp4` (Remotion), `sheets/`, `finish.log` |
+| `output/` | `<n>.mp4` from `make render`; `<n>/` from `make voiceover` on a voice-over video |
+
+- **Remotion packages:** the root `package.json` is an npm workspace over `videos/*`, so `npm install` at the root puts every video's packages in one `node_modules/` (about 260 MB, plus Remotion's headless browser and bundler cache). A video pinned to different versions gets its own nested copies, as npm does for any conflicting workspace. The root `package-lock.json` lists the local videos, so it's git-ignored.
+- **Running Remotion from the root:** Remotion keeps its headless browser and bundler cache in `node_modules/` beside the nearest `package.json` above the working directory. Run from `videos/<n>/`, that's the video's own folder (about 540 MB per video), so the Makefile runs `npx remotion` from the repo root instead, with the entry point `videos/<n>/src/index.ts`, `--config=videos/<n>/remotion.config.ts` and `--public-dir=build/<n>/public`. Remotion compiles the config file with the `tsconfig.json` in its root folder, hence the small root `tsconfig.json`.
+- **`make migrate`** (`scripts/migrate.sh`) moves a video from the old layout: `voice/` and `media/` to `build/<n>/`, the final render to `output/<n>.mp4`, a voice-over's `out/` to `output/<n>/`, everything else from `out/`, `public/`, `package-lock.json` and `*.log` to `build/<n>/`. It deletes only `__pycache__/`. A destination that already exists is skipped, never overwritten. With Remotion videos it runs `npm install` at the root, and only when the shared `node_modules/.bin/remotion` exists does it move each video's own `node_modules/` to `$TRASH` (default `~/.Trash`; deleted where that folder doesn't exist), then reinstalls to restore anything npm had kept nested.
 
 ### Remote rendering (`where=remote`)
 
 `make render video=<n> where=remote` calls `scripts/compute.sh render`, which uses the same SSH host as narration (`GPU_HOST`; a WSL2 instance works the same way):
 
-1. Copies `pyproject.toml`, `uv.lock`, `README.md`, `explainer/` and `videos/<n>/` into a new folder, `$RENDER_DIR/<n>-<timestamp>-<pid>` (`RENDER_DIR` defaults to `~/explainer-render`), leaving out `node_modules/`, `out/`, `media/` and `pending.json`. Narration must already be done; nothing is synthesised there.
+1. Copies `pyproject.toml`, `uv.lock`, `README.md`, `explainer/` and `videos/<n>/` into a new folder, `$RENDER_DIR/<n>-<timestamp>-<pid>` (`RENDER_DIR` defaults to `~/explainer-render`), leaving out `node_modules/`, `out/`, `media/`, `__pycache__/` and `pending.json`. It adds `build/<n>/voice/` for Manim, or `build/<n>/public/` plus the root `package.json`, `package-lock.json` and `tsconfig.json` for Remotion. Narration must already be done; nothing is synthesised there.
 2. **Manim:** `uv sync`, then the same `manim -r 1920,1080 --frame_rate 30` command, with `EXPLAINER_VOICE` and `EXPLAINER_PUBLISH_VOICE` passed through so the scene finds the same narration files. It warns when lines had no narration.
-3. **Remotion:** sources `~/.nvm/nvm.sh` if present, runs `npm ci --prefer-offline`, then `npx remotion render`. Remotion downloads its own headless browser into the job's `node_modules`.
-4. Copies the mp4 back to where a local render puts it, so `make sheet` works unchanged.
+3. **Remotion:** sources `~/.nvm/nvm.sh` if present, runs `npm install --prefer-offline` in the job folder (the workspace root; `npm install` rather than `npm ci` because the copied lockfile also lists the other local videos), then the same `npx remotion render` command as a local render. Remotion downloads its own headless browser into the job's `node_modules`.
+4. Copies the mp4 back to `output/<n>.mp4`, where a local render puts it, so `make sheet` works unchanged.
 5. Deletes the job folder, whether the render worked or not.
 
 Renders are stateless: each starts from an empty folder, so nothing left by an earlier render (an old virtualenv, stale `node_modules`, a half-written file) can affect the next. Only uv's and npm's download caches persist, which keeps the per-render setup to seconds for Python and under a minute for Remotion's packages. The voice side (`GPU_DIR`) keeps its state on purpose: models, checkpoints, clips and the Whisper build.
@@ -343,6 +356,8 @@ Rendering is CPU-bound in both styles; the host's GPU isn't used.
 | Leak trimming after generation | the leak was deterministic across seeds and reference padding | different reference clips (would change the chosen voice) |
 | Sessions and versioned training | lets the voice model grow without breaking existing videos | a single monolithic recording folder |
 | GPU host for voice, local machine for rendering | the GPU is needed for TTS; Manim is CPU-bound and LaTeX lives on the local machine | rendering on the GPU host (would need LaTeX and Manim there) |
+| `videos/` for sources, `build/` for generated files, `output/` for results | each video folder mixed sources with up to 850 MB of generated files, and the final file's path depended on the style | keeping everything per video and git-ignoring by pattern (the old layout) |
+| One npm workspace for Remotion videos, run from the repo root | one copy of the packages and the headless browser instead of one per video | a symlinked `node_modules/` per video; a shared template package |
 
 ## 9. Troubleshooting
 
@@ -374,3 +389,4 @@ Rendering is CPU-bound in both styles; the host's GPU isn't used.
 | Whisper model | 1.6 GB on the local machine, and again on the GPU host |
 | Session 01 recordings | 41 MB (4 files, 4.6 min of usable speech) |
 | Narration cache (attention) | about 15 MB (37 lines) |
+| Shared Remotion `node_modules/` | about 260 MB of packages, 465 MB headless browser, 80 MB bundler cache; once for all Remotion videos (before 0.7.0, per video) |

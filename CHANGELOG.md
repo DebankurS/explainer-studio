@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+## 0.7.0 (2026-12-06)
+
+### Output and file layout
+- Finished videos go to `output/<name>.mp4`, and `make render` prints the path, locally and with `where=remote`. A voice-over's `voiceover.wav`, `timeline.json`, `subtitles.srt` and `captions.json` go to `output/<name>/`. Before, the final file was in `out/<name>.mp4` for Remotion and deep inside `media/videos/<name>/1080p30/` for Manim.
+- `videos/<name>/` now holds only what you write: the script, the scene `.py`, Remotion's `src/`, `package.json` and config. Everything generated moves to `build/<name>/`: narration (`voice/`), word timings, Manim's `media/`, drafts, contact sheets (`sheets/`), `finish.log`, and Remotion's public folder (`build/<name>/public/`, passed with `--public-dir`). `build/` and `output/` are git-ignored.
+- Python no longer writes `__pycache__/` into `videos/` (`PYTHONDONTWRITEBYTECODE=1`).
+- Remotion videos share one `node_modules/` at the repo root through an npm workspace over `videos/*`, and Remotion now runs from the repo root, so its headless browser and bundler cache are shared too. Each Remotion video used to carry about 850 MB of its own. Keep your own images in `src/` and import them; the public folder holds only generated files now. The template's `npm run studio` and `npm run render` scripts are gone; use `make studio` and `make render`.
+- `make migrate` (or `make migrate video=<name>`) moves videos made before this release into the new layout, without regenerating narration: it only moves files, skips anything whose destination already exists, prints each move, and moves each Remotion video's own `node_modules/` to the Trash once the shared one is installed. Run it once after updating, then `make narrate` or `make voiceover` should report all narration as cached.
+- Remote rendering (`scripts/compute.sh render`) copies the narration from `build/<name>/` (Manim) or the public folder and root workspace files (Remotion) to the GPU host, and copies the result back to `output/<name>.mp4`.
+
 ## 0.6.0 (2026-12-06)
 
 ### Pronunciations

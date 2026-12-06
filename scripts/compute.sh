@@ -15,7 +15,7 @@ usage: scripts/compute.sh <verb> [args]
   status <version>                     GPU usage, latest update, saved checkpoints
   eval <version> <ckpt>...             export and score checkpoints
   fetch <version>                      copy evaluation samples back
-  render <video> [scene_class]         render a narrated video at 1080p on the host, copy the mp4 back
+  render <video> [scene_class]         render a narrated video at 1080p on the host, copy the mp4 back to output/
 USAGE
   exit 1
 }
@@ -121,32 +121,36 @@ ssh_fetch() {
 }
 
 ssh_render() {
-  local video="$1" scene="${2:-}" src="$REPO/videos/$1" dir
+  local video="$1" scene="${2:-}" src="$REPO/videos/$1" build="$REPO/build/$1" dir
   [[ -d "$src" ]] || { echo "no such video: videos/$video" >&2; exit 1; }
   dir="${RENDER_DIR:-explainer-render}/$video-$(date +%Y%m%d-%H%M%S)-$$"
   trap "ssh $GPU_HOST 'rm -rf $dir' || true" EXIT
   echo "rendering on $GPU_HOST in a fresh folder, $dir (removed afterwards)"
-  ssh "$GPU_HOST" "mkdir -p $dir/videos/$video"
+  ssh "$GPU_HOST" "mkdir -p $dir/videos/$video $dir/build/$video $dir/output"
   rsync -a "$REPO"/{pyproject.toml,uv.lock,README.md} "$GPU_HOST:$dir/"
-  rsync -a "$REPO/explainer/" "$GPU_HOST:$dir/explainer/"
-  rsync -a --exclude node_modules --exclude out --exclude media --exclude pending.json "$src/" "$GPU_HOST:$dir/videos/$video/"
+  rsync -a --exclude __pycache__ "$REPO/explainer/" "$GPU_HOST:$dir/explainer/"
+  rsync -a --exclude node_modules --exclude out --exclude media --exclude __pycache__ --exclude pending.json "$src/" "$GPU_HOST:$dir/videos/$video/"
+  mkdir -p "$REPO/output"
   local tty=()
   [[ -t 0 ]] && tty=(-t)
   if [[ -f "$src/package.json" ]]; then
+    [[ -d "$build/public" ]] || { echo "no build/$video/public/: run make voiceover video=$video first" >&2; exit 1; }
+    rsync -a "$REPO"/{package.json,tsconfig.json} "$GPU_HOST:$dir/"
+    [[ -f "$REPO/package-lock.json" ]] && rsync -a "$REPO/package-lock.json" "$GPU_HOST:$dir/"
+    rsync -a "$build/public/" "$GPU_HOST:$dir/build/$video/public/"
     ssh "$GPU_HOST" "cat > $dir/render.sh" <<'REMOTE'
 set -euo pipefail
 [[ -s "$HOME/.nvm/nvm.sh" ]] && source "$HOME/.nvm/nvm.sh" > /dev/null
 cd "${1/#\~/$HOME}"
 command -v npx > /dev/null || { echo "Node.js 20.19+ is not installed on this host" >&2; exit 1; }
-npm ci --silent --no-audit --no-fund --prefer-offline
-npx remotion render Video "out/$2.mp4"
+npm install --silent --no-audit --no-fund --prefer-offline
+npx remotion render "videos/$2/src/index.ts" Video "output/$2.mp4" --config="videos/$2/remotion.config.ts" --public-dir="build/$2/public"
 REMOTE
-    ssh ${tty[@]+"${tty[@]}"} "$GPU_HOST" "bash $dir/render.sh $dir/videos/$video $video"
-    mkdir -p "$src/out"
-    rsync -a "$GPU_HOST:$dir/videos/$video/out/$video.mp4" "$src/out/"
-    echo "video: videos/$video/out/$video.mp4"
+    ssh ${tty[@]+"${tty[@]}"} "$GPU_HOST" "bash $dir/render.sh $dir $video"
+    rsync -a "$GPU_HOST:$dir/output/$video.mp4" "$REPO/output/"
   else
     [[ -n "$scene" ]] || { echo "no NarratedScene class found in videos/$video/$video.py" >&2; exit 1; }
+    [[ -d "$build/voice" ]] && rsync -a --exclude pending.json "$build/voice/" "$GPU_HOST:$dir/build/$video/voice/"
     ssh "$GPU_HOST" "cat > $dir/render.sh" <<'REMOTE'
 set -euo pipefail
 command -v uv > /dev/null || { echo "uv is not installed on the GPU host: https://docs.astral.sh/uv/getting-started/installation/" >&2; exit 1; }
@@ -154,17 +158,16 @@ cd "${1/#\~/$HOME}"
 command -v latex > /dev/null || { echo "LaTeX is not installed on this host (Ubuntu: sudo apt install texlive-latex-extra texlive-fonts-recommended texlive-science dvisvgm)" >&2; exit 1; }
 pkg-config --exists pangocairo 2> /dev/null || { echo "Pango and Cairo headers are missing on this host; Manim builds its text library from source on Linux (Ubuntu: sudo apt install libpango1.0-dev libcairo2-dev pkg-config)" >&2; exit 1; }
 uv sync --quiet
-export PYTHONWARNINGS="ignore::SyntaxWarning"
+export PYTHONWARNINGS="ignore::SyntaxWarning" PYTHONDONTWRITEBYTECODE=1
 cd "videos/$2"
-uv run manim -r 1920,1080 --frame_rate 30 "$2.py" "$3"
-if [[ -s voice/pending.json ]]; then echo "warning: some lines had no narration; run make narrate video=$2 first" >&2; fi
+uv run manim -r 1920,1080 --frame_rate 30 --media_dir "../../build/$2/media" "$2.py" "$3"
+if [[ -s "../../build/$2/voice/pending.json" ]]; then echo "warning: some lines had no narration; run make narrate video=$2 first" >&2; fi
+mv "../../build/$2/media/videos/$2/1080p30/$3.mp4" "../../output/$2.mp4"
 REMOTE
     ssh ${tty[@]+"${tty[@]}"} "$GPU_HOST" "$(ssh_env)${EXPLAINER_VOICE:+ export EXPLAINER_VOICE='$EXPLAINER_VOICE';}${EXPLAINER_PUBLISH_VOICE:+ export EXPLAINER_PUBLISH_VOICE='$EXPLAINER_PUBLISH_VOICE';} bash $dir/render.sh $dir $video $scene"
-    local out="media/videos/$video/1080p30"
-    mkdir -p "$src/$out"
-    rsync -a --exclude partial_movie_files "$GPU_HOST:$dir/videos/$video/$out/" "$src/$out/"
-    echo "video: videos/$video/$out/$scene.mp4"
+    rsync -a "$GPU_HOST:$dir/output/$video.mp4" "$REPO/output/"
   fi
+  echo "video: output/$video.mp4"
 }
 
 none_info() {

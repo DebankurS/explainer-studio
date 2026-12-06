@@ -17,7 +17,9 @@ export PATH="/Library/TeX/texbin:$PATH"
 TARGET="$1"
 VIDEO_DIR="$(cd "$(dirname "$TARGET")" && pwd)"
 NAME="$(basename "$VIDEO_DIR")"
-PENDING="$VIDEO_DIR/voice/pending.json"
+BUILD="$REPO/build/$NAME"
+VOICE="$BUILD/voice"
+PENDING="$VOICE/pending.json"
 RAW="$REPO/voice_kit/generated/${NAME}_raw"
 RETRIES="${NARRATE_RETRIES:-2}"
 PUBLISH=""
@@ -30,7 +32,7 @@ while :; do
   case "$TARGET" in
     *.py)
       SCENE_CLASS="${2:-}"; [[ -n "$SCENE_CLASS" ]] || usage
-      (cd "$VIDEO_DIR" && uv run manim --dry_run --progress_bar none "$(basename "$TARGET")" "$SCENE_CLASS" > /dev/null)
+      (cd "$VIDEO_DIR" && uv run manim --dry_run --progress_bar none --media_dir "$BUILD/media" "$(basename "$TARGET")" "$SCENE_CLASS" > /dev/null)
       ;;
     *.md) uv run --project "$REPO" explainer collect "$TARGET" $PUBLISH ;;
     *) usage ;;
@@ -45,11 +47,11 @@ while :; do
   if [[ "$ENGINE" == "kokoro" ]]; then
     echo "$COUNT lines to generate locally with Kokoro"
     uv run --project "$REPO" python "$REPO/voice_kit/engines/kokoro_gen.py" "$PENDING" "$RAW"
-    FAILED="$(cd "$REPO/voice_kit" && { uv run python -u trim_leak.py "$PENDING" "$RAW" "$VIDEO_DIR/voice" | progress_bars >&2; } && uv run python -u verify.py "$PENDING" "$VIDEO_DIR/voice" | progress_bars | tee /dev/stderr | tail -1)"
+    FAILED="$(cd "$REPO/voice_kit" && { uv run python -u trim_leak.py "$PENDING" "$RAW" "$VOICE" | progress_bars >&2; } && uv run python -u verify.py "$PENDING" "$VOICE" | progress_bars | tee /dev/stderr | tail -1)"
   else
     echo "$COUNT lines to generate with $ENGINE"
     "$REPO/scripts/compute.sh" run-pending "$PENDING" "$RAW"
-    FAILED="$("$REPO/scripts/compute.sh" check "$PENDING" "$RAW" "$VIDEO_DIR/voice" | tee /dev/stderr | tail -1)"
+    FAILED="$("$REPO/scripts/compute.sh" check "$PENDING" "$RAW" "$VOICE" | tee /dev/stderr | tail -1)"
   fi
   if [[ "$FAILED" == "[]" ]]; then
     rm "$PENDING"
@@ -58,17 +60,17 @@ while :; do
   if [[ "$ENGINE" == "kokoro" || $attempt -ge $RETRIES ]]; then
     reason="reword those lines"
     [[ "$ENGINE" == "kokoro" ]] || reason="still failing after $RETRIES new takes; reword those lines"
-    uv run --project "$REPO" python -c "import json, sys, pathlib; [pathlib.Path(sys.argv[1], k + '.wav').unlink(missing_ok=True) for k in json.loads(sys.argv[2])]" "$VIDEO_DIR/voice" "$FAILED"
+    uv run --project "$REPO" python -c "import json, sys, pathlib; [pathlib.Path(sys.argv[1], k + '.wav').unlink(missing_ok=True) for k in json.loads(sys.argv[2])]" "$VOICE" "$FAILED"
     echo "verification failed for: $FAILED ($reason); their audio was removed so the next run generates them again" >&2
     exit 1
   fi
   attempt=$((attempt + 1))
   echo "retrying the lines that failed with a new take (retry $attempt of $RETRIES)"
-  uv run --project "$REPO" explainer retake-failed "$VIDEO_DIR/voice" "$PENDING" "$FAILED"
+  uv run --project "$REPO" explainer retake-failed "$VOICE" "$PENDING" "$FAILED"
 done
-uv run --project "$REPO" explainer terms "$VIDEO_DIR/voice"
-uv run --project "$REPO" explainer level "$VIDEO_DIR/voice"
-uv run --project "$REPO" explainer words "$VIDEO_DIR/voice"
+uv run --project "$REPO" explainer terms "$VOICE"
+uv run --project "$REPO" explainer level "$VOICE"
+uv run --project "$REPO" explainer words "$VOICE"
 
 case "$TARGET" in
   *.py)
@@ -77,10 +79,9 @@ case "$TARGET" in
   *.md)
     uv run --project "$REPO" explainer assemble "$TARGET" $PUBLISH
     if [[ -f "$VIDEO_DIR/package.json" ]]; then
-      mkdir -p "$VIDEO_DIR/public/fonts"
-      cp "$REPO"/explainer/fonts/*.{otf,ttf} "$VIDEO_DIR/public/fonts/"
-      cp "$VIDEO_DIR/out/voiceover.wav" "$VIDEO_DIR/out/timeline.json" "$VIDEO_DIR/out/captions.json" "$VIDEO_DIR/public/"
-      echo "copied voiceover.wav, timeline.json, captions.json and the bundled fonts into public/"
+      mkdir -p "$BUILD/public/fonts"
+      cp "$REPO"/explainer/fonts/*.{otf,ttf} "$BUILD/public/fonts/"
+      echo "copied the bundled fonts into build/$NAME/public/; next: make draft video=$NAME or make render video=$NAME"
     fi
     ;;
 esac

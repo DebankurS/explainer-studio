@@ -10,7 +10,10 @@ import soundfile as sf
 
 from explainer.words import estimate_words, load_words
 
-CONFIG_FILE = Path(__file__).resolve().parents[1] / "config.env"
+ROOT = Path(__file__).resolve().parents[1]
+CONFIG_FILE = ROOT / "config.env"
+BUILD = ROOT / "build"
+OUTPUT = ROOT / "output"
 ENGINES = ("kokoro", "mine", "chatterbox")
 LOCAL_ENGINES = ("kokoro",)
 STARTER_VOICE = "kokoro:af_heart"
@@ -80,13 +83,21 @@ def spoken_text(text, table=None):
     return re.sub(pattern, lambda m: table[m.group(1)] + m.group(2), text)
 
 
+def build_dir(video_dir):
+    return BUILD / Path(video_dir).resolve().name
+
+
+def voice_dir_of(video_dir):
+    return build_dir(video_dir) / "voice"
+
+
 def load_takes(voice_dir):
     path = Path(voice_dir) / "retakes.json"
     return json.loads(path.read_text()) if path.exists() else {}
 
 
 def save_takes(voice_dir, takes):
-    Path(voice_dir).mkdir(exist_ok=True)
+    Path(voice_dir).mkdir(parents=True, exist_ok=True)
     (Path(voice_dir) / "retakes.json").write_text(json.dumps(takes, indent=1, ensure_ascii=False))
 
 
@@ -113,7 +124,7 @@ def record_key(voice_dir, key, text):
 
 def tts(text, voice, voice_dir):
     voice_dir = Path(voice_dir)
-    voice_dir.mkdir(exist_ok=True)
+    voice_dir.mkdir(parents=True, exist_ok=True)
     record_line(voice_dir, text)
     take = load_takes(voice_dir).get(text, 0)
     spoken = spoken_text(text)

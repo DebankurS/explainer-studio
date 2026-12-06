@@ -10,13 +10,14 @@ i=0
 for n in "$@"; do
   i=$((i + 1))
   V0=$SECONDS
-  log="videos/$n/finish.log"
+  log="build/$n/finish.log"
   tag="[$i/$#] $n"
   if [[ ! -d "videos/$n" ]]; then
     echo "=== $tag: no such video ==="
     failed+=("$n")
     continue
   fi
+  mkdir -p "build/$n"
   : > "$log"
   if [[ -f "videos/$n/script.md" ]]; then step=voiceover; else step=narrate; fi
   echo

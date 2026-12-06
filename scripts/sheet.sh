@@ -4,18 +4,18 @@ set -euo pipefail
 usage() { echo "usage: scripts/sheet.sh <video> [file.mp4] [every_seconds]" >&2; exit 1; }
 NAME="${1:-}"; [[ -n "$NAME" ]] || usage
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
-DIR="$REPO/videos/$NAME"
-[[ -d "$DIR" ]] || { echo "no such video: videos/$NAME" >&2; exit 1; }
+[[ -d "$REPO/videos/$NAME" ]] || { echo "no such video: videos/$NAME" >&2; exit 1; }
+BUILD="$REPO/build/$NAME"
 FILE="${2:-}"
 EVERY="${3:-5}"
 
 if [[ -z "$FILE" ]]; then
-  FILE="$(find "$DIR" -name '*.mp4' -not -path '*/node_modules/*' -not -path '*/partial_movie_files/*' -not -path '*/sheets/*' -print0 \
-    | xargs -0 ls -t 2>/dev/null | head -1 || true)"
+  FILE="$({ [[ -f "$REPO/output/$NAME.mp4" ]] && printf '%s\0' "$REPO/output/$NAME.mp4"; [[ -d "$BUILD" ]] && find "$BUILD" -name '*.mp4' -not -path '*/partial_movie_files/*' -print0; } \
+    | xargs -r -0 ls -t 2>/dev/null | head -1 || true)"
 fi
-[[ -n "$FILE" && -f "$FILE" ]] || { echo "no rendered video found in videos/$NAME (run make draft or make render first)" >&2; exit 1; }
+[[ -n "$FILE" && -f "$FILE" ]] || { echo "no rendered video found in output/$NAME.mp4 or build/$NAME/ (run make draft or make render first)" >&2; exit 1; }
 
-OUT="$DIR/out/sheets"
+OUT="$BUILD/sheets"
 mkdir -p "$OUT"
 rm -f "$OUT"/sheet_*.png
 ffmpeg -v error -y -i "$FILE" -vf "fps=1/$EVERY,scale=640:-1,tile=3x3" "$OUT/sheet_%02d.png"

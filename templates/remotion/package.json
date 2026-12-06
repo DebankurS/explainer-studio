@@ -3,8 +3,6 @@
   "version": "1.0.0",
   "private": true,
   "scripts": {
-    "studio": "remotion studio",
-    "render": "remotion render Video out/NAME.mp4",
     "typecheck": "tsc"
   },
   "dependencies": {
