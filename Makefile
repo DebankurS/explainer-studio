@@ -1,4 +1,7 @@
 SHELL := /bin/bash
+ifeq ($(shell command -v uv),)
+$(error uv is required: https://docs.astral.sh/uv/getting-started/installation/)
+endif
 TEX := PATH="/Library/TeX/texbin:$$PATH"
 SCENE_FILE = videos/$(video)/$(video).py
 SCENE_CLASS = $(shell sed -n 's/^class \([A-Za-z0-9_]*\)(NarratedScene).*/\1/p' $(SCENE_FILE) 2>/dev/null | head -1)

@@ -3,6 +3,10 @@
 ## Unreleased
 
 ### Remote rendering
+- Python is pinned (3.13 for the main project, 3.12 for the GPU engines) with `requires-python` and `.python-version`. Without the pin, uv could pick Python 3.14, for which Manim's text library has no prebuilt wheel, so installs failed on hosts without the Pango build headers.
+- Scripts run Python only through `uv run`; the Makefile and scripts stop with an install link when `uv` is missing, locally or on the GPU host.
+- Narration retries failed lines with new takes, up to `NARRATE_RETRIES` times (default 2), before reporting them. Kokoro failures still stop at once, since rerunning gives the same audio.
+- Narration and checking show progress bars (generate, trim, timings, verify) instead of one line per sentence.
 - `make render video=<n> where=remote` renders on the GPU host (any SSH host, including Linux in WSL2) and copies the mp4 back, so the local machine stays free. Without `where=`, rendering stays local. `RENDER_DIR` in `config.env` sets the folder on the host.
 - Narration made on the GPU host is also trimmed, timed and verified there (`compute.sh check`), instead of running Whisper on the local machine. `make deploy-gpu` builds whisper.cpp on the host (with CUDA when `nvcc` is found) and downloads its model. Kokoro narration is still checked locally.
 - Agents ask where to render when `GPU_HOST` is set, unless the user already said.

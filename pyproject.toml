@@ -1,7 +1,7 @@
 [project]
 name = "explainer-studio"
 version = "0.1.0"
-requires-python = ">=3.12"
+requires-python = ">=3.13,<3.14"
 dependencies = [
     "kokoro-onnx>=0.6.1",
     "manim>=0.22.1",
@@ -26,7 +26,7 @@ dev = [
 
 [tool.ruff]
 line-length = 140
-target-version = "py312"
+target-version = "py313"
 extend-exclude = [".agents", "voice_kit/models", "voice_kit/tools"]
 
 [tool.ruff.lint]

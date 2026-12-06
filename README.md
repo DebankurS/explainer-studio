@@ -5,7 +5,7 @@
 <p align="center">
   <a href="https://github.com/DebankurS/explainer-studio/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/DebankurS/explainer-studio/actions/workflows/ci.yml/badge.svg"></a>
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-green.svg"></a>
-  <img alt="Python 3.12" src="https://img.shields.io/badge/python-3.12-blue.svg">
+  <img alt="Python 3.13" src="https://img.shields.io/badge/python-3.13-blue.svg">
   <a href="https://docs.astral.sh/uv/"><img alt="uv" src="https://img.shields.io/badge/managed%20by-uv-purple.svg"></a>
   <img alt="Platforms: macOS, Linux" src="https://img.shields.io/badge/platform-macOS%20%7C%20Linux-lightgrey.svg">
   <img alt="Visuals: Manim, Remotion, voice-over" src="https://img.shields.io/badge/visuals-Manim%20%7C%20Remotion%20%7C%20voice--over-orange.svg">
@@ -41,7 +41,7 @@
 
 - 🎙️ **Narrates in your own voice.** A TTS model fine-tuned on a few minutes of your recordings, plus a commercially licensed alternative for published work.
 - 🧩 **Works with any visual style.** Build animations in Manim, React scenes in Remotion, or export a voice-over track with a timeline and subtitles for slides, screen recordings, web animation, or a video editor.
-- ✅ **Checks every line.** Each generated line is transcribed with Whisper and compared with the script before it's used. Bad takes are caught before you render, not after.
+- ✅ **Checks every line.** Each generated line is transcribed with Whisper and compared with the script before it's used. A line that fails gets up to two new takes automatically, and anything still failing is flagged before you render, not after.
 - ⏱️ **Times itself.** In Manim, animations wait for the narration, so editing a sentence re-times the video.
 - 📈 **Grows with you.** Record more sessions and retrain; model versions never break existing videos.
 

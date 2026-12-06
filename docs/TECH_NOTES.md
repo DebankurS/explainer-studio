@@ -49,7 +49,7 @@ make record ─► sessions/NN/<take>.wav (+ .qc.json) ─process.py─► clips
 |---|---|---|
 | macOS | 27.2.1 | local machine |
 | uv | 0.13.5 | both |
-| Python | 3.12.14 (local machine), 3.12.3 (GPU host) | uv-managed |
+| Python | 3.13 (local machine and remote renders), 3.12 (GPU-host engines) | uv-managed, pinned by `requires-python` and `.python-version`; scripts call Python only through `uv run` and stop with an install link when `uv` is missing |
 | Manim Community | 0.22.1 | local machine |
 | numpy | 2.5.5 | local machine |
 | TeX Live (MacTeX) | 2026, pdfTeX 1.40.29 | local machine |
@@ -239,6 +239,8 @@ The fine-tuned F5 often starts a line with the end of its reference ("But stick 
 Otherwise the file is copied unchanged. In the attention video, 31 of 37 lines were trimmed (by 1.4–2.1 s).
 
 ### `verify.py`
+
+When lines fail, `narrate.sh` gives them a new take (`explainer retake-failed`, which bumps the take in `retakes.json`, so the key and seed change) and generates them again, up to `NARRATE_RETRIES` times (default 2). Kokoro is deterministic, so its failures stop at once: reword the line.
 
 It runs where the line was generated: on the GPU host for F5 and Chatterbox (through `check_pending.sh`, after the leak trim and word timing), and locally for Kokoro. The host builds whisper.cpp in `~/voice_kit/whisper.cpp` and downloads the model to `~/voice_kit/models/` during `make deploy-gpu`; `EXPLAINER_WHISPER_MODEL` points `explainer/words.py` at it. Each line is transcribed with Whisper and compared with its text (same normalisation and similarity as `process.py`). Threshold: **0.93**. It prints `OK` or `BAD` per line, with what was heard for failures, then a JSON list of failed keys, which must be `[]` before rendering.
 

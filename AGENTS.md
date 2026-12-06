@@ -26,7 +26,7 @@ Work through these steps in order. Each 🔍 is a quality gate: a step is done o
    | **Voice-over** | `voiceover.wav`, `timeline.json`, `subtitles.srt`, `captions.json` | slides, screen recordings, visuals made elsewhere | [`docs/agents/voiceover.md`](docs/agents/voiceover.md) |
 
 3. **Fix individual lines.** The same text always produces the same audio, so rerunning changes nothing.
-   - **Bad take:** `make redo video=<topic> match="<phrase>"` gives those lines a new take.
+   - **Bad take:** narration already gives a line that fails verification up to two new takes by itself (`NARRATE_RETRIES`). For a line that still fails, or that passed but sounds wrong, `make redo video=<topic> match="<phrase>"` gives it a new take.
    - **Mispronounced word:** reword it or spell it phonetically, then narrate again.
    - **Everything:** add `fresh=1`.
    - Kokoro (the default voice) is deterministic: reword instead of redoing.

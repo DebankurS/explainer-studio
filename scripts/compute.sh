@@ -46,6 +46,7 @@ ssh_setup() {
   fi
   ssh "$GPU_HOST" "$(ssh_env) bash -s -- $GPU_DIR" <<'REMOTE'
 set -euo pipefail
+command -v uv > /dev/null || { echo "uv is not installed on the GPU host: https://docs.astral.sh/uv/getting-started/installation/" >&2; exit 1; }
 cd "${1/#\~/$HOME}"
 uv sync --quiet
 for e in engines/*/; do (cd "$e" && uv sync --quiet); done
@@ -146,6 +147,7 @@ REMOTE
     [[ -n "$scene" ]] || { echo "no NarratedScene class found in videos/$video/$video.py" >&2; exit 1; }
     ssh "$GPU_HOST" "cat > $dir/render_$video.sh" <<'REMOTE'
 set -euo pipefail
+command -v uv > /dev/null || { echo "uv is not installed on the GPU host: https://docs.astral.sh/uv/getting-started/installation/" >&2; exit 1; }
 cd "${1/#\~/$HOME}"
 command -v latex > /dev/null || { echo "LaTeX is not installed on this host (Ubuntu: sudo apt install texlive-latex-extra texlive-fonts-recommended texlive-science dvisvgm)" >&2; exit 1; }
 uv sync --quiet

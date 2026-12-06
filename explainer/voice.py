@@ -112,6 +112,15 @@ def retake(voice_dir, match, lines):
     return [(t, takes[t]) for t in hits]
 
 
+def retake_keys(voice_dir, items, keys):
+    takes = load_takes(voice_dir)
+    texts = [item["text"] for item in items if item["key"] in keys]
+    for text in texts:
+        takes[text] = takes.get(text, 0) + 1
+    save_takes(voice_dir, takes)
+    return texts
+
+
 def parse_script(path):
     entries, paragraph = [], []
 

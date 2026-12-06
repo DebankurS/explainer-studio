@@ -29,7 +29,7 @@ mkdir -p "$DIR"
 
 case "$STYLE" in
   manim)
-    CLASS="$(python3 -c "import sys; print(''.join(w.capitalize() for w in sys.argv[1].split('_')))" "$NAME")Explained"
+    CLASS="$(uv run --project "$REPO" python -c "import sys; print(''.join(w.capitalize() for w in sys.argv[1].split('_')))" "$NAME")Explained"
     sed -e "s/SceneName/$CLASS/" -e "s/TITLE/$NAME/" "$REPO/templates/manim/scene.py" > "$DIR/$NAME.py"
     echo "created videos/$NAME/$NAME.py ($CLASS)"
     echo "next:"

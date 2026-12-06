@@ -9,6 +9,7 @@ export PATH="$VK/whisper.cpp/build/bin:$HOME/.local/bin:$PATH"
 export EXPLAINER_WHISPER_MODEL="$VK/models/ggml-large-v3-turbo.bin"
 export PYTHONUNBUFFERED=1
 exec 2>&1
+command -v uv > /dev/null || { echo "uv is not installed on the GPU host: https://docs.astral.sh/uv/getting-started/installation/" >&2; exit 1; }
 
 rm -rf "$OUT"
 mkdir -p "$OUT"
