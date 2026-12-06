@@ -2,22 +2,27 @@ import sys
 from contextlib import contextmanager
 from pathlib import Path
 
-from manim import FadeOut, MathTex, Scene, SingleStringMathTex, Tex, Text, config
+from manim import FadeOut, MarkupText, MathTex, Scene, SingleStringMathTex, Tex, Text, config
 
 from explainer.voice import VOICE_MINE, tts
 from explainer.words import estimate_words, load_words, norm
 
-SERIF_FONTS = ("Palatino", "TeX Gyre Pagella", "P052")
+FONTS_DIR = Path(__file__).resolve().parent / "fonts"
+SERIF = "TeX Gyre Pagella"
+SANS = "Inter"
+MONO = "JetBrains Mono"
 
 
-def first_font(*names):
+def register_fonts():
     import manimpango
 
-    installed = set(manimpango.list_fonts())
-    return next((name for name in names if name in installed), "serif")
+    for font in sorted(FONTS_DIR.glob("*.[ot]tf")):
+        manimpango.register_font(str(font))
 
 
-SERIF = first_font(*SERIF_FONTS)
+register_fonts()
+Text.set_default(font=SANS)
+MarkupText.set_default(font=SANS)
 SAFE_MARGIN = 0.5
 MIN_FONT_SIZE = 24
 

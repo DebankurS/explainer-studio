@@ -299,6 +299,13 @@ Chosen by ear: **v1 trained_3000** for personal videos and **Chatterbox** for pu
 - **Contact-sheet check:** `ffmpeg -i video.mp4 -vf "fps=1/5,scale=640:-1,tile=3x3" sheet_%02d.png`.
 - `--disable_caching` avoids stale partial movies when only the audio changed.
 
+### Fonts
+
+Videos use only the fonts in `explainer/fonts/`: Inter (sans), TeX Gyre Pagella and Pagella Math (serif and math; a Palatino clone) and JetBrains Mono (mono). A font named in a scene but missing on the render machine is replaced without an error (Pango warns; Chrome doesn't), so system fonts such as Palatino, Helvetica Neue or Menlo, which only macOS has, made remote renders look different.
+
+- **Manim:** `explainer.manim_style` registers every file with `manimpango.register_font` on import and sets `Text` and `MarkupText` to Inter by default; `SERIF`, `SANS` and `MONO` hold the family names.
+- **Remotion:** `make new` and `make voiceover` copy the files into `public/fonts/`; `src/fonts.ts` loads them with the `FontFace` API inside `delayRender`, so no frame renders before they're ready, and exports `SANS`, `SERIF`, `MONO` and `MATH`.
+
 ### Remote rendering (`where=remote`)
 
 `make render video=<n> where=remote` calls `scripts/compute.sh render`, which uses the same SSH host as narration (`GPU_HOST`; a WSL2 instance works the same way):

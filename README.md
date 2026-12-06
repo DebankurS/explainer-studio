@@ -263,6 +263,7 @@ This project's code is released under the **[MIT License](LICENSE)**: use, modif
 | DeepFilterNet | MIT / Apache-2.0 | ✅ |
 | Resemblyzer | Apache-2.0 | ✅ |
 | Manim | MIT | ✅ |
+| Bundled fonts: Inter, JetBrains Mono / TeX Gyre Pagella | SIL Open Font License / GUST Font License | ✅ |
 | Remotion (optional style) | Remotion Licence | ✅ free for individuals and companies of up to 3 people; bigger companies need a paid licence |
 
 For monetised videos, use Kokoro or Chatterbox (set as `EXPLAINER_PUBLISH_VOICE`). Voice recordings, clips, and checkpoints are excluded by `.gitignore`; never publish them. They're personal biometric data.

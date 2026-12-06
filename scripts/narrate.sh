@@ -75,9 +75,10 @@ case "$TARGET" in
   *.md)
     uv run --project "$REPO" explainer assemble "$TARGET" $PUBLISH
     if [[ -f "$VIDEO_DIR/package.json" ]]; then
-      mkdir -p "$VIDEO_DIR/public"
+      mkdir -p "$VIDEO_DIR/public/fonts"
+      cp "$REPO"/explainer/fonts/*.{otf,ttf} "$VIDEO_DIR/public/fonts/"
       cp "$VIDEO_DIR/out/voiceover.wav" "$VIDEO_DIR/out/timeline.json" "$VIDEO_DIR/out/captions.json" "$VIDEO_DIR/public/"
-      echo "copied voiceover.wav, timeline.json, captions.json into public/"
+      echo "copied voiceover.wav, timeline.json, captions.json and the bundled fonts into public/"
     fi
     ;;
 esac

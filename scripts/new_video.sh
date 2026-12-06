@@ -48,7 +48,8 @@ case "$STYLE" in
     cp -R "$REPO/templates/remotion/." "$DIR/"
     sed -i.bak "s/NAME/$NAME/g" "$DIR/package.json" && rm "$DIR/package.json.bak"
     sed -e "s/TITLE/$NAME/" "$REPO/templates/voiceover/script.md" > "$DIR/script.md"
-    mkdir -p "$DIR/public"
+    mkdir -p "$DIR/public/fonts"
+    cp "$REPO"/explainer/fonts/*.{otf,ttf} "$DIR/public/fonts/"
     (cd "$DIR" && npm install --no-fund --no-audit --loglevel=error)
     echo "created videos/$NAME (Remotion project + script.md)"
     echo "next:"

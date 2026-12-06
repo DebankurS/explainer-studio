@@ -16,7 +16,7 @@ Follow this after the outline is approved (`AGENTS.md` → "Make a video"). It's
   ```
 - Keep the animation time inside a block shorter than the line (about 2.6 words per second).
 - `Text(..., disable_ligatures=True)` always, and `MathTex` for math (never Unicode subscripts in `Text`).
-- For a serif font, use `SERIF` from `explainer.manim_style` (Palatino, or its clone TeX Gyre Pagella where Palatino isn't installed), never a font name: a missing font is silently replaced, so a remote render would look different.
+- **Fonts:** text defaults to the bundled Inter. For other faces use `SERIF` (TeX Gyre Pagella, a Palatino clone) or `MONO` (JetBrains Mono) from `explainer.manim_style`, never a font name: a font that isn't installed is silently replaced, so the video would look different on another machine.
 - Lay out rows with `VGroup(...).arrange(RIGHT, buff=...)`, never fixed x positions.
 - **Layout minimums:** text inside a 0.5-unit safe margin, `font_size` 24+ (titles 48+, body 32+) after `.scale()`. Drafts print a `layout [...]` warning for each violation.
 
