@@ -3,7 +3,7 @@
 ## Unreleased
 
 ### Remote rendering
-- Python is pinned (3.13 for the main project, 3.12 for the GPU engines) with `requires-python` and `.python-version`. Without the pin, uv could pick Python 3.14, for which Manim's text library has no prebuilt wheel, so installs failed on hosts without the Pango build headers.
+- Python is pinned (3.13 for the main project, 3.12 for the GPU engines) with `requires-python` in each `pyproject.toml`. Without the pin, uv could pick Python 3.14, for which Manim's text library has no prebuilt wheel, so installs failed on hosts without the Pango build headers.
 - Scripts run Python only through `uv run`; the Makefile and scripts stop with an install link when `uv` is missing, locally or on the GPU host.
 - Narration retries failed lines with new takes, up to `NARRATE_RETRIES` times (default 2), before reporting them. Kokoro failures still stop at once, since rerunning gives the same audio.
 - Narration and checking show progress bars (generate, trim, timings, verify) instead of one line per sentence.

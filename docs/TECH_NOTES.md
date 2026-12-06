@@ -49,7 +49,7 @@ make record ─► sessions/NN/<take>.wav (+ .qc.json) ─process.py─► clips
 |---|---|---|
 | macOS | 27.2.1 | local machine |
 | uv | 0.13.5 | both |
-| Python | 3.13 (local machine and remote renders), 3.12 (GPU-host engines) | uv-managed, pinned by `requires-python` and `.python-version`; scripts call Python only through `uv run` and stop with an install link when `uv` is missing |
+| Python | 3.13 (local machine and remote renders), 3.12 (GPU-host engines) | uv-managed, pinned by `requires-python` in each `pyproject.toml`; scripts call Python only through `uv run` and stop with an install link when `uv` is missing |
 | Manim Community | 0.22.1 | local machine |
 | numpy | 2.5.5 | local machine |
 | TeX Live (MacTeX) | 2026, pdfTeX 1.40.29 | local machine |
