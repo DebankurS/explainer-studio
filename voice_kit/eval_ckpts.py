@@ -17,7 +17,7 @@ DATASET = os.environ.get("VK_DATASET", "mine")
 CKPTS = ROOT / "ckpts" / DATASET
 VOCAB = ROOT / "train_data" / f"{DATASET}_pinyin" / "vocab.txt"
 OUT = ROOT / "generated" / "eval" / DATASET
-REF_IDS = ["s02", "s05"]
+REF_IDS = os.environ.get("VK_REFS", "s02+s05").split("+")
 TUNED = {"nfe_step": 64, "cfg_strength": 1.5}
 LINES = [
     "Each token's embedding gets multiplied by a matrix, called the query matrix, W Q. "
@@ -56,8 +56,9 @@ def checkpoints():
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
     encoder = VoiceEncoder()
-    real = [sf.read(p)[0] for p in sorted(CLIPS.glob("s*.wav"))]
-    real_sr = sf.info(next(CLIPS.glob("s*.wav"))).samplerate
+    scripted = [CLIPS / r["file"] for r in csv.DictReader(open(CLIPS / "manifest.csv")) if r["status"] == "OK"]
+    real = [sf.read(p)[0] for p in scripted]
+    real_sr = sf.info(scripted[0]).samplerate
     centroid = np.mean([encoder.embed_utterance(preprocess_wav(w, real_sr)) for w in real], axis=0)
     centroid /= np.linalg.norm(centroid)
     real_pitch = float(np.median([pitch_spread(w, real_sr) for w in real]))

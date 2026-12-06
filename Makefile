@@ -37,7 +37,7 @@ help:
 	@echo "  make voice-process                 recording sessions -> clips"
 	@echo "  make train version=v2 [epochs=300] sync clips + start fine-tuning in the background"
 	@echo "  make train-status version=v2       GPU usage, latest update, saved checkpoints"
-	@echo "  make train-eval version=v2 ckpts=\"1800 2400 3000\"   export + score; samples copied to voice_kit/generated/eval/"
+	@echo "  make train-eval version=v2 ckpts=\"1800 2400 3000\" [refs=02_s02+02_s05]   export + score; samples copied to voice_kit/generated/eval/"
 	@echo "Code"
 	@echo "  make lint | make format | make check"
 
@@ -121,9 +121,9 @@ train-status:
 train-eval:
 	$(NEED_VERSION)
 	@[ -n "$(ckpts)" ] || { echo "usage: make train-eval version=$(version) ckpts=\"1800 2400 3000\""; exit 1; }
-	$(COMPUTE_SH) eval $(version) $(ckpts)
+	$(if $(refs),VK_REFS=$(refs),) $(COMPUTE_SH) eval $(version) $(ckpts)
 	$(COMPUTE_SH) fetch $(version)
-	@echo "samples: voice_kit/generated/eval/mine_$(version)/ (listen, then set EXPLAINER_VOICE=mine:ft$(version)-<N>:s02+s05:tuned)"
+	@echo "samples: voice_kit/generated/eval/mine_$(version)/ (listen, then set EXPLAINER_VOICE=mine:ft$(version)-<N>:$(or $(refs),s02+s05):tuned)"
 
 redo:
 	@[ -n "$(video)" ] && [ -n "$(match)" ] || { echo "usage: make redo video=<name> match=\"<phrase>\" [publish=1]"; exit 1; }

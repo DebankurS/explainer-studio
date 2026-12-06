@@ -78,7 +78,7 @@ ssh_status() {
 ssh_eval() {
   local version="$1"
   shift
-  ssh_remote "VK_DATASET=mine_$version uv run python export_trained.py $* && VK_DATASET=mine_$version uv run python eval_ckpts.py ${*/#/trained_}"
+  ssh_remote "VK_DATASET=mine_$version VK_REFS=${VK_REFS:-s02+s05} uv run python export_trained.py $* && VK_DATASET=mine_$version VK_REFS=${VK_REFS:-s02+s05} uv run python eval_ckpts.py ${*/#/trained_}"
 }
 
 ssh_fetch() {

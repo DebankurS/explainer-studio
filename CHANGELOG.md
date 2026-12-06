@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Evaluation references
+- `make train-eval … refs=<id>+<id>` chooses the reference clips; they were hard-coded to session 01's `s02+s05`. Scoring compares against the verified scripted clips in the manifest instead of files named `s*.wav`, so sessions after 01 work.
+
 ### Deterministic clip checks
 - Machine-specific notes live in `AGENTS.local.md` (git-ignored), which `AGENTS.md` tells every agent to read first; Claude Code users symlink `CLAUDE.local.md` to it.
 - `CLAUDE.md` is now a symlink to `AGENTS.md`, so every agent reads the same file. Its two Claude-specific lines (the skills and `CLAUDE.local.md`) moved into `AGENTS.md`'s "Where things are" table.
