@@ -19,7 +19,8 @@ with open("clips/metadata.csv", "w") as f:
 print(f"{sys.argv[1]}: {len(rows)} clips, {sum(float(r['duration']) for r in rows) / 60:.1f} minutes")
 EOF
 
-uv run python .venv/lib/python3.12/site-packages/f5_tts/train/datasets/prepare_csv_wavs.py \
+PREP_SCRIPT="$(uv run python -c "from importlib.resources import files; print(files('f5_tts') / 'train/datasets/prepare_csv_wavs.py')")"
+uv run python "$PREP_SCRIPT" \
   clips/metadata.csv "train_data/${NAME}_pinyin" | tail -3
 
 nohup uv run f5-tts_finetune-cli --exp_name F5TTS_v1_Base --dataset_name "$NAME" --finetune --tokenizer pinyin \

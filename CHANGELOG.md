@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Local CUDA backend
+- Added `COMPUTE=local` in `scripts/compute.sh` so Linux machines with an NVIDIA GPU can run narration, training (`make train`, `make train-status`), and evaluation (`make train-eval`) directly in `voice_kit/` without `GPU_HOST` or SSH.
+- `make deploy-gpu` (`COMPUTE=local`) sets up the local worker and engine environments in `voice_kit/`, fetches the F5 vocabulary, builds `whisper.cpp` if `whisper-cli` is not yet installed, and verifies the detected CUDA device.
+- Removed hard-coded `python3.12` paths in `scripts/compute.sh` and `voice_kit/train.sh` in favour of dynamic `sysconfig` / `importlib.resources` lookups.
+
 ## 0.10.1 (2026-12-07)
 
 ### Pronunciations

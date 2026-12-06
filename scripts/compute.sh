@@ -32,6 +32,45 @@ ssh_remote() {
   ssh "$GPU_HOST" "$(ssh_env) cd $GPU_DIR && $1"
 }
 
+setup_worker_script() {
+  cat <<'SETUP'
+set -euo pipefail
+command -v uv > /dev/null || { echo "uv is not installed on this machine: https://docs.astral.sh/uv/getting-started/installation/" >&2; exit 1; }
+cd "${1/#\~/$HOME}"
+uv sync --quiet
+for e in engines/*/; do (cd "$e" && uv sync --quiet); done
+LIB="$(uv run python -c "from pathlib import Path; import sysconfig; print(Path(sysconfig.get_path('purelib')).parent)")"
+[[ -e "$LIB/data" ]] || ln -s "$PWD/train_data" "$LIB/data"
+[[ -e "$LIB/ckpts" ]] || ln -s "$PWD/ckpts" "$LIB/ckpts"
+VOCAB=train_data/Emilia_ZH_EN_pinyin/vocab.txt
+[[ -f "$VOCAB" ]] || uv run python -c "from cached_path import cached_path; import shutil; shutil.copy(cached_path('hf://SWivid/F5-TTS/F5TTS_v1_Base/vocab.txt'), '$VOCAB')"
+if ! command -v whisper-cli > /dev/null && [[ ! -x whisper.cpp/build/bin/whisper-cli ]]; then
+  command -v cmake > /dev/null || { echo "cmake is missing; install it (Ubuntu: sudo apt install cmake build-essential)" >&2; exit 1; }
+  if [[ ! -d whisper.cpp ]]; then
+    echo "whisper.cpp: cloning"
+    git clone -q --depth 1 https://github.com/ggml-org/whisper.cpp
+  fi
+  CUDA=OFF
+  for d in /usr/local/cuda/bin /usr/lib/wsl/lib; do [[ -d "$d" ]] && PATH="$PATH:$d"; done
+  command -v nvcc > /dev/null && CUDA=ON
+  LOG="$PWD/whisper-build.log"
+  echo "whisper.cpp: building whisper-cli (CUDA $CUDA; about 10 minutes with CUDA), also logged to $LOG"
+  if ! { cmake -S whisper.cpp -B whisper.cpp/build -DGGML_CUDA=$CUDA -DCMAKE_BUILD_TYPE=Release && cmake --build whisper.cpp/build -j --config Release --target whisper-cli; } 2>&1 | tee "$LOG"; then
+    echo "whisper.cpp: build failed; full log in $LOG" >&2
+    exit 1
+  fi
+  echo "whisper.cpp: built"
+fi
+WM=models/ggml-large-v3-turbo.bin
+if [[ ! -f "$WM" ]]; then
+  echo "whisper model: downloading ggml-large-v3-turbo.bin (1.6 GB)"
+  curl -fL --progress-bar -o "$WM.part" https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo.bin
+  mv "$WM.part" "$WM"
+fi
+uv run python device.py
+SETUP
+}
+
 ssh_setup() {
   local engines=()
   for d in "$REPO"/gpu/engines/*/; do engines+=("$(basename "$d")"); done
@@ -44,41 +83,7 @@ ssh_setup() {
   if [[ -f "$VK/clips/manifest.csv" ]]; then
     rsync -a --delete "$VK/clips/" "$GPU_HOST:$GPU_DIR/clips/"
   fi
-  ssh "$GPU_HOST" "$(ssh_env) bash -s -- $GPU_DIR" <<'REMOTE'
-set -euo pipefail
-command -v uv > /dev/null || { echo "uv is not installed on the GPU host: https://docs.astral.sh/uv/getting-started/installation/" >&2; exit 1; }
-cd "${1/#\~/$HOME}"
-uv sync --quiet
-for e in engines/*/; do (cd "$e" && uv sync --quiet); done
-LIB=.venv/lib/python3.12
-[[ -e $LIB/data ]] || ln -s "$PWD/train_data" $LIB/data
-[[ -e $LIB/ckpts ]] || ln -s "$PWD/ckpts" $LIB/ckpts
-VOCAB=train_data/Emilia_ZH_EN_pinyin/vocab.txt
-[[ -f $VOCAB ]] || uv run python -c "from cached_path import cached_path; import shutil; shutil.copy(cached_path('hf://SWivid/F5-TTS/F5TTS_v1_Base/vocab.txt'), '$VOCAB')"
-if [[ ! -x whisper.cpp/build/bin/whisper-cli ]]; then
-  if [[ ! -d whisper.cpp ]]; then
-    echo "whisper.cpp: cloning"
-    git clone -q --depth 1 https://github.com/ggml-org/whisper.cpp
-  fi
-  CUDA=OFF
-  for d in /usr/local/cuda/bin /usr/lib/wsl/lib; do [[ -d $d ]] && PATH="$PATH:$d"; done
-  command -v nvcc > /dev/null && CUDA=ON
-  LOG="$PWD/whisper-build.log"
-  echo "whisper.cpp: building whisper-cli (CUDA $CUDA; about 10 minutes with CUDA), also logged to $LOG"
-  if ! { cmake -S whisper.cpp -B whisper.cpp/build -DGGML_CUDA=$CUDA -DCMAKE_BUILD_TYPE=Release && cmake --build whisper.cpp/build -j --config Release --target whisper-cli; } 2>&1 | tee "$LOG"; then
-    echo "whisper.cpp: build failed; full log in $LOG" >&2
-    exit 1
-  fi
-  echo "whisper.cpp: built"
-fi
-WM=models/ggml-large-v3-turbo.bin
-if [[ ! -f $WM ]]; then
-  echo "whisper model: downloading ggml-large-v3-turbo.bin (1.6 GB)"
-  curl -fL --progress-bar -o $WM.part https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo.bin
-  mv $WM.part $WM
-fi
-uv run python device.py
-REMOTE
+  setup_worker_script | ssh "$GPU_HOST" "$(ssh_env) bash -s -- $GPU_DIR"
 }
 
 ssh_run_pending() {
@@ -169,6 +174,63 @@ REMOTE
   echo "video: output/$video.mp4"
 }
 
+local_info() {
+  echo "compute: local ($VK; device picked at run time: cuda, mps, then cpu)"
+}
+
+local_setup() {
+  local e
+  mkdir -p "$VK/clips" "$VK/ckpts" "$VK/generated" "$VK/models" "$VK/train_data/Emilia_ZH_EN_pinyin"
+  cp "$REPO"/gpu/{pyproject.toml,uv.lock} "$VK/"
+  ln -sfn "$REPO/explainer" "$VK/explainer"
+  for d in "$REPO"/gpu/engines/*/; do
+    e="$(basename "$d")"
+    mkdir -p "$VK/engines/$e"
+    cp "$REPO"/gpu/engines/"$e"/{pyproject.toml,uv.lock} "$VK/engines/$e/"
+  done
+  setup_worker_script | bash -s -- "$VK"
+}
+
+local_run_pending() {
+  local pending="$1" out="$2"
+  echo "generating locally"
+  mkdir -p "$out"
+  "$VK/run_pending.sh" "$pending" "$out" 2>&1 | { grep --line-buffered -aE "^PROGRESS|Error|error:|warning:" || true; } | progress_bars
+}
+
+local_check() {
+  local pending="$1" raw="$2" out="$3" checked="${2}_checked"
+  PYTHONPATH="$REPO${PYTHONPATH:+:$PYTHONPATH}" "$VK/check_pending.sh" "$pending" "$raw" "$checked" | progress_bars
+  mkdir -p "$out"
+  cp -a "$checked"/. "$out"/
+  rm -rf "$checked"
+}
+
+local_train() {
+  "$VK/train.sh" "$1" "${2:-300}"
+}
+
+local_status() {
+  PATH="$PATH:/usr/lib/wsl/lib" nvidia-smi --query-gpu=utilization.gpu,memory.used,memory.total --format=csv,noheader 2>/dev/null || true
+  tail -c 3000 "$VK/train_mine_$1.log" 2>/dev/null | tr "\r" "\n" | grep -a "update=" | tail -1 || true
+  ls "$VK/ckpts/mine_$1" 2>/dev/null || echo "no checkpoints yet"
+}
+
+local_eval() {
+  local version="$1"
+  shift
+  (cd "$VK" && VK_DATASET="mine_$version" VK_REFS="${VK_REFS:-s02+s05}" uv run python export_trained.py "$@" && VK_DATASET="mine_$version" VK_REFS="${VK_REFS:-s02+s05}" uv run python eval_ckpts.py "${@/#/trained_}")
+}
+
+local_fetch() {
+  :
+}
+
+local_render() {
+  echo "COMPUTE=local already renders locally; run: make render video=$1" >&2
+  exit 1
+}
+
 none_info() {
   echo "compute: none (Kokoro runs locally; set COMPUTE or GPU_HOST in config.env for other engines and training)"
 }
@@ -179,14 +241,16 @@ shift
 case "$COMPUTE" in
   ssh)
     [[ -n "${GPU_HOST:-}" ]] || { echo "COMPUTE=ssh needs GPU_HOST in config.env (any SSH-reachable Linux machine with an NVIDIA GPU)" >&2; exit 1; } ;;
+  local)
+    ;;
   "")
     COMPUTE=none ;;
-  local | kaggle)
+  kaggle)
     [[ "$VERB" == info ]] && { echo "compute: $COMPUTE (not supported yet)"; exit 0; }
-    echo "COMPUTE=$COMPUTE is not supported yet; use COMPUTE=ssh with GPU_HOST" >&2
+    echo "COMPUTE=$COMPUTE is not supported yet; use COMPUTE=local or COMPUTE=ssh with GPU_HOST" >&2
     exit 1 ;;
   *)
-    echo "unknown COMPUTE=$COMPUTE; expected ssh (local and kaggle are planned)" >&2
+    echo "unknown COMPUTE=$COMPUTE; expected local or ssh (kaggle is planned)" >&2
     exit 1 ;;
 esac
 
