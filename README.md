@@ -69,8 +69,8 @@
 
 | | Role | Runs on |
 |---|---|---|
-| **Local machine** | scripts, rendering, the starter voice, recording, transcription, verification | macOS or Linux. Windows through WSL2 is planned in #8; the voice recorder already runs natively on Windows. |
-| **GPU host** (optional) | your own voice: generation and fine-tuning | any Linux machine with an NVIDIA GPU, over SSH, including a Windows PC running Linux in WSL2 (tested in #13). Running both roles on one machine (`COMPUTE=local`) is planned. |
+| **Local machine** | scripts, rendering (by default), the starter voice, recording, transcription, verification | macOS or Linux. Windows through WSL2 is planned in #8; the voice recorder already runs natively on Windows. |
+| **GPU host** (optional) | your own voice: generation and fine-tuning; rendering, when you ask for it with `where=remote` | any Linux machine with an NVIDIA GPU, over SSH, including a Windows PC running Linux in WSL2 (tested in #13). Running both roles on one machine (`COMPUTE=local`) is planned. |
 
 ## Quick start
 
@@ -107,6 +107,15 @@ make deploy-gpu
 
 - `make models training=1` adds the denoiser used for training data.
 - `make deploy-gpu` installs the voice engines on the GPU host and checks the GPU.
+
+**Render on the GPU host too** (optional): `make render video=<n> where=remote` copies the video to the host, renders it there and copies the mp4 back, so your laptop stays free. Rendering uses the CPU, not the GPU, so it isn't always faster; it frees your machine. The host (Linux, or Linux in WSL2 on Windows) needs:
+
+| Style | On the host |
+|---|---|
+| Manim | `uv` and LaTeX: `sudo apt install texlive-latex-extra texlive-fonts-recommended texlive-science dvisvgm` |
+| Remotion | Node.js 20.19+ (nvm works) and the libraries for Remotion's headless browser, which minimal installs such as WSL2's Ubuntu often lack: `sudo apt install libnss3 libdbus-1-3 libatk1.0-0t64 libatk-bridge2.0-0t64 libcups2t64 libgbm1 libasound2t64 libxrandr2 libxkbcommon0 libxfixes3 libxcomposite1 libxdamage1 libpango-1.0-0 libcairo2` (Ubuntu 24.04 names) |
+
+The video is copied to `~/explainer-render` on the host (`RENDER_DIR` in `config.env`).
 
 Then record, train, and switch. See [Your voice](#your-voice).
 
@@ -207,7 +216,7 @@ Two more engines, **Orpheus 3B** (LoRA fine-tuning) and **Dia 1.6B** (zero-shot 
 | `make new name=<n> style=manim\|remotion\|voiceover` | scaffold a new video (without `style=`, it asks) |
 | `make draft video=<n>` | quick preview (Manim: silent 480p; Remotion: quarter size) |
 | `make narrate video=<n>` | generate and verify narration (Manim) |
-| `make render video=<n>` | final 1080p render (Manim or Remotion) |
+| `make render video=<n> [where=remote]` | final 1080p render (Manim or Remotion), here or on the GPU host |
 | `make studio video=<n>` | live Remotion Studio preview |
 | `make sheet video=<n> [every=5]` | contact sheets of the newest render, plus its duration and audio |
 | `make redo video=<n> match="<phrase>"` | new take (new seed) of just the lines containing the phrase; both styles |

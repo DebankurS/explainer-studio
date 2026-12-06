@@ -8,4 +8,4 @@ Follow this after the outline is approved (`AGENTS.md` → "Make a video"). It's
 2. Build scenes in `src/scenes.tsx`: map a phrase to a component (`{match: "softmax", component: Softmax}`); unmatched lines get a word-by-word title. `cue(line, "word", fps)` gives a word's frame. `templates/remotion/` is the reference project.
 3. Animate only with `useCurrentFrame()` and `interpolate()`, never CSS transitions. At 1920×1080: 100 px margins, headlines 84 px+, body 56 px+. `showCaptions: true` in `src/Root.tsx` adds word captions.
 4. `make studio video=<topic>` is a live preview (run it in the background). `make draft video=<topic>`, then 🔍 `make sheet video=<topic>`.
-5. `make render video=<topic>`. 🔍 Sheet it again.
+5. `make render video=<topic>`, plus `where=remote` if the user chose the GPU host (the mp4 is copied back). 🔍 Sheet it again.

@@ -12,6 +12,7 @@ Work through these steps in order. Each 🔍 is a quality gate: a step is done o
 
 1. **Plan the script.**
    - **Style:** use the one the user named. Otherwise ask them to choose from the table in step 2, with a one-line recommendation for their topic; never pick silently.
+   - **Where to render:** if `GPU_HOST` is set in `config.env`, ask whether to render on this machine or on the GPU host (`where=remote`, which keeps this machine free), unless the user already said. Without `GPU_HOST`, render here.
    - Decide the length and the audience.
    - Write the narration first: short paragraphs of 1–4 sentences, one idea each, conversational, about 150 words per minute.
    - **Spell symbols the way they're spoken:** "W Q", "root d k", "x squared". The voice reads text literally.

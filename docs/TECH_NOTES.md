@@ -294,6 +294,17 @@ Chosen by ear: **v1 trained_3000** for personal videos and **Chatterbox** for pu
 - **Contact-sheet check:** `ffmpeg -i video.mp4 -vf "fps=1/5,scale=640:-1,tile=3x3" sheet_%02d.png`.
 - `--disable_caching` avoids stale partial movies when only the audio changed.
 
+### Remote rendering (`where=remote`)
+
+`make render video=<n> where=remote` calls `scripts/compute.sh render`, which uses the same SSH host as narration (`GPU_HOST`; a WSL2 instance works the same way):
+
+1. Copies `pyproject.toml`, `uv.lock`, `explainer/` and `videos/<n>/` to `$RENDER_DIR` (default `~/explainer-render`), leaving out `node_modules/`, `out/`, `media/` and `pending.json`. Narration must already be done; nothing is synthesised there.
+2. **Manim:** `uv sync`, then the same `manim -r 1920,1080 --frame_rate 30` command, with `EXPLAINER_VOICE` and `EXPLAINER_PUBLISH_VOICE` passed through so the scene finds the same narration files. It warns when lines had no narration.
+3. **Remotion:** sources `~/.nvm/nvm.sh` if present, runs `npm ci` when `node_modules` is older than `package-lock.json`, then `npx remotion render`. Remotion downloads its own headless browser on first use.
+4. Copies the mp4 back to where a local render puts it, so `make sheet` works unchanged.
+
+Rendering is CPU-bound in both styles; the host's GPU isn't used.
+
 ## 8. Decision log
 
 | Decision | Why | Alternatives considered |

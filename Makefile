@@ -17,7 +17,7 @@ help:
 	@echo "  make new name=<name> [style=manim]  scaffold videos/<name>/<name>.py (without style=, asks which style)"
 	@echo "  make draft video=<name>            quick 480p preview"
 	@echo "  make narrate video=<name>          generate + verify narration with your configured voice"
-	@echo "  make render video=<name>           final 1080p render"
+	@echo "  make render video=<name> [where=remote]   final 1080p render, here or on GPU_HOST (copied back)"
 	@echo "  make narrate video=<name> fresh=1  regenerate every line"
 	@echo "  make redo video=<name> match=\"<phrase>\"   new take of the lines containing <phrase> (works for both styles)"
 	@echo "Videos (voice-over only, any visual style)"
@@ -71,8 +71,11 @@ narrate:
 	scripts/narrate.sh $(SCENE_FILE) $(SCENE_CLASS)
 
 render:
-	@[ -n "$(video)" ] || { echo "usage: make render video=<name>"; exit 1; }
-ifneq ($(IS_REMOTION),)
+	@[ -n "$(video)" ] || { echo "usage: make render video=<name> [where=local|remote]"; exit 1; }
+	@case "$(or $(where),local)" in local|remote) ;; *) echo "where=$(where): expected local or remote"; exit 1;; esac
+ifeq ($(where),remote)
+	$(COMPUTE_SH) render $(video) $(SCENE_CLASS)
+else ifneq ($(IS_REMOTION),)
 	cd videos/$(video) && npx remotion render Video out/$(video).mp4 --log=error
 else
 	cd videos/$(video) && $(TEX) uv run manim -r 1920,1080 --frame_rate 30 $(video).py $(SCENE_CLASS)

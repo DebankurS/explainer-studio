@@ -14,6 +14,7 @@ usage: scripts/compute.sh <verb> [args]
   status <version>                     GPU usage, latest update, saved checkpoints
   eval <version> <ckpt>...             export and score checkpoints
   fetch <version>                      copy evaluation samples back
+  render <video> [scene_class]         render a narrated video at 1080p on the host, copy the mp4 back
 USAGE
   exit 1
 }
@@ -84,6 +85,44 @@ ssh_eval() {
 ssh_fetch() {
   mkdir -p "$VK/generated/eval/mine_$1"
   rsync -a "$GPU_HOST:$GPU_DIR/generated/eval/mine_$1/" "$VK/generated/eval/mine_$1/"
+}
+
+ssh_render() {
+  local video="$1" scene="${2:-}" dir="${RENDER_DIR:-explainer-render}" src="$REPO/videos/$1"
+  [[ -d "$src" ]] || { echo "no such video: videos/$video" >&2; exit 1; }
+  echo "rendering on $GPU_HOST:$dir"
+  ssh "$GPU_HOST" "mkdir -p $dir/videos/$video"
+  rsync -a "$REPO"/{pyproject.toml,uv.lock,README.md} "$GPU_HOST:$dir/"
+  rsync -a --delete "$REPO/explainer/" "$GPU_HOST:$dir/explainer/"
+  rsync -a --delete --exclude node_modules --exclude out --exclude media --exclude pending.json "$src/" "$GPU_HOST:$dir/videos/$video/"
+  if [[ -f "$src/package.json" ]]; then
+    ssh "$GPU_HOST" "bash -s -- $dir/videos/$video $video" <<'REMOTE'
+set -euo pipefail
+[[ -s "$HOME/.nvm/nvm.sh" ]] && source "$HOME/.nvm/nvm.sh" > /dev/null
+cd "${1/#\~/$HOME}"
+command -v npx > /dev/null || { echo "Node.js 20.19+ is not installed on this host" >&2; exit 1; }
+[[ -f node_modules/.package-lock.json && node_modules/.package-lock.json -nt package-lock.json ]] || npm ci --silent --no-audit --no-fund
+npx remotion render Video "out/$2.mp4" --log=error
+REMOTE
+    mkdir -p "$src/out"
+    rsync -a "$GPU_HOST:$dir/videos/$video/out/$video.mp4" "$src/out/"
+    echo "video: videos/$video/out/$video.mp4"
+  else
+    [[ -n "$scene" ]] || { echo "no NarratedScene class found in videos/$video/$video.py" >&2; exit 1; }
+    ssh "$GPU_HOST" "$(ssh_env)${EXPLAINER_VOICE:+ export EXPLAINER_VOICE='$EXPLAINER_VOICE';}${EXPLAINER_PUBLISH_VOICE:+ export EXPLAINER_PUBLISH_VOICE='$EXPLAINER_PUBLISH_VOICE';} bash -s -- $dir $video $scene" <<'REMOTE'
+set -euo pipefail
+cd "${1/#\~/$HOME}"
+command -v latex > /dev/null || { echo "LaTeX is not installed on this host (Ubuntu: sudo apt install texlive-latex-extra texlive-fonts-recommended texlive-science dvisvgm)" >&2; exit 1; }
+uv sync --quiet
+cd "videos/$2"
+uv run manim -r 1920,1080 --frame_rate 30 --progress_bar none "$2.py" "$3"
+if [[ -s voice/pending.json ]]; then echo "warning: some lines had no narration; run make narrate video=$2 first" >&2; fi
+REMOTE
+    local out="media/videos/$video/1080p30"
+    mkdir -p "$src/$out"
+    rsync -a --exclude partial_movie_files "$GPU_HOST:$dir/videos/$video/$out/" "$src/$out/"
+    echo "video: videos/$video/$out/$scene.mp4"
+  fi
 }
 
 none_info() {
