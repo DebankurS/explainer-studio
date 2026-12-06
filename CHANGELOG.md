@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## 0.10.0 (2026-12-06)
+
+### Pronunciations
+- A pronunciation entry can now give a different spoken form per voice engine: `"vLLM": {"*": "vLLM", "chatterbox": "vee el el em"}`. Kokoro reads vLLM, KV and SGLang correctly as written, and the respellings a Chatterbox clone needs made Kokoro sound choppy. Plain entries (`"GPU": "GPU"`) still apply to every voice. The table now has per-voice entries for vLLM, SGLang, KV, PagedAttention and RadixAttention, and new entries for JSON and KB. Lines whose spoken text changes for a voice are regenerated on the next narration.
+
 ## 0.9.0 (2026-12-06)
 
 ### Pronunciations
