@@ -16,7 +16,7 @@ CLEANUP = $(if $(keep),@echo "kept $(WORK)/ (keep=1)",@scripts/cleanup.sh $(vide
 export PYTHONDONTWRITEBYTECODE := 1
 NEED_VERSION = @[ -n "$(version)" ] || { echo "usage: make $@ version=v2 ..."; exit 1; }
 
-.PHONY: help setup models new draft narrate render voiceover studio sheet redo finish migrate bump session record deploy-gpu voice-process train train-status train-eval lint format check
+.PHONY: help setup models new draft narrate names render voiceover studio sheet redo finish migrate bump session record deploy-gpu voice-process train train-status train-eval lint format check
 
 help:
 	@echo "Setup"
@@ -30,6 +30,7 @@ help:
 	@echo "  make render video=<name> [where=remote] [keep=1]   final 1080p render to output/<name>.mp4, here or on GPU_HOST (copied back),"
 	@echo "                                     then deletes the working files in .work/<name>/ (keep=1 keeps them)"
 	@echo "  make narrate video=<name> fresh=1  regenerate every line"
+	@echo "  make names video=<name>            list names with no pronunciation entry (any style; narrates nothing)"
 	@echo "  make redo video=<name> match=\"<phrase>\"   new take of the lines containing <phrase> (works for both styles)"
 	@echo "Videos (voice-over only, any visual style)"
 	@echo "  make new name=<name> style=voiceover"
@@ -90,6 +91,11 @@ narrate:
 	@[ -z "$(IS_REMOTION)$(wildcard $(WORK)/script.md)" ] || { echo "$(WORK) is narrated from script.md: use make voiceover video=$(video)"; exit 1; }
 	$(if $(fresh),rm -f $(WORK)/voice/*.wav,)
 	scripts/narrate.sh $(SCENE_FILE) $(SCENE_CLASS)
+
+names:
+	@[ -n "$(video)" ] || { echo "usage: make names video=<name>"; exit 1; }
+	$(NEED_WORK)
+	NAMES_ONLY=1 scripts/narrate.sh $(if $(or $(IS_REMOTION),$(wildcard $(WORK)/script.md)),$(WORK)/script.md,$(SCENE_FILE) $(SCENE_CLASS))
 
 render:
 	@[ -n "$(video)" ] || { echo "usage: make render video=<name> [where=local|remote] [keep=1]"; exit 1; }

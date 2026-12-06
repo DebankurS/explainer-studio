@@ -71,11 +71,13 @@ def terms(voice_dir):
     if not found:
         return 0
     print(
-        f"{len(found)} terms have no entry in {PRONUNCIATIONS_FILE.name}; listen to them, then add the spoken form"
-        f" (or the term itself if it sounds right): {', '.join(sorted(found))}",
+        f"{len(found)} names have no entry in explainer/{PRONUNCIATIONS_FILE.name}: {', '.join(sorted(found))}\n"
+        'Add each one before narrating: the spoken form if the voice would misread it ("vLLM": "vee el el em"),'
+        ' or the name itself if it reads fine ("GPU": "GPU"). Ask the user about names you don\'t know how to say.'
+        " Nothing was narrated.",
         file=sys.stderr,
     )
-    return 0
+    return 1
 
 
 def main(argv=None):
@@ -102,7 +104,7 @@ def main(argv=None):
     p.add_argument("voice_dir", type=Path, help=".work/<name>/voice")
     p = sub.add_parser("level", help=f"level every narrated line to {TARGET_LUFS:g} LUFS with ffmpeg loudnorm")
     p.add_argument("voice_dir", type=Path, help=".work/<name>/voice")
-    p = sub.add_parser("terms", help="list acronyms and mixed-case names in the narration that have no pronunciation entry")
+    p = sub.add_parser("terms", help="stop narration when acronyms or mixed-case names have no pronunciation entry")
     p.add_argument("voice_dir", type=Path, help=".work/<name>/voice")
     args = parser.parse_args(argv)
     if args.command == "terms":

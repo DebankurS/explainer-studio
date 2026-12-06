@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## 0.9.0 (2026-12-06)
+
+### Pronunciations
+- The agent writing a video now fills in pronunciations; you don't edit `explainer/pronunciations.json` yourself. `make names video=<n>` lists the script's acronyms and mixed-case names that have no entry, without narrating anything, so the agent can add them before handing the script over and you can run narration and rendering on your own. If a name is still missing, `make narrate` and `make voiceover` stop before generating anything, instead of warning after narrating.
+
 ## 0.8.3 (2026-12-06)
 
 ### Remote rendering

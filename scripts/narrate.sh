@@ -37,6 +37,15 @@ while :; do
     *.md) uv run --project "$REPO" explainer collect "$TARGET" $PUBLISH ;;
     *) usage ;;
   esac
+  if [[ $attempt -eq 0 ]] && ! uv run --project "$REPO" explainer terms "$VOICE"; then
+    rm -f "$PENDING"
+    exit 1
+  fi
+  if [[ -n "${NAMES_ONLY:-}" ]]; then
+    rm -f "$PENDING"
+    echo "every name has a pronunciation entry; nothing was narrated"
+    exit 0
+  fi
   if [[ ! -f "$PENDING" ]]; then
     [[ $attempt -eq 0 ]] && echo "all narration already cached"
     break
@@ -68,7 +77,6 @@ while :; do
   echo "retrying the lines that failed with a new take (retry $attempt of $RETRIES)"
   uv run --project "$REPO" explainer retake-failed "$VOICE" "$PENDING" "$FAILED"
 done
-uv run --project "$REPO" explainer terms "$VOICE"
 uv run --project "$REPO" explainer level "$VOICE"
 uv run --project "$REPO" explainer words "$VOICE"
 
