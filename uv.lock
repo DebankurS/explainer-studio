@@ -195,6 +195,7 @@ dependencies = [
     { name = "kokoro-onnx" },
     { name = "manim" },
     { name = "pyloudnorm" },
+    { name = "scipy" },
     { name = "sounddevice" },
     { name = "soundfile" },
 ]
@@ -209,6 +210,7 @@ requires-dist = [
     { name = "kokoro-onnx", specifier = ">=0.6.1" },
     { name = "manim", specifier = ">=0.22.1" },
     { name = "pyloudnorm", specifier = ">=0.2.0" },
+    { name = "scipy", specifier = ">=1.13" },
     { name = "sounddevice", specifier = ">=0.5.6" },
     { name = "soundfile", specifier = ">=0.14.0" },
 ]
