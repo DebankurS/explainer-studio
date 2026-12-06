@@ -7,6 +7,17 @@ from manim import FadeOut, MathTex, Scene, SingleStringMathTex, Tex, Text, confi
 from explainer.voice import VOICE_MINE, tts
 from explainer.words import estimate_words, load_words, norm
 
+SERIF_FONTS = ("Palatino", "TeX Gyre Pagella", "P052")
+
+
+def first_font(*names):
+    import manimpango
+
+    installed = set(manimpango.list_fonts())
+    return next((name for name in names if name in installed), "serif")
+
+
+SERIF = first_font(*SERIF_FONTS)
 SAFE_MARGIN = 0.5
 MIN_FONT_SIZE = 24
 

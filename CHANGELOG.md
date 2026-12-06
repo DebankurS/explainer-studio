@@ -10,6 +10,7 @@
 - `make render video=<n> where=remote` renders on the GPU host (any SSH host, including Linux in WSL2) and copies the mp4 back, so the local machine stays free. Without `where=`, rendering stays local. Each render runs in a fresh folder on the host, deleted afterwards (stateless); only uv's and npm's download caches persist. `RENDER_DIR` in `config.env` sets the parent folder.
 - Narration made on the GPU host is also trimmed, timed and verified there (`compute.sh check`), instead of running Whisper on the local machine. `make deploy-gpu` builds whisper.cpp on the host (with CUDA when `nvcc` is found) and downloads its model. Kokoro narration is still checked locally.
 - Agents ask where to render when `GPU_HOST` is set, unless the user already said.
+- `explainer.manim_style.SERIF` picks Palatino where it's installed and its clone TeX Gyre Pagella elsewhere (Linux hosts get it with LaTeX). The attention example and the banner use it instead of naming Palatino, which Linux replaced with a default font, about 80 warnings per render.
 - Remote Manim renders check for the Pango and Cairo headers before installing, and name the packages when they're missing: `manimpango` publishes no Linux wheels and compiles on install.
 - The README lists what the host needs for each style, including the headless-browser libraries a minimal WSL2 Ubuntu lacks.
 - The agent-docs review on PRs runs again when the `recheck-docs` label is added; it still doesn't run on every push.
