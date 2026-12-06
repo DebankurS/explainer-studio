@@ -12,7 +12,6 @@ Work through these steps in order. Each 🔍 is a quality gate: a step is done o
 
 1. **Plan the script.**
    - **Style:** use the one the user named. Otherwise ask them to choose from the table in step 2, with a one-line recommendation for their topic; never pick silently.
-   - **Where to render:** if `GPU_HOST` is set in `config.env`, ask whether to render on this machine or on the GPU host (`where=remote`, which keeps this machine free), unless the user already said. Without `GPU_HOST`, render here.
    - Decide the length and the audience.
    - Write the narration first: short paragraphs of 1–4 sentences, one idea each, conversational, about 150 words per minute.
    - **Spell symbols the way they're spoken:** "W Q", "root d k", "x squared". The voice reads text literally.
@@ -26,7 +25,7 @@ Work through these steps in order. Each 🔍 is a quality gate: a step is done o
    | **Voice-over** | `voiceover.wav`, `timeline.json`, `subtitles.srt`, `captions.json` | slides, screen recordings, visuals made elsewhere | [`docs/agents/voiceover.md`](docs/agents/voiceover.md) |
 
 3. **Fix individual lines.** The same text always produces the same audio, so rerunning changes nothing.
-   - **Bad take:** narration already gives a line that fails verification up to two new takes by itself (`NARRATE_RETRIES`). For a line that still fails, or that passed but sounds wrong, `make redo video=<topic> match="<phrase>"` gives it a new take.
+   - **Bad take:** `make redo video=<topic> match="<phrase>"` gives a line a new take (narration already retries failed lines itself).
    - **Mispronounced word:** reword it or spell it phonetically, then narrate again.
    - **Everything:** add `fresh=1`.
    - Kokoro (the default voice) is deterministic: reword instead of redoing.
