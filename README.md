@@ -112,7 +112,7 @@ make deploy-gpu
 
 | Style | On the host |
 |---|---|
-| Manim | `uv` and LaTeX: `sudo apt install texlive-latex-extra texlive-fonts-recommended texlive-science dvisvgm` |
+| Manim | `uv`, LaTeX, and the Pango and Cairo headers (Manim's text library has no Linux wheels, so it compiles on first install): `sudo apt install texlive-latex-extra texlive-fonts-recommended texlive-science dvisvgm libpango1.0-dev libcairo2-dev pkg-config` |
 | Remotion | Node.js 20.19+ (nvm works) and the libraries for Remotion's headless browser, which minimal installs such as WSL2's Ubuntu often lack: `sudo apt install libnss3 libdbus-1-3 libatk1.0-0t64 libatk-bridge2.0-0t64 libcups2t64 libgbm1 libasound2t64 libxrandr2 libxkbcommon0 libxfixes3 libxcomposite1 libxdamage1 libpango-1.0-0 libcairo2` (Ubuntu 24.04 names) |
 
 Each render runs in a fresh folder under `~/explainer-render` on the host (`RENDER_DIR` in `config.env`) that is deleted afterwards, so the host keeps no render state between runs.

@@ -3,13 +3,14 @@
 ## Unreleased
 
 ### Remote rendering
-- Python is pinned (3.13 for the main project, 3.12 for the GPU engines) with `requires-python` in each `pyproject.toml`. Without the pin, uv could pick Python 3.14, for which Manim's text library has no prebuilt wheel, so installs failed on hosts without the Pango build headers.
+- Python is pinned (3.13 for the main project, 3.12 for the GPU engines) with `requires-python` in each `pyproject.toml`. Without the pin, uv picked whichever Python was newest on the machine, so environments differed between hosts.
 - Scripts run Python only through `uv run`; the Makefile and scripts stop with an install link when `uv` is missing, locally or on the GPU host.
 - Narration retries failed lines with new takes, up to `NARRATE_RETRIES` times (default 2), before reporting them. Kokoro failures still stop at once, since rerunning gives the same audio.
 - Narration and checking show progress bars (generate, trim, timings, verify) instead of one line per sentence.
 - `make render video=<n> where=remote` renders on the GPU host (any SSH host, including Linux in WSL2) and copies the mp4 back, so the local machine stays free. Without `where=`, rendering stays local. Each render runs in a fresh folder on the host, deleted afterwards (stateless); only uv's and npm's download caches persist. `RENDER_DIR` in `config.env` sets the parent folder.
 - Narration made on the GPU host is also trimmed, timed and verified there (`compute.sh check`), instead of running Whisper on the local machine. `make deploy-gpu` builds whisper.cpp on the host (with CUDA when `nvcc` is found) and downloads its model. Kokoro narration is still checked locally.
 - Agents ask where to render when `GPU_HOST` is set, unless the user already said.
+- Remote Manim renders check for the Pango and Cairo headers before installing, and name the packages when they're missing: `manimpango` publishes no Linux wheels and compiles on install.
 - The README lists what the host needs for each style, including the headless-browser libraries a minimal WSL2 Ubuntu lacks.
 - The agent-docs review on PRs runs again when the `recheck-docs` label is added; it still doesn't run on every push.
 
