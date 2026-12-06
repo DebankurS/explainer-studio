@@ -6,7 +6,17 @@ from pathlib import Path
 import soundfile as sf
 
 from explainer.loudness import TARGET_LUFS, level_dir
-from explainer.voice import VOICE_MINE, VOICE_PUBLISH, assemble, collect, parse_script, retake, retake_keys
+from explainer.voice import (
+    PRONUNCIATIONS_FILE,
+    VOICE_MINE,
+    VOICE_PUBLISH,
+    assemble,
+    collect,
+    parse_script,
+    retake,
+    retake_keys,
+    unlisted_terms,
+)
 from explainer.words import ensure_words, load_words, whisper_available
 
 
@@ -50,6 +60,20 @@ def level(voice_dir):
     return 0
 
 
+def terms(voice_dir):
+    lines_path = voice_dir / "lines.json"
+    lines = json.loads(lines_path.read_text()) if lines_path.exists() else []
+    found = unlisted_terms(lines)
+    if not found:
+        return 0
+    print(
+        f"{len(found)} terms have no entry in {PRONUNCIATIONS_FILE.name}; listen to them, then add the spoken form"
+        f" (or the term itself if it sounds right): {', '.join(sorted(found))}",
+        file=sys.stderr,
+    )
+    return 0
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="explainer", description="Voice-over tools for narrated videos")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -74,7 +98,11 @@ def main(argv=None):
     p.add_argument("voice_dir", type=Path, help="videos/<name>/voice")
     p = sub.add_parser("level", help=f"level every narrated line to {TARGET_LUFS:g} LUFS with ffmpeg loudnorm")
     p.add_argument("voice_dir", type=Path, help="videos/<name>/voice")
+    p = sub.add_parser("terms", help="list acronyms and mixed-case names in the narration that have no pronunciation entry")
+    p.add_argument("voice_dir", type=Path, help="videos/<name>/voice")
     args = parser.parse_args(argv)
+    if args.command == "terms":
+        return terms(args.voice_dir)
     if args.command == "level":
         return level(args.voice_dir)
     if args.command == "words":

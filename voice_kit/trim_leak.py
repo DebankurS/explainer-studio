@@ -8,13 +8,13 @@ import soundfile as sf
 from process import norm_words, similarity, transcribe_words
 
 
-def leak_start(wav_path, text, probe=3, max_skip=12):
+def leak_start(wav_path, texts, probe=3, max_skip=12):
     words = transcribe_words(wav_path)
-    target = norm_words(text)[:probe]
+    targets = [norm_words(t)[:probe] for t in texts]
     best = (0.0, 0)
     for j in range(min(max_skip, len(words))):
         cand = [w["w"] for w in words[j : j + probe]]
-        score = similarity(target, cand)
+        score = max(similarity(target, cand) for target in targets)
         if score > best[0] + 1e-9:
             best = (score, j)
     score, j = best
@@ -37,7 +37,7 @@ def main(items_path, src_dir, dst_dir):
         src = Path(src_dir) / f"{item['key']}.wav"
         dst = Path(dst_dir) / f"{item['key']}.wav"
         shutil.copyfile(src, dst)
-        start = leak_start(dst, item["text"])
+        start = leak_start(dst, {item["text"], item.get("line", item["text"])})
         if start is not None:
             trim(dst, start)
         print(f"PROGRESS trim {i} {len(items)}", flush=True)

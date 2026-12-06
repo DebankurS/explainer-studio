@@ -16,6 +16,7 @@ LOCAL_ENGINES = ("kokoro",)
 STARTER_VOICE = "kokoro:af_heart"
 WORDS_PER_SECOND = 2.6
 PAUSE = re.compile(r"^\[pause\s+([0-9.]+)\s*s?\]$", re.IGNORECASE)
+PRONUNCIATIONS_FILE = Path(__file__).resolve().with_name("pronunciations.json")
 
 
 def load_config():
@@ -46,6 +47,37 @@ def voice_item(voice):
 
 
 DEFAULT_SEED = 42
+
+
+def load_pronunciations(path=PRONUNCIATIONS_FILE):
+    table = json.loads(Path(path).read_text()) if Path(path).exists() else {}
+    return table
+
+
+PRONUNCIATIONS = load_pronunciations()
+
+
+JARGON = re.compile(
+    r"(?<!\w)(?:[A-Z]{2,}[A-Za-z0-9]*|[a-z]+[A-Z][A-Za-z0-9]*|[A-Z][a-z]+[A-Z][A-Za-z0-9]*|[A-Za-z]+[0-9][A-Za-z0-9]*)(?!\w)"
+)
+
+
+def unlisted_terms(lines, table=None):
+    table = PRONUNCIATIONS if table is None else table
+    found = {}
+    for line in lines:
+        for term in JARGON.findall(line):
+            if term not in table and term.removesuffix("s") not in table:
+                found.setdefault(term, line)
+    return found
+
+
+def spoken_text(text, table=None):
+    table = PRONUNCIATIONS if table is None else table
+    if not table:
+        return text
+    pattern = r"(?<!\w)(" + "|".join(re.escape(w) for w in sorted(table, key=len, reverse=True)) + r")(s?)(?!\w)"
+    return re.sub(pattern, lambda m: table[m.group(1)] + m.group(2), text)
 
 
 def load_takes(voice_dir):
@@ -84,7 +116,8 @@ def tts(text, voice, voice_dir):
     voice_dir.mkdir(exist_ok=True)
     record_line(voice_dir, text)
     take = load_takes(voice_dir).get(text, 0)
-    key = line_key(text, voice, take)
+    spoken = spoken_text(text)
+    key = line_key(spoken, voice, take)
     record_key(voice_dir, key, text)
     path = voice_dir / f"{key}.wav"
     if path.exists():
@@ -93,7 +126,9 @@ def tts(text, voice, voice_dir):
     pending = voice_dir / "pending.json"
     items = json.loads(pending.read_text()) if pending.exists() else []
     if all(item["key"] != key for item in items):
-        item = {"key": key, "text": text, **voice_item(voice)}
+        item = {"key": key, "text": spoken, **voice_item(voice)}
+        if spoken != text:
+            item["line"] = text
         if take:
             item["seed"] = DEFAULT_SEED + take
         items.append(item)
@@ -114,7 +149,7 @@ def retake(voice_dir, match, lines):
 
 def retake_keys(voice_dir, items, keys):
     takes = load_takes(voice_dir)
-    texts = [item["text"] for item in items if item["key"] in keys]
+    texts = [item.get("line", item["text"]) for item in items if item["key"] in keys]
     for text in texts:
         takes[text] = takes.get(text, 0) + 1
     save_takes(voice_dir, takes)
@@ -176,7 +211,7 @@ def assemble(script, voice, voice_dir, out_dir, gap=0.6, lead=0.5):
             t += entry["pause"]
             chunks.append(("pause", entry["pause"]))
             continue
-        path = Path(voice_dir) / f"{line_key(entry['text'], voice, takes.get(entry['text'], 0))}.wav"
+        path = Path(voice_dir) / f"{line_key(spoken_text(entry['text']), voice, takes.get(entry['text'], 0))}.wav"
         if not path.exists():
             raise FileNotFoundError(f"no audio for line: {entry['text'][:60]!r}; run scripts/narrate.sh first")
         audio, rate = sf.read(path, dtype="float32")

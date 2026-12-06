@@ -240,6 +240,12 @@ The fine-tuned F5 often starts a line with the end of its reference ("But stick 
 
 Otherwise the file is copied unchanged. In the attention video, 31 of 37 lines were trimmed (by 1.4–2.1 s).
 
+### Pronunciations
+
+`explainer/pronunciations.json` maps a written name to what the voice should say (`"vLLM": "vee el el em"`). `tts()` swaps whole, case-sensitive matches (plus a plural `s`) before a line goes to the engine; the script text stays in `index.json`, `lines.json`, subtitles, captions and word timings. The cache key is built from the spoken text, so changing an entry regenerates exactly the lines that contain it. A pending item whose text was respelled also carries `line`, the original; `trim_leak.py` and `verify.py` accept a match against either, because Whisper usually writes the name ("vLLM"), not the respelling. `explainer terms` (run by `narrate.sh`) lists acronyms, mixed-case names and words with digits that have no entry. An entry that maps a name to itself marks it as checked.
+
+The starting entries were picked by generating each name several ways with a Chatterbox voice and comparing what Whisper heard and how long the name took. Spaced letters ("L L M", 0.8 s) were about twice as slow as the name ("LLM", 0.44 s); "KV" was once heard as "Kiwi", and "SGLang" as "sglank".
+
 ### `verify.py`
 
 When lines fail, `narrate.sh` gives them a new take (`explainer retake-failed`, which bumps the take in `retakes.json`, so the key and seed change) and generates them again, up to `NARRATE_RETRIES` times (default 2). Kokoro is deterministic, so its failures stop at once: reword the line.

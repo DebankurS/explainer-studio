@@ -2,7 +2,13 @@
 
 ## Unreleased
 
-## 0.5.1 (2026-12-06)
+## 0.6.0 (2026-12-06)
+
+### Pronunciations
+- `explainer/pronunciations.json` fixes how the voice says names, for every video. Write "vLLM" in the script and the voice says "vee el el em", while subtitles and captions still show "vLLM". Before, scripts spelled names letter by letter ("V L L M"), which the voice read as choppy separate letters, and every script had to repeat the respelling. It starts with entries for vLLM, SGLang and KV, plus CPU, GPT, GPU, LLM and LRU, which sound right as written.
+- `make narrate` and `make voiceover` list acronyms and mixed-case names in the script that have no entry yet, so you can check them before publishing.
+- Verification accepts what Whisper hears against either the spoken form or the script text, so respelled lines no longer fail. Run `make deploy-gpu` once to update the checks on the GPU host.
+- Changing an entry regenerates only the lines that contain the name.
 
 ### Narration loudness
 - Short narration lines are now levelled to -16 LUFS like the rest. `loudnorm` measures loudness over 3 seconds, so short lines such as "Queries ask." (and some peak-heavy longer ones) could land up to 3.5 LU off target and stand out from their neighbours. Each line is now measured again after `loudnorm` and corrected to within 1 LU, with true peaks held at or below -1.5 dBFS and line lengths unchanged. Lines that are still off target are re-levelled on the next `make narrate`, without regenerating anything; then render again.
