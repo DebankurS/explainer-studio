@@ -138,7 +138,6 @@ ssh_render() {
   if [[ -f "$src/package.json" ]]; then
     [[ -f "$src/public/timeline.json" ]] || { echo "no .work/$video/public/timeline.json: run make voiceover video=$video first" >&2; exit 1; }
     rsync -a "$REPO"/{package.json,tsconfig.json} "$GPU_HOST:$dir/"
-    [[ -f "$REPO/package-lock.json" ]] && rsync -a "$REPO/package-lock.json" "$GPU_HOST:$dir/"
     ssh "$GPU_HOST" "cat > $dir/render.sh" <<'REMOTE'
 set -euo pipefail
 [[ -s "$HOME/.nvm/nvm.sh" ]] && source "$HOME/.nvm/nvm.sh" > /dev/null

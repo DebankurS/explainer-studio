@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## 0.8.3 (2026-12-06)
+
+### Remote rendering
+- Remote Remotion renders from a Mac work again. The render copied the Mac's `package-lock.json` to the Linux host, and a lockfile written on macOS records only the macOS build of platform-specific packages (npm/cli#4828), so the render stopped with "Cannot find native binding" for `@rspack/binding`. The lockfile is no longer copied; `package.json` pins exact versions, and the host installs its own platform's builds.
+
 ## 0.8.2 (2026-12-06)
 
 ### Remote rendering
