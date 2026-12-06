@@ -9,8 +9,8 @@ from explainer.words import estimate_words, load_words, norm
 
 FONTS_DIR = Path(__file__).resolve().parent / "fonts"
 SERIF = "TeX Gyre Pagella"
-SANS = "Inter"
-MONO = "JetBrains Mono"
+SANS = "TeX Gyre Heros"
+MONO = "JetBrains Mono NL"
 
 
 def register_fonts():
