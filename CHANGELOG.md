@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Optional Docker GPU worker
+- Added `gpu/Dockerfile`, `.dockerignore`, and `GPU_RUNTIME=docker` in `scripts/compute.sh` / `scripts/config.sh` so `COMPUTE=local` and `COMPUTE=ssh` can run narration engines, F5 training, and evaluation inside `docker run --gpus all` containers with isolated per-engine environments (`/opt/vk/venv` and `/opt/vk/engines/<engine>/venv`).
+- Documented Linux NVIDIA Container Toolkit, Windows Docker Desktop WSL2 backend (including Docker Desktop licensing), and macOS native Metal behaviour in `README.md`, `voice_kit/README.md`, `docs/TECH_NOTES.md`, and `docs/agents/voice-model.md`.
+
 ## 0.12.0 (2026-12-07)
 
 ### Local CUDA backend
