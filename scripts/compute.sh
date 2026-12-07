@@ -241,6 +241,140 @@ local_render() {
   exit 1
 }
 
+KAGGLE_CLI_VERSION=2.2.5
+
+kaggle_cmd() {
+  uvx --from "kaggle==$KAGGLE_CLI_VERSION" --with six kaggle "$@"
+}
+
+kaggle_slugs() {
+  local user version="${1:-}"
+  user="$(uv run --project "$REPO" python "$VK/kaggle_job.py" user)"
+  KAGGLE_DATASET="${KAGGLE_DATASET:-$user/explainer-voice-clips}"
+  KAGGLE_KERNEL="${KAGGLE_KERNEL:-$user/explainer-train-mine-$version}"
+  KAGGLE_RUNS="$VK/generated/kaggle/mine_$version.runs"
+}
+
+kaggle_run_dir() {
+  echo "$VK/generated/kaggle/out_${1//\//_}"
+}
+
+kaggle_finished() {
+  local dir
+  dir="$(kaggle_run_dir "$1")"
+  mkdir -p "$dir"
+  kaggle_cmd kernels output "$1" -p "$dir" -o -q --file-pattern 'status\.json$' > /dev/null 2>&1 || return 1
+  uv run --project "$REPO" python "$VK/kaggle_job.py" finished "$dir"
+}
+
+kaggle_info() {
+  echo "compute: kaggle (training only, on a T4; uploads voice_kit/clips/ as a private Kaggle dataset; kaggle CLI $KAGGLE_CLI_VERSION)"
+}
+
+kaggle_setup() {
+  kaggle_slugs
+  local stage="$VK/generated/kaggle/dataset" status i
+  uv run --project "$REPO" python "$VK/kaggle_job.py" dataset "$VK/clips" "$stage" "$KAGGLE_DATASET"
+  if kaggle_cmd datasets status "$KAGGLE_DATASET" > /dev/null 2>&1; then
+    kaggle_cmd datasets version -p "$stage" -m "update voice clips" -r zip
+  else
+    kaggle_cmd datasets create -p "$stage" -r zip
+  fi
+  echo "waiting for Kaggle to process $KAGGLE_DATASET"
+  for i in $(seq 60); do
+    status="$(kaggle_cmd datasets status "$KAGGLE_DATASET" 2>/dev/null || true)"
+    [[ "$status" == *ready* ]] && { echo "dataset ready"; return; }
+    sleep 10
+  done
+  echo "Kaggle hasn't finished processing $KAGGLE_DATASET after 10 minutes (status: ${status:-unknown}); run make train again later" >&2
+  exit 1
+}
+
+kaggle_train() {
+  local version="$1" epochs="${2:-300}" prev="" slug n=1 status
+  kaggle_slugs "$version"
+  mkdir -p "$(dirname "$KAGGLE_RUNS")"
+  if [[ -s "$KAGGLE_RUNS" ]]; then
+    prev="$(tail -1 "$KAGGLE_RUNS")"
+    n=$(($(wc -l < "$KAGGLE_RUNS") + 1))
+    status="$(kaggle_cmd kernels status "$prev" 2>&1 || true)"
+    case "$status" in
+      *RUNNING* | *QUEUED* | *running* | *queued*)
+        echo "$prev is still running; check it with make train-status version=$version" >&2
+        exit 1 ;;
+    esac
+    if kaggle_finished "$prev"; then
+      echo "mine_$version already finished in $prev; use make train-eval, or pick a new version" >&2
+      exit 1
+    fi
+    echo "resuming mine_$version from $prev"
+  fi
+  slug="$KAGGLE_KERNEL"
+  ((n > 1)) && slug="$KAGGLE_KERNEL-r$n"
+  local kdir="$VK/generated/kaggle/kernel_mine_$version"
+  uv run --project "$REPO" python "$VK/kaggle_job.py" kernel "$kdir" "$slug" "$KAGGLE_DATASET" "$version" --epochs "$epochs" --resume "$prev"
+  kaggle_cmd kernels push -p "$kdir" --accelerator NvidiaTeslaT4
+  echo "$slug" >> "$KAGGLE_RUNS"
+  echo "training mine_$version on Kaggle as $slug; check it with make train-status version=$version"
+}
+
+kaggle_status() {
+  local run
+  kaggle_slugs "$1"
+  [[ -s "$KAGGLE_RUNS" ]] || { echo "no Kaggle runs for mine_$1 yet"; return; }
+  while read -r run; do
+    kaggle_cmd kernels status "$run"
+  done < "$KAGGLE_RUNS"
+}
+
+kaggle_fetch() {
+  local version="$1" run dir ckpts="$VK/ckpts/mine_$version" vocab="$VK/train_data/mine_${version}_pinyin"
+  kaggle_slugs "$version"
+  [[ -s "$KAGGLE_RUNS" ]] || { echo "no Kaggle runs for mine_$version yet" >&2; exit 1; }
+  mkdir -p "$ckpts" "$vocab"
+  while read -r run; do
+    dir="$(kaggle_run_dir "$run")"
+    if [[ ! -f "$dir/.fetched" ]]; then
+      case "$(kaggle_cmd kernels status "$run" 2>&1 || true)" in
+        *COMPLETE* | *complete* | *ERROR* | *error*) ;;
+        *) echo "$run hasn't finished yet; skipping it"; continue ;;
+      esac
+      mkdir -p "$dir"
+      kaggle_cmd kernels output "$run" -p "$dir" -o --file-pattern '(trained_[0-9]+\.pt|vocab\.txt|status\.json)$'
+      touch "$dir/.fetched"
+    fi
+    find "$dir" -name 'trained_*.pt' -exec cp -a {} "$ckpts"/ \;
+    find "$dir" -path "*mine_${version}_pinyin/vocab.txt" -exec cp -a {} "$vocab"/ \;
+  done < "$KAGGLE_RUNS"
+  echo "checkpoints: $ckpts"
+}
+
+kaggle_eval() {
+  local version="$1" missing=() u
+  shift
+  kaggle_fetch "$version"
+  for u in "$@"; do
+    [[ -f "$VK/ckpts/mine_$version/trained_$u.pt" ]] || missing+=("$u")
+  done
+  [[ ${#missing[@]} -eq 0 ]] || { echo "not downloaded from Kaggle: ${missing[*]} (have: $(ls "$VK/ckpts/mine_$version" | tr '\n' ' '))" >&2; exit 1; }
+  echo "scoring locally with the gpu/ environment (device: cuda, then mps, then cpu; slow on the CPU)"
+  (cd "$VK" && VK_DATASET="mine_$version" VK_REFS="${VK_REFS:-s02+s05}" uv run --project "$REPO/gpu" python eval_ckpts.py "${@/#/trained_}")
+}
+
+kaggle_run_pending() {
+  echo "COMPUTE=kaggle is for training only (Kaggle bans server farming); use kokoro locally or set GPU_HOST for narration" >&2
+  exit 1
+}
+
+kaggle_check() {
+  kaggle_run_pending
+}
+
+kaggle_render() {
+  echo "COMPUTE=kaggle is for training only; run make render video=$1 without where=remote" >&2
+  exit 1
+}
+
 none_info() {
   echo "compute: none (Kokoro runs locally; set COMPUTE or GPU_HOST in config.env for other engines and training)"
 }
@@ -259,11 +393,9 @@ case "$COMPUTE" in
   "")
     COMPUTE=none ;;
   kaggle)
-    [[ "$VERB" == info ]] && { echo "compute: $COMPUTE (not supported yet)"; exit 0; }
-    echo "COMPUTE=$COMPUTE is not supported yet; use COMPUTE=local or COMPUTE=ssh with GPU_HOST" >&2
-    exit 1 ;;
+    ;;
   *)
-    echo "unknown COMPUTE=$COMPUTE; expected local or ssh (kaggle is planned)" >&2
+    echo "unknown COMPUTE=$COMPUTE; expected local, ssh or kaggle" >&2
     exit 1 ;;
 esac
 
