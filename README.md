@@ -93,7 +93,8 @@ The Remotion style also needs Node.js 20.19 or later (Homebrew's `node` on macOS
 **Windows (WSL2) notes:**
 - Install the NVIDIA driver on Windows only; WSL2 exposes it to Ubuntu automatically. Never install a Linux NVIDIA driver inside WSL. (RTX 50-series Blackwell GPUs need PyTorch 2.7+ with CUDA 12.8+; the GPU environments already pin PyTorch 2.15+cu132.)
 - Keep the clone inside the WSL Linux filesystem (`~/explainer-studio`), not `/mnt/c/...`, for filesystem speed.
-- Record natively on Windows (`uv run python voice_kit/record.py <session> <take>`, or save mono 48 kHz 24-bit WAV from any Windows recorder and run `make record session=<session> take=<take> check=1` inside WSL), or inside WSL2 via WSLg (`sudo apt install libportaudio2 pulseaudio-utils`).
+- To record natively on Windows, the Windows side needs its own uv and its own clone. Install uv in PowerShell (`winget install astral-sh.uv`), clone the repo a second time on a Windows drive (for example `C:\explainer-studio`), and run `uv run python voice_kit/record.py <session> <take>` there. Don't run uv from a `\\wsl$\...` path: its virtualenv doesn't work across that share. The Windows clone is only for recording. Copy the session folder into the WSL clone (inside WSL: `cp -r /mnt/c/explainer-studio/voice_kit/sessions/<session> voice_kit/sessions/`), then run `make record session=<session> take=<take> check=1` inside WSL. A WAV from any other Windows recorder (mono, 48 kHz, 24-bit) goes the same way.
+- Or record inside WSL2 through WSLg: `sudo apt install libportaudio2 pulseaudio-utils`, then `make record` as on Linux.
 
 Then:
 

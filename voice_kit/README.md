@@ -103,7 +103,7 @@ make record session=03_weekend take=freetalk_story
 - Nothing is deleted. Earlier and blocked takes move to `sessions/<session>/prev/`, and each take gets a `<take>.qc.json` report.
 - macOS asks for microphone permission for your terminal app the first time. If it was refused, the mic sends pure silence and the take is blocked; allow it under System Settings > Privacy & Security > Microphone.
 - Linux needs PortAudio: `sudo apt install libportaudio2`.
-- On Windows with WSL2, either record natively on Windows (`uv run python voice_kit/record.py <session> <take>`, or save mono 48 kHz 24-bit WAV from any Windows app and check with `make record ... check=1` inside WSL2), or install `libportaudio2` and `pulseaudio-utils` in WSL2 to record through WSLg.
+- On Windows with WSL2, either record natively on Windows from a second clone on a Windows drive with its own uv (see the WSL2 notes in the main README), copy the session folder into the WSL clone, and check it with `make record ... check=1` inside WSL2; or install `libportaudio2` and `pulseaudio-utils` in WSL2 to record through WSLg.
 
 Another app works too: save mono, 48 kHz, 24-bit WAV as `sessions/<session>/<take>.wav`, then run the same checks with `make record session=<session> take=<take> check=1`.
 
