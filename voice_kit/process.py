@@ -8,7 +8,7 @@ from pathlib import Path
 
 import numpy as np
 import soundfile as sf
-from take_check import measure_tone
+from take_check import TONE_ENFORCED, measure_tone
 
 from explainer.words import WHISPER_MODEL
 from explainer.words import transcribe as transcribe_timed
@@ -290,7 +290,7 @@ def process_session(session):
                     break
             tone_info = measure_tone(clip, sr)
             words_ok = clip_matches(text, heard)
-            status = "TONE" if words_ok and tone_info["tone"] == "block" else ("OK" if words_ok else "CHECK")
+            status = "TONE" if TONE_ENFORCED and words_ok and tone_info["tone"] == "block" else ("OK" if words_ok else "CHECK")
             rows.append(
                 dict(
                     id=name[:-4],
@@ -322,7 +322,7 @@ def process_session(session):
             heard = transcribe_text(CLIPS / name)
             tone_info = measure_tone(clip, sr)
             words_ok = clip_matches(seg["text"], heard, threshold=0.9)
-            status = "TONE" if words_ok and tone_info["tone"] == "block" else ("FREE" if words_ok else "CHECK")
+            status = "TONE" if TONE_ENFORCED and words_ok and tone_info["tone"] == "block" else ("FREE" if words_ok else "CHECK")
             rows.append(
                 dict(
                     id=name[:-4],
@@ -365,7 +365,8 @@ def main():
     total = sum(float(r["duration"]) for r in usable)
     print(
         f"\n{len(usable)} of {len(rows)} clips verified for training, {total / 60:.1f} minutes, "
-        f"from {len({r['session'] for r in rows})} session(s); {tone_failed} failed tone"
+        f"from {len({r['session'] for r in rows})} session(s); {tone_failed} sound boomy"
+        + ("" if TONE_ENFORCED else " (reported only; the tone check doesn't exclude clips until it's calibrated on real recordings)")
     )
 
 

@@ -24,10 +24,11 @@ TONE_ABOVE = 15
 TONE_LOW_MID = (200, 500)
 TONE_PRESENCE = (2000, 8000)
 TONE_PITCH_ANCHOR = 150.0
-TONE_PITCH_SLOPE = -2.5
+TONE_PITCH_SLOPE = 3.5
 TONE_WARN_DB = 14.5
 TONE_BLOCK_DB = 18.0
 TONE_TRAIN_FAIL_SHARE = 0.5
+TONE_ENFORCED = False
 TONE_FIX = (
     "move back from the mic (a hand-span or more), angle it slightly off-axis, "
     "move away from walls and corners, and use the mic's low-cut if it has one"
@@ -190,6 +191,13 @@ def validate_training_manifest(manifest_path):
     if not failed:
         return
     sessions = ", ".join(sorted({r["session"] for r in failed}))
+    if not TONE_ENFORCED:
+        print(
+            f"note: {len(failed)} of {len(recorded)} clips sound boomy (sessions: {sessions}); they are still trained on. "
+            f"For the next session: {TONE_FIX}.",
+            file=sys.stderr,
+        )
+        return
     if len(failed) >= len(recorded) * TONE_TRAIN_FAIL_SHARE or not usable:
         sys.exit(
             f"training refused: {len(failed)} of {len(recorded)} clips failed the tone check "
@@ -268,7 +276,7 @@ def analyse(audio, sr, overflows=0):
         if report["tones_hz"]:
             warn.append(f"steady hum at {', '.join(map(str, report['tones_hz']))} Hz (cleaning removes steady hum)")
         if tone_info["tone"] == "block":
-            block.append(f"boomy tone (low-mid {tone_info['tone_db']:+.1f} dB vs presence): {TONE_FIX}")
+            (block if TONE_ENFORCED else warn).append(f"boomy tone (low-mid {tone_info['tone_db']:+.1f} dB vs presence): {TONE_FIX}")
         elif tone_info["tone"] == "warn":
             warn.append(f"slightly boomy tone (low-mid {tone_info['tone_db']:+.1f} dB vs presence): {TONE_FIX}")
     report["verdict"] = "block" if block else ("ok" if snr >= SNR_CLEAN else "clean")

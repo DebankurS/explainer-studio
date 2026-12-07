@@ -59,6 +59,14 @@ def test_measure_tone_boomy_voice_blocks():
     assert result["tone_db"] > take_check.TONE_BLOCK_DB
 
 
+def test_higher_voices_get_a_looser_limit():
+    tilt = 0.35
+    low = take_check.measure_tone(harmonic_voice(120.0, rolloff=tilt), SR)
+    high = take_check.measure_tone(harmonic_voice(250.0, rolloff=tilt), SR)
+    assert high["tone_db"] > low["tone_db"]
+    assert take_check.TONE_PITCH_SLOPE > 0
+
+
 def test_measure_tone_rises_with_low_mid_energy():
     bright = take_check.measure_tone(harmonic_voice(150.0), SR)["tone_db"]
     dull = take_check.measure_tone(harmonic_voice(150.0, rolloff=0.5), SR)["tone_db"]
@@ -88,26 +96,38 @@ def test_validate_manifest_without_failures(tmp_path, capsys):
     assert capsys.readouterr().err == ""
 
 
-def test_validate_manifest_warns_below_share(tmp_path, capsys):
+@pytest.fixture
+def enforced(monkeypatch):
+    monkeypatch.setattr(take_check, "TONE_ENFORCED", True)
+
+
+def test_validate_manifest_reports_only_when_not_enforced(tmp_path, capsys):
+    rows = [row(0, "OK", "block", "02_s"), row(1, "OK", "block", "03_s"), row(2), row(3)]
+    take_check.validate_training_manifest(write_manifest(tmp_path / "m.csv", rows))
+    err = capsys.readouterr().err
+    assert "2 of 4" in err and "still trained on" in err
+
+
+def test_validate_manifest_warns_below_share(tmp_path, capsys, enforced):
     rows = [row(0, "TONE", "block", "02_s")] + [row(i) for i in range(1, 4)]
     take_check.validate_training_manifest(write_manifest(tmp_path / "m.csv", rows))
     err = capsys.readouterr().err
     assert "1 of 4" in err and "02_s" in err
 
 
-def test_validate_manifest_refuses_at_share(tmp_path):
+def test_validate_manifest_refuses_at_share(tmp_path, enforced):
     rows = [row(0, "TONE", "block", "02_s"), row(1, "TONE", "block", "03_s"), row(2), row(3)]
     with pytest.raises(SystemExit, match="2 of 4.*02_s, 03_s"):
         take_check.validate_training_manifest(write_manifest(tmp_path / "m.csv", rows))
 
 
-def test_validate_manifest_refuses_without_usable_clips(tmp_path):
+def test_validate_manifest_refuses_without_usable_clips(tmp_path, enforced):
     rows = [row(0, "TONE", "block"), row(1, "CHECK"), row(2, "CHECK")]
     with pytest.raises(SystemExit, match="training refused"):
         take_check.validate_training_manifest(write_manifest(tmp_path / "m.csv", rows))
 
 
-def test_validate_manifest_ignores_rows_without_file(tmp_path, capsys):
+def test_validate_manifest_ignores_rows_without_file(tmp_path, capsys, enforced):
     rows = [row(0, "TONE", "block")] + [row(i) for i in range(1, 3)] + [{"session": "01_s", "file": "", "status": "MISSING", "tone": ""}]
     take_check.validate_training_manifest(write_manifest(tmp_path / "m.csv", rows))
     assert "1 of 3" in capsys.readouterr().err

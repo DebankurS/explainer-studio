@@ -140,7 +140,7 @@ Optional per-item fields read by `narrate.py`:
 |---|---|
 | `id` | clip id: `s05` (session 01 sentence), `f03` (session 01 free talk), `02_s05` (later sessions are prefixed) |
 | `session` | session folder name |
-| `status` | `OK` (scripted clip, verified), `FREE` (free-talk clip, verified), `CHECK` (the clip failed verification; `heard` shows what it says), `TONE` (words matched, but the clip failed the tone check), or `MISSING`. Only `OK` and `FREE` are trained on. |
+| `status` | `OK` (scripted clip, verified), `FREE` (free-talk clip, verified), `CHECK` (the clip failed verification; `heard` shows what it says), or `MISSING` (`TONE`, for a matching clip that failed the tone check, is only assigned once the check is enforced; see `TONE_ENFORCED` in `take_check.py`). Only `OK` and `FREE` are trained on. |
 | `score` | similarity of the chosen take to the script sentence (`1.0` for free talk); it picks the take and doesn't decide the status |
 | `takes` | how many takes of the sentence were found |
 | `duration` | clip length in seconds |
@@ -182,7 +182,7 @@ Capture is `sounddevice` (PortAudio) → a queue → a writer thread that stream
 | Block | other | input overflows (dropouts); peak under -60 dB (macOS returns silence when mic permission is refused); under 5 s; no speech | |
 | Note | peak | above -3 or below -18 dB; target -12 | |
 | Note | other | clicks in the room tone; isolated bursts of 200 ms or less in pauses; steady tones at 40–500 Hz (local peaks 15 dB over the 5–25 Hz neighbourhood; up to 4 listed); DC over 0.005 | |
-| Tone | spectral balance | Welch PSD ratio of 200–500 Hz vs 2–8 kHz on active speech frames (`tone_db`), compared against pitch-adjusted limits: `warn` above `14.5 - 2.5·log2(clip(f0, 75, 300)/150)` dB, `block` above `18.0 - 2.5·log2(clip(f0, 75, 300)/150)` dB (`f0` from McLeod NSDF over 70–350 Hz, defaulting to 150 Hz) | Derived from the 28 bundled English Kokoro voices (median +9.0 dB, 90th percentile +13.7 dB, max +16.9 dB); lower voices carry more low-mid energy, while close-mic proximity and small-room modes boost 200–500 Hz and starve 2–8 kHz |
+| Tone | spectral balance | Welch PSD ratio of 200–500 Hz vs 2–8 kHz on active speech frames (`tone_db`), compared against pitch-adjusted limits: `warn` above `14.5 + 3.5·log2(clip(f0, 75, 300)/150)` dB, `block` above `18.0 + 3.5·log2(clip(f0, 75, 300)/150)` dB (`f0` from McLeod NSDF over 70–350 Hz, defaulting to 150 Hz) | Derived from the 28 bundled English Kokoro voices (median +9.0 dB, 90th percentile +13.7 dB, max +16.9 dB); the limit rises with pitch because a higher fundamental (and its second harmonic) falls inside 200–500 Hz itself: on synthetic harmonic voices with the same spectral tilt, `tone_db` rises about 2.7 dB from 150 to 250 Hz. The slope (+3.5 dB per octave) comes from that sweep and the limits from synthetic voices, so `block` is reported but not enforced (`TONE_ENFORCED = False`) until they are checked on real recordings. Close-mic proximity and small-room modes boost 200–500 Hz and starve 2–8 kHz |
 | Format (`check=1`) | file | mono, 48 kHz, WAV PCM_24 or float | blocks exports from other apps that `process.py` would treat differently |
 | Files | takes | earlier and blocked takes move to `prev/<take>.<timestamp>.wav` with their `.qc.json` | nothing is deleted; `process.py` doesn't read `prev/` |
 
@@ -200,7 +200,7 @@ Capture is `sounddevice` (PortAudio) → a queue → a writer thread that stream
 | Cut | boundaries | the centre of the longest quiet run (10 ms frames within 20 dB of the quietest) in a window around the neighbouring word boundary, then energy-trim to the floor + 18 dB, keeping 0.08 s lead and 0.5 s tail | short pauses let fixed padding catch the next sentence; F5 learns leaked words |
 | Free talk | segments | sentences from the DTW words (split at `.`, `?`, `!`), cut the same way, 2–12 s | |
 | Verify | each clip | re-transcribe the clip; after normalisation and dropping "the", "of", "and", "a", "an": equal, or first and last words equal, number words equal and similarity ≥ 0.95 (free talk 0.9). Digit runs of 3+ are also tried digit by digit ("442" → "four four two"). Then run `measure_tone()` (`tone`, `tone_db`); `block` marks the clip `TONE` | catches misreads, edge leaks, and boomy tone deterministically; failures become `CHECK` or `TONE` |
-| Train | clips used | `OK` and `FREE` only; `make train` / `train.sh` stops if ≥ 50% of recorded clips fail tone, listing the offending sessions | `CHECK` audio doesn't match its text and `TONE` audio teaches a boomy voice |
+| Train | clips used | `OK` and `FREE` only; `make train` / `train.sh` lists how many clips sound boomy and from which sessions. With `TONE_ENFORCED`, boomy clips become `TONE` and training stops when ≥ 50% fail | `CHECK` audio doesn't match its text; boomy audio teaches a boomy voice, but the limits aren't yet calibrated on real close-mic recordings, so it is only reported |
 | Cache | `cleaned/` | reused when newer than the recording | reprocessing every session stays fast |
 
 ### Kokoro starter voice (`engines/kokoro_gen.py`)

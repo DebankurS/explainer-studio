@@ -130,7 +130,7 @@ Clip ids:
 - Session 01: `s01`…, `f02`…
 - Later sessions are prefixed with their number: `02_s01`, `02_f03`.
 
-Statuses: `OK` (scripted, verified) and `FREE` (free talk, verified) are used for training. `CHECK` means the clip didn't match: a misread word, a different number, or a cut that caught part of the next sentence; the `heard` column shows what the clip says. `TONE` means the clip matched its words but failed the tone check (too boomy). `CHECK`, `TONE`, and `MISSING` clips are **not** trained on, and the summary prints how many failed on tone. To fix a `CHECK` or `TONE` clip, record it again.
+Statuses: `OK` (scripted, verified) and `FREE` (free talk, verified) are used for training. `CHECK` means the clip didn't match: a misread word, a different number, or a cut that caught part of the next sentence; the `heard` column shows what the clip says. `CHECK` and `MISSING` clips are **not** trained on. The `tone` column flags boomy clips (`block`), and the summary prints how many there are; they are still trained on until the tone check is calibrated on real recordings, so treat it as advice for the next session. To fix a `CHECK` clip, record it again.
 
 ### 3. Train a new version (GPU host, from your laptop)
 
@@ -141,7 +141,7 @@ make train version=v2
 make train-status version=v2
 ```
 
-- `make train` checks `manifest.csv` first (and stops if half or more of recorded clips failed the tone check, listing which sessions they come from), syncs the clips and scripts, then starts fine-tuning in the background on the GPU host. Add `epochs=400` to change the length.
+- `make train` checks `manifest.csv` first (and notes how many clips sound boomy and from which sessions), syncs the clips and scripts, then starts fine-tuning in the background on the GPU host. Add `epochs=400` to change the length.
 - `make train-status` shows GPU usage, the latest update, and the saved checkpoints.
 
 Under the hood, `train.sh v2` builds `clips/metadata.csv` from the `OK` and `FREE` clips, prepares the dataset `mine_v2`, and runs F5-TTS fine-tuning: 300 epochs by default, learning rate 1e-5, a checkpoint every 300 updates. On a 16 GB RTX 50-series GPU, 4.6 minutes of data trains at about 2 updates per second, about 30 minutes for 3,000 updates. Training is finished when `make train-status` shows the GPU idle.
