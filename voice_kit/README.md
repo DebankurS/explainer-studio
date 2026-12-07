@@ -47,7 +47,7 @@ voice_kit/
   engines/            per-engine generation scripts (GPU host)
 ```
 
-`scripts/compute.sh` runs GPU jobs on the backend set by `COMPUTE` in `config.env` (`ssh` today; it defaults to `ssh` when `GPU_HOST` is set). Its verbs are `setup`, `run-pending`, `train`, `status`, `eval`, `fetch`, `check` (trim, time and verify a generated batch on the host) and `render` (`make render video=<n> where=remote`; see `docs/TECH_NOTES.md`); `setup` copies the GPU-host files and `clips/` to `$GPU_HOST:$GPU_DIR`. Engines pick their device with `device.py`: CUDA, then MPS, then CPU, and `setup` prints the one it found. A CPU fallback prints a warning; training refuses to run on the CPU. Set `VK_DEVICE` (`cuda`, `mps` or `cpu`) in `config.env` to override; `compute.sh` passes it to the GPU host.
+`scripts/compute.sh` runs GPU jobs on the backend set by `COMPUTE` in `config.env` (`ssh`, `local` or `kaggle`; it defaults to `ssh` when `GPU_HOST` is set). Its verbs are `setup`, `run-pending`, `train`, `status`, `eval`, `fetch`, `check` (trim, time and verify a generated batch on the host) and `render` (`make render video=<n> where=remote`; see `docs/TECH_NOTES.md`). With `COMPUTE=ssh`, `setup` copies the GPU-host files and `clips/` to `$GPU_HOST:$GPU_DIR`; with `COMPUTE=local`, jobs run directly in `voice_kit/` on a Linux machine with an NVIDIA GPU without SSH; with `COMPUTE=kaggle`, `setup` uploads `clips/` as a private Kaggle dataset, for **training only** (narration stays local or on `ssh`). Set `GPU_RUNTIME=docker` in `config.env` to run those GPU worker jobs (narration engines, F5 training, and evaluation; not Manim, Remotion, or recording) inside the `gpu/Dockerfile` container via `docker run --gpus all`—supported on Linux (NVIDIA Container Toolkit) and Windows (Docker Desktop's WSL2 backend; free for personal use, education, and small businesses, paid for larger companies). Docker on macOS cannot reach Metal, so Macs keep running natively. The containers run as your user, so everything they write to `voice_kit/` (`generated/`, `ckpts/`, `train_data/`, logs) stays yours, and the Hugging Face cache lives in the `explainer-hf-cache` volume. Training runs detached in a container named `explainer_train_mine_<version>`: follow it with `docker logs -f explainer_train_mine_<version>` (or `make train-status`), and stop it with `docker stop`. `GPU_RUNTIME=native` (the default) uses uv environments on the host instead. Engines pick their device with `device.py`: CUDA, then MPS, then CPU, and `setup` prints the one it found. A CPU fallback prints a warning; training refuses to run on the CPU. Set `VK_DEVICE` (`cuda`, `mps` or `cpu`) in `config.env` to override; `compute.sh` passes it to the worker.
 
 ---
 
@@ -103,6 +103,7 @@ make record session=03_weekend take=freetalk_story
 - Nothing is deleted. Earlier and blocked takes move to `sessions/<session>/prev/`, and each take gets a `<take>.qc.json` report.
 - macOS asks for microphone permission for your terminal app the first time. If it was refused, the mic sends pure silence and the take is blocked; allow it under System Settings > Privacy & Security > Microphone.
 - Linux needs PortAudio: `sudo apt install libportaudio2`.
+- On Windows with WSL2, either record natively on Windows from a second clone on a Windows drive with its own uv (see the WSL2 notes in the main README), copy the session folder into the WSL clone, and check it with `make record ... check=1` inside WSL2; or install `libportaudio2` and `pulseaudio-utils` in WSL2 to record through WSLg.
 
 Another app works too: save mono, 48 kHz, 24-bit WAV as `sessions/<session>/<take>.wav`, then run the same checks with `make record session=<session> take=<take> check=1`.
 
@@ -132,9 +133,9 @@ Clip ids:
 
 Statuses: `OK` (scripted, verified) and `FREE` (free talk, verified) are used for training. `CHECK` means the clip didn't match: a misread word, a different number, or a cut that caught part of the next sentence; the `heard` column shows what the clip says. `CHECK` and `MISSING` clips are **not** trained on. The `tone` column flags boomy clips (`block`), and the summary prints how many there are; they are still trained on until the tone check is calibrated on real recordings, so treat it as advice for the next session. To fix a `CHECK` clip, record it again.
 
-### 3. Train a new version (GPU host, from your laptop)
+### 3. Train a new version (GPU host or local Linux CUDA)
 
-The GPU host can be any Linux machine with an NVIDIA GPU that you can reach over SSH: your own workstation, a Windows PC running Linux in WSL2, or a rented cloud GPU (RunPod, Lambda, Vast.ai, …). Set `GPU_HOST` (an SSH host alias) and `GPU_DIR` in `config.env`, run `make deploy-gpu` once, then:
+Run training on the same Linux machine with an NVIDIA GPU (`COMPUTE=local` in `config.env`), or on any SSH-reachable Linux machine with an NVIDIA GPU (`GPU_HOST` and `GPU_DIR` in `config.env`: your workstation, a Windows PC running Linux in WSL2, or a rented cloud GPU). Run `make deploy-gpu` once, then:
 
 ```bash
 make train version=v2
@@ -152,6 +153,14 @@ A new version never touches the old one: checkpoints go to `ckpts/mine_v2/` on t
 - At least 16 GB of VRAM; any recent NVIDIA card works.
 - Install uv on the box, add its SSH host to `~/.ssh/config`, and run `make deploy-gpu`. That installs every engine and checks the GPU.
 - Copy back what you need (`trained_N.pt`, about 0.7 GB) before shutting the instance down: `rsync -a $GPU_HOST:$GPU_DIR/ckpts/ backup/`.
+
+**Kaggle free GPUs (`COMPUTE=kaggle`, training only):**
+- Set `COMPUTE=kaggle` in `config.env` and place your own Kaggle API token at `~/.kaggle/kaggle.json` (`chmod 600`; the tool never prompts for or stores credentials). The username comes from that file; set `KAGGLE_USER` in `config.env` only if you authenticate with `KAGGLE_USERNAME` and `KAGGLE_KEY` instead. The kaggle CLI runs through `uvx` at a pinned version.
+- The kernel installs F5-TTS and downloads its vocabulary, so it needs internet access, which Kaggle only grants to phone-verified accounts (Settings > Phone verification).
+- `make deploy-gpu`, also the first step of `make train`, uploads the verified clips in `voice_kit/clips/` as a **private** Kaggle dataset and waits until Kaggle has processed it. It prints no device: the GPU is assigned when the kernel runs. `make train version=v2` then pushes a private kernel on a T4 (`--accelerator NvidiaTeslaT4`).
+- The kernel exports each checkpoint to `trained_<update>.pt` (about 0.7 GB) as soon as it's saved and deletes the 5.4 GB `model_<update>.pt`, so a run stays under Kaggle's 20 GB output limit. A default run (300 epochs) should finish in one session. If it doesn't, the kernel stops itself after 10 hours, right after saving `model_last.pt`, and running `make train version=v2` again pushes a follow-up kernel (`explainer-train-mine-v2-r2`, and so on) that attaches the previous run's output and resumes from it. This resume path hasn't been tested against a real session cap yet. The free tier gives about 30 GPU hours a week.
+- `make train-status version=v2` shows the status of each run. `make train-eval version=v2 ckpts="..."` downloads only the exported checkpoints and the vocabulary, once, then scores them locally in the `gpu/` environment: on CUDA or MPS, or slowly on the CPU.
+- **Terms:** Kaggle's Terms limit use to internal, personal, non-commercial use, and your recordings are uploaded to Kaggle as a private dataset.
 
 ### 4. Pick the best checkpoint
 

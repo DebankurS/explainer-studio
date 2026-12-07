@@ -16,6 +16,39 @@
 - Added tests for `measure_tone`, the pitch estimate and `validate_training_manifest` on synthetic tones (`tests/`, `uv run pytest`); `make check` and CI run them.
 - Added `-D` (`--compensate-delay`) to `deep-filter` in `voice_kit/process.py` and `voice_kit/record.py`, and updated recording tips in `voice_kit/README.md`, `voice_kit/new_session.py`, `voice_kit/sessions/02_general/script.md`, `docs/TECH_NOTES.md`, and `docs/agents/voice-model.md`.
 
+## 0.14.0 (2026-12-07)
+
+### Kaggle training backend
+- Added `COMPUTE=kaggle` (`voice_kit/kaggle_job.py`, `scripts/compute.sh`) for training-only runs on Kaggle's free GPUs. `make train` uploads the verified clips in `voice_kit/clips/` as a private dataset, waits until Kaggle has processed it, and pushes a private kernel on a T4. The kaggle CLI is pinned (2.2.5, through `uvx`).
+- The kernel fetches the F5 vocabulary, trains, and exports each checkpoint to `trained_<update>.pt` as soon as it's saved, deleting the 5.4 GB `model_<update>.pt`, so a run stays under Kaggle's 20 GB output limit. It stops itself after 10 hours, right after a `model_last.pt` save; `make train` then pushes a follow-up kernel (`-r2`, `-r3`, ...) that attaches the previous run's output and resumes. The resume path is untested against a real session cap.
+- `make train-status` shows each run's status. `make train-eval` downloads only the exported checkpoints and vocabulary, once, and scores them locally in the `gpu/` environment.
+- Documented Kaggle's non-commercial personal-use terms, the private dataset upload, the API token location (`~/.kaggle/kaggle.json`, or `KAGGLE_USER` in `config.env`), and the phone verification that kernels with internet access need, in `voice_kit/README.md`, `docs/TECH_NOTES.md`, and `docs/agents/voice-model.md`.
+
+## 0.13.0 (2026-12-07)
+
+### Optional Docker GPU worker
+- Added `gpu/Dockerfile`, `gpu/.dockerignore`, and `GPU_RUNTIME=docker` in `scripts/compute.sh` / `scripts/config.sh` so `COMPUTE=local` and `COMPUTE=ssh` can run narration engines, F5 training, and evaluation inside `docker run --gpus all` containers with isolated per-engine environments (`/opt/vk/venv` and `/opt/vk/engines/<engine>/venv`).
+- Documented Linux NVIDIA Container Toolkit, Windows Docker Desktop WSL2 backend (including Docker Desktop licensing), and macOS native Metal behaviour in `README.md`, `voice_kit/README.md`, `docs/TECH_NOTES.md`, and `docs/agents/voice-model.md`.
+- Containers run as your user (`--user $(id -u):$(id -g)`), so files they write to `generated/`, `ckpts/`, `train_data/` and the logs aren't root-owned; the Hugging Face cache volume moved to `/cache/huggingface`.
+- The image builds from `gpu/` only, so deploys no longer send checkpoints, clips and models to the Docker daemon. uv and whisper.cpp are pinned, and `whisper-cli` is built with CUDA, so verification runs on the GPU as it does natively.
+- Chatterbox works under `GPU_RUNTIME=docker`, `make train-eval refs=...` is honoured in local Docker mode, and setup says so when `docker` is missing. Training runs in a container named `explainer_train_mine_<version>`.
+
+## 0.12.0 (2026-12-07)
+
+### Local CUDA backend
+- Added `COMPUTE=local` in `scripts/compute.sh` so Linux machines with an NVIDIA GPU can run narration, training (`make train`, `make train-status`), and evaluation (`make train-eval`) directly in `voice_kit/` without `GPU_HOST` or SSH.
+- `make deploy-gpu` (`COMPUTE=local`) sets up the local worker and engine environments in `voice_kit/`, fetches the F5 vocabulary, builds `whisper.cpp` unless a CUDA-enabled `whisper-cli` is already installed (on a CUDA machine, a CPU-only `whisper-cli` on `PATH` no longer skips the build, for SSH hosts too), links each engine's script into its environment (so Chatterbox runs locally), and verifies the detected CUDA device. It stops with a clear message when no NVIDIA GPU is found, and every `COMPUTE=local` verb except `info` refuses to run on anything but Linux.
+- `make narrate` with Kokoro now runs its trim and verification steps in the main project's environment explicitly, so the GPU worker project that `COMPUTE=local` places in `voice_kit/` isn't picked up.
+- A failed generator run under `COMPUTE=local` no longer aborts `make narrate`; the lines it didn't produce fail verification and are retried, as with SSH.
+- Removed hard-coded `python3.12` paths in `scripts/compute.sh` and `voice_kit/train.sh` in favour of dynamic `sysconfig` / `importlib.resources` lookups.
+
+## 0.11.0 (2026-12-07)
+
+### Windows support via WSL2
+- `make check` now detects WSL2, reports the exposed Windows NVIDIA GPU via `nvidia-smi`, and reminds you if the repo is under `/mnt/` instead of the WSL filesystem.
+- Added `.gitattributes` enforcing LF line endings on `*.sh` and `Makefile`.
+- Documented WSL2 setup in `README.md`, `voice_kit/README.md`, and `docs/TECH_NOTES.md`: Windows-only NVIDIA driver, cloning under `~/...`, TeX Live and Node inside WSL, Windows/WSLg recording paths, and RTX 50-series (Blackwell) PyTorch/CUDA notes.
+
 ## 0.10.1 (2026-12-07)
 
 ### Pronunciations

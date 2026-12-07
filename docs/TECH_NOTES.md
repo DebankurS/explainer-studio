@@ -12,9 +12,9 @@ The reference for how everything works and why. The READMEs explain how to use t
 │        │                                          └─ no ─► .work/<n>/voice/pending.json      │
 │        ▼                                                                                     │
 │ engine kokoro (default) ─► engines/kokoro_gen.py on the local CPU ─► straight to trim, below │
-│ engine f5, chatterbox    ─► scripts/compute.sh run-pending ─► GPU host                       │
+│ engine f5, chatterbox    ─► scripts/compute.sh run-pending ─► GPU worker (local or SSH)      │
 └──────────────────────────────────────────────────────────────────────────────────────────────┘
-        │ rsync (COMPUTE=ssh)
+        │ rsync (COMPUTE=ssh) or in place (COMPUTE=local)
         ▼
 ┌──────── GPU host (~/voice_kit) ──────────────────────────────────────────┐
 │ run_pending.sh ── f5 ──────► narrate.py (F5-TTS + trained_N.pt)          │
@@ -261,6 +261,8 @@ It runs where the line was generated: on the GPU host for F5 and Chatterbox (thr
 
 ### v1 run
 
+`COMPUTE=kaggle` (`voice_kit/kaggle_job.py` + `scripts/compute.sh`) runs the same F5 fine-tune on Kaggle's free GPUs for **training only**: it stages `voice_kit/clips/` as a private Kaggle dataset (`isPrivate: true`), waits until Kaggle has processed it, and pushes a private kernel on a T4 (`--accelerator NvidiaTeslaT4`, kaggle CLI pinned). The kernel downloads `Emilia_ZH_EN_pinyin/vocab.txt` into `train_data/` (which `prepare_csv_wavs.py` copies for the fine-tune), keeps every checkpoint during training but exports each `model_<update>.pt` to a 0.7 GB `trained_<update>.pt` as soon as it's written and deletes the raw file, which keeps `/kaggle/working` under its 20 GB cap. After 10 hours it waits for the next `model_last.pt` save, stops F5, and exits cleanly so Kaggle keeps the output; the next `make train` pushes a new kernel (`-r2`, `-r3`, ...) that lists the previous one in `kernel_sources` and copies its `model_last.pt` (a kernel never depends on itself). This path is untested against a real session cap. `make train-eval` downloads only `trained_*.pt`, `vocab.txt` and `status.json` per run (`--file-pattern`), once, and scores locally with `uv run --project gpu`. Credentials come from `~/.kaggle/kaggle.json` (or `KAGGLE_USERNAME`/`KAGGLE_KEY`); kernels with internet access need a phone-verified account.
+
 | Setting | Value |
 |---|---|
 | Data | session 01: 30 sentences + 6 free-talk segments = 36 clips, 4.6 min, fully denoised |
@@ -269,7 +271,8 @@ It runs where the line was generated: on the GPU host for F5 and Chatterbox (thr
 | Length | 300 epochs ≈ 3,000 updates (10 updates per epoch) |
 | Checkpoints | every 300 updates; each `model_N.pt` is 5.4 GB (weights + EMA + optimiser) |
 | Speed and memory | about 2 updates per second, about 13 GB VRAM, about 30 min in total |
-| Paths | F5 resolves `files("f5_tts")/../../data` and `../../ckpts`, so `.venv/lib/python3.12/{data,ckpts}` are symlinks to `train_data/` and `ckpts/` |
+| Paths | F5 resolves `files("f5_tts")/../../data` and `../../ckpts`, so `<venv>/lib/python3.x/{data,ckpts}` are symlinks to `train_data/` and `ckpts/` (resolved via `sysconfig`) |
+| Docker worker | Optional `gpu/Dockerfile` (`GPU_RUNTIME=docker`) builds `/opt/vk/venv` + isolated `/opt/vk/engines/<name>/venv` environments + `whisper-cli`, mounted over `voice_kit/` at `/workspace` with `--gpus all`, run as the calling user (`--user $(id -u):$(id -g)`, `HOME=/tmp`) so bind-mounted files aren't root-owned, and a persistent `explainer-hf-cache` volume at `HF_HOME=/cache/huggingface`. The build context is `gpu/` only. `whisper-cli` is built with CUDA (pinned whisper.cpp tag) in a `devel` stage and copied into the `runtime` image. Training runs detached as `explainer_train_mine_<version>` |
 | Vocabulary | `Emilia_ZH_EN_pinyin/vocab.txt`, fetched from `hf://SWivid/F5-TTS/F5TTS_v1_Base/vocab.txt`. `prepare_csv_wavs.py` copies it for fine-tunes. |
 
 ### The EMA trap
@@ -385,6 +388,8 @@ Rendering is CPU-bound in both styles; the host's GPU isn't used.
 | A remote job always looks like it's still running | `pgrep -f name` inside `ssh '...'` matches its own command line | wait on a command that exits with the job, or check `nvidia-smi` |
 | The whole render is silent or wrongly timed | `pending.json` lines weren't generated | run the batch flow; a leftover `pending.json` after the render means missing audio |
 | `brew install whisper-cpp` warns about a rename | the formula is now `whisper.cpp` | `brew install whisper.cpp` |
+| WSL2: `set: pipefail\r: invalid option name` or slow builds | CRLF line endings or repo under `/mnt/c` | Keep `.gitattributes` LF rules for `*.sh` / `Makefile` and clone inside the WSL filesystem (`~/...`) |
+| WSL2 (RTX 50-series): `nvidia-smi` works but CUDA fails | PyTorch older than 2.7 / CUDA 12.8 | `gpu/` already pins `torch>=2.15.0` on `pytorch-cu132`; install the NVIDIA driver on Windows only, never inside WSL |
 
 ## 10. Sizes and costs
 

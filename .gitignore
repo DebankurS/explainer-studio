@@ -17,6 +17,16 @@ voice_kit/clips/
 voice_kit/generated/
 voice_kit/models/
 voice_kit/tools/
+voice_kit/pyproject.toml
+voice_kit/uv.lock
+voice_kit/explainer
+voice_kit/engines/*/pyproject.toml
+voice_kit/engines/*/uv.lock
+voice_kit/engines/*/*.py
+voice_kit/engines/*/.venv/
+voice_kit/train_data/
+voice_kit/ckpts/
+voice_kit/whisper.cpp/
 
 .agents/*
 !.agents/plugins/
