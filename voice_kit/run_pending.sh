@@ -12,7 +12,7 @@ run_py() {
   if [[ -x "/opt/vk/venv/bin/python" ]]; then
     local py="/opt/vk/venv/bin/python"
     [[ "$env_dir" != "$VK" ]] && py="/opt/vk/engines/$(basename "$env_dir")/venv/bin/python"
-    "$py" "$@"
+    (cd "$env_dir" && "$py" "$@")
   else
     command -v uv > /dev/null || { echo "uv is not installed on the GPU host: https://docs.astral.sh/uv/getting-started/installation/" >&2; exit 1; }
     (cd "$env_dir" && uv run python "$@")

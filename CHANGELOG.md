@@ -2,9 +2,14 @@
 
 ## Unreleased
 
+## 0.13.0 (2026-12-07)
+
 ### Optional Docker GPU worker
-- Added `gpu/Dockerfile`, `.dockerignore`, and `GPU_RUNTIME=docker` in `scripts/compute.sh` / `scripts/config.sh` so `COMPUTE=local` and `COMPUTE=ssh` can run narration engines, F5 training, and evaluation inside `docker run --gpus all` containers with isolated per-engine environments (`/opt/vk/venv` and `/opt/vk/engines/<engine>/venv`).
+- Added `gpu/Dockerfile`, `gpu/.dockerignore`, and `GPU_RUNTIME=docker` in `scripts/compute.sh` / `scripts/config.sh` so `COMPUTE=local` and `COMPUTE=ssh` can run narration engines, F5 training, and evaluation inside `docker run --gpus all` containers with isolated per-engine environments (`/opt/vk/venv` and `/opt/vk/engines/<engine>/venv`).
 - Documented Linux NVIDIA Container Toolkit, Windows Docker Desktop WSL2 backend (including Docker Desktop licensing), and macOS native Metal behaviour in `README.md`, `voice_kit/README.md`, `docs/TECH_NOTES.md`, and `docs/agents/voice-model.md`.
+- Containers run as your user (`--user $(id -u):$(id -g)`), so files they write to `generated/`, `ckpts/`, `train_data/` and the logs aren't root-owned; the Hugging Face cache volume moved to `/cache/huggingface`.
+- The image builds from `gpu/` only, so deploys no longer send checkpoints, clips and models to the Docker daemon. uv and whisper.cpp are pinned, and `whisper-cli` is built with CUDA, so verification runs on the GPU as it does natively.
+- Chatterbox works under `GPU_RUNTIME=docker`, `make train-eval refs=...` is honoured in local Docker mode, and setup says so when `docker` is missing. Training runs in a container named `explainer_train_mine_<version>`.
 
 ## 0.12.0 (2026-12-07)
 

@@ -73,7 +73,7 @@ https://github.com/user-attachments/assets/f9609d94-0af8-45fa-bf9f-603777584e02
 
 | | Role | Runs on |
 |---|---|---|
-| **Local machine** | scripts, rendering (by default), the starter voice, recording, transcription, verification | macOS or Linux. Windows through WSL2 is planned in #8; the voice recorder already runs natively on Windows. |
+| **Local machine** | scripts, rendering (by default), the starter voice, recording, transcription, verification | macOS, Linux, or Windows via WSL2 (Ubuntu). The voice recorder also runs natively on Windows. |
 | **GPU host** (optional) | your own voice: generation and fine-tuning; rendering, when you ask for it with `where=remote` | any Linux machine with an NVIDIA GPU—either this machine (`COMPUTE=local` in `config.env`) or over SSH (`GPU_HOST`, including a Windows PC running Linux in WSL2, tested in #13) |
 
 ## Quick start

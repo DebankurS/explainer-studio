@@ -27,13 +27,39 @@ ssh_info() {
 }
 
 local_docker() {
-  docker run --rm --gpus all \
+  docker run --rm --gpus all --user "$(id -u):$(id -g)" -e HOME=/tmp \
     -v "$VK:/workspace" \
     -v "$REPO/explainer:/workspace/explainer:ro" \
-    -v explainer-hf-cache:/root/.cache/huggingface \
+    -v explainer-hf-cache:/cache/huggingface \
     -w /workspace \
     ${VK_DEVICE:+-e VK_DEVICE="$VK_DEVICE"} \
-    "$GPU_IMAGE" "$@"
+    ${VK_REFS:+-e VK_REFS="$VK_REFS"} \
+    "$@"
+}
+
+ssh_docker() {
+  echo "docker run --rm --gpus all --user \$(id -u):\$(id -g) -e HOME=/tmp -v \"\$PWD:/workspace\" -v explainer-hf-cache:/cache/huggingface -w /workspace${VK_DEVICE:+ -e VK_DEVICE=$VK_DEVICE}${VK_REFS:+ -e VK_REFS=$VK_REFS}"
+}
+
+docker_setup_script() {
+  cat <<'SETUP'
+set -euo pipefail
+cd "${1/#\~/$HOME}"
+IMAGE="$2"
+command -v docker > /dev/null || { echo "docker is not installed on this machine: install Docker Engine and the NVIDIA Container Toolkit (Linux), or Docker Desktop with the WSL2 backend (Windows)" >&2; exit 1; }
+mkdir -p clips ckpts generated models train_data/Emilia_ZH_EN_pinyin
+docker build -t "$IMAGE" "$3"
+run() { docker run --rm --gpus all --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD:/workspace" -v explainer-hf-cache:/cache/huggingface -w /workspace ${VK_DEVICE:+-e VK_DEVICE="$VK_DEVICE"} "$IMAGE" "$@"; }
+VOCAB=train_data/Emilia_ZH_EN_pinyin/vocab.txt
+[[ -f "$VOCAB" ]] || run python -c "from cached_path import cached_path; import shutil; shutil.copy(cached_path('hf://SWivid/F5-TTS/F5TTS_v1_Base/vocab.txt'), '$VOCAB')"
+WM=models/ggml-large-v3-turbo.bin
+if [[ ! -f "$WM" ]]; then
+  echo "whisper model: downloading ggml-large-v3-turbo.bin (1.6 GB)"
+  curl -fL --progress-bar -o "$WM.part" https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo.bin
+  mv "$WM.part" "$WM"
+fi
+run python device.py
+SETUP
 }
 
 ssh_env() {
@@ -102,8 +128,8 @@ ssh_setup() {
     rsync -a --delete "$VK/clips/" "$GPU_HOST:$GPU_DIR/clips/"
   fi
   if [[ "$GPU_RUNTIME" == docker ]]; then
-    rsync -a --delete "$REPO/gpu/" "$GPU_HOST:$GPU_DIR/gpu/"
-    ssh "$GPU_HOST" "$(ssh_env) cd $GPU_DIR && command -v docker > /dev/null && docker build -t $GPU_IMAGE -f gpu/Dockerfile . && docker run --rm --gpus all -v \"\$PWD:/workspace\" -v explainer-hf-cache:/root/.cache/huggingface -w /workspace $GPU_IMAGE /opt/vk/venv/bin/python -c \"import os; os.makedirs('train_data/Emilia_ZH_EN_pinyin', exist_ok=True)\" && { [[ -f train_data/Emilia_ZH_EN_pinyin/vocab.txt ]] || docker run --rm -v \"\$PWD:/workspace\" -w /workspace $GPU_IMAGE /opt/vk/venv/bin/python -c \"from cached_path import cached_path; import shutil; shutil.copy(cached_path('hf://SWivid/F5-TTS/F5TTS_v1_Base/vocab.txt'), 'train_data/Emilia_ZH_EN_pinyin/vocab.txt')\"; } && { [[ -f models/ggml-large-v3-turbo.bin ]] || { echo 'whisper model: downloading ggml-large-v3-turbo.bin (1.6 GB)'; curl -fL --progress-bar -o models/ggml-large-v3-turbo.bin.part https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo.bin && mv models/ggml-large-v3-turbo.bin.part models/ggml-large-v3-turbo.bin; }; } && docker run --rm --gpus all -v \"\$PWD:/workspace\" -w /workspace ${VK_DEVICE:+-e VK_DEVICE=$VK_DEVICE} $GPU_IMAGE /opt/vk/venv/bin/python device.py"
+    rsync -a --delete --exclude .venv --exclude __pycache__ "$REPO/gpu/" "$GPU_HOST:$GPU_DIR/gpu/"
+    docker_setup_script | ssh "$GPU_HOST" "$(ssh_env) bash -s -- $GPU_DIR $GPU_IMAGE gpu"
     return
   fi
   setup_worker_script | ssh "$GPU_HOST" "$(ssh_env) bash -s -- $GPU_DIR"
@@ -116,7 +142,7 @@ ssh_run_pending() {
   mkdir -p "$out"
   rsync -a "$pending" "$GPU_HOST:$GPU_DIR/generated/${name}.pending.json"
   if [[ "$GPU_RUNTIME" == docker ]]; then
-    ssh "$GPU_HOST" "$(ssh_env) cd $GPU_DIR && docker run --rm --gpus all -v \"\$PWD:/workspace\" -v explainer-hf-cache:/root/.cache/huggingface -w /workspace ${VK_DEVICE:+-e VK_DEVICE=$VK_DEVICE} $GPU_IMAGE ./run_pending.sh generated/${name}.pending.json generated/${name}" 2>&1 | grep --line-buffered -aE "^PROGRESS|Error|error:|warning:" | progress_bars || true
+    ssh_remote "$(ssh_docker) $GPU_IMAGE ./run_pending.sh generated/${name}.pending.json generated/${name}" 2>&1 | grep --line-buffered -aE "^PROGRESS|Error|error:|warning:" | progress_bars || true
   else
     ssh "$GPU_HOST" "$(ssh_env) $GPU_DIR/run_pending.sh $GPU_DIR/generated/${name}.pending.json $GPU_DIR/generated/${name}" 2>&1 | grep --line-buffered -aE "^PROGRESS|Error|error:|warning:" | progress_bars || true
   fi
@@ -128,7 +154,7 @@ ssh_check() {
   name="$(basename "$2")"
   rsync -a "$pending" "$GPU_HOST:$GPU_DIR/generated/${name}.pending.json"
   if [[ "$GPU_RUNTIME" == docker ]]; then
-    ssh "$GPU_HOST" "$(ssh_env) cd $GPU_DIR && docker run --rm --gpus all -v \"\$PWD:/workspace\" -w /workspace $GPU_IMAGE ./check_pending.sh generated/${name}.pending.json generated/${name} generated/${name}_checked" | progress_bars
+    ssh_remote "$(ssh_docker) $GPU_IMAGE ./check_pending.sh generated/${name}.pending.json generated/${name} generated/${name}_checked" | progress_bars
   else
     ssh "$GPU_HOST" "$(ssh_env) $GPU_DIR/check_pending.sh $GPU_DIR/generated/${name}.pending.json $GPU_DIR/generated/${name} $GPU_DIR/generated/${name}_checked" | progress_bars
   fi
@@ -137,7 +163,8 @@ ssh_check() {
 
 ssh_train() {
   if [[ "$GPU_RUNTIME" == docker ]]; then
-    ssh_remote "docker run -d --rm --name explainer_train_mine_$1 --gpus all -v \"\$PWD:/workspace\" -v explainer-hf-cache:/root/.cache/huggingface -e VK_TRAIN_FG=1 ${VK_DEVICE:+-e VK_DEVICE=$VK_DEVICE} -w /workspace $GPU_IMAGE ./train.sh $1 ${2:-300}"
+    ssh_remote "$(ssh_docker) -d --name explainer_train_mine_$1 -e VK_TRAIN_FG=1 $GPU_IMAGE ./train.sh $1 ${2:-300}"
+    echo "training mine_$1 in container explainer_train_mine_$1 on $GPU_HOST (ssh $GPU_HOST docker logs -f explainer_train_mine_$1; docker stop explainer_train_mine_$1 to cancel)"
   else
     ssh_remote "./train.sh $1 ${2:-300}"
   fi
@@ -153,7 +180,7 @@ ssh_eval() {
   local version="$1"
   shift
   if [[ "$GPU_RUNTIME" == docker ]]; then
-    ssh_remote "docker run --rm --gpus all -v \"\$PWD:/workspace\" -v explainer-hf-cache:/root/.cache/huggingface -e VK_DATASET=mine_$version -e VK_REFS=${VK_REFS:-s02+s05} ${VK_DEVICE:+-e VK_DEVICE=$VK_DEVICE} -w /workspace $GPU_IMAGE bash -lc '/opt/vk/venv/bin/python export_trained.py $* && /opt/vk/venv/bin/python eval_ckpts.py ${*/#/trained_}'"
+    ssh_remote "$(ssh_docker) -e VK_DATASET=mine_$version -e VK_REFS=${VK_REFS:-s02+s05} $GPU_IMAGE bash -c '/opt/vk/venv/bin/python export_trained.py $* && /opt/vk/venv/bin/python eval_ckpts.py ${*/#/trained_}'"
   else
     ssh_remote "VK_DATASET=mine_$version VK_REFS=${VK_REFS:-s02+s05} uv run python export_trained.py $* && VK_DATASET=mine_$version VK_REFS=${VK_REFS:-s02+s05} uv run python eval_ckpts.py ${*/#/trained_}"
   fi
@@ -223,30 +250,23 @@ local_setup() {
   local e f
   PATH="$PATH:/usr/lib/wsl/lib" nvidia-smi -L > /dev/null 2>&1 || { echo "COMPUTE=local found no NVIDIA GPU (nvidia-smi failed); install the NVIDIA driver, or use COMPUTE=ssh with GPU_HOST" >&2; exit 1; }
   mkdir -p "$VK/clips" "$VK/ckpts" "$VK/generated" "$VK/models" "$VK/train_data/Emilia_ZH_EN_pinyin"
+  for d in "$REPO"/gpu/engines/*/; do
+    e="$(basename "$d")"
+    mkdir -p "$VK/engines/$e"
+    for f in "$VK"/engines/"$e"*.py; do
+      [[ -f "$f" ]] && ln -sfn "../$(basename "$f")" "$VK/engines/$e/$(basename "$f")"
+    done
+  done
   if [[ "$GPU_RUNTIME" == docker ]]; then
-    [[ "$(uname -s)" != "Darwin" ]] || { echo "Docker on macOS cannot reach Metal; use GPU_RUNTIME=native on macOS" >&2; exit 1; }
-    command -v docker > /dev/null || { echo "docker is missing; install Docker (Linux) or Docker Desktop with WSL2 backend (Windows)" >&2; exit 1; }
-    docker build -t "$GPU_IMAGE" -f "$REPO/gpu/Dockerfile" "$REPO"
-    local vocab="$VK/train_data/Emilia_ZH_EN_pinyin/vocab.txt"
-    [[ -f "$vocab" ]] || local_docker /opt/vk/venv/bin/python -c "from cached_path import cached_path; import shutil; shutil.copy(cached_path('hf://SWivid/F5-TTS/F5TTS_v1_Base/vocab.txt'), 'train_data/Emilia_ZH_EN_pinyin/vocab.txt')"
-    local wm="$VK/models/ggml-large-v3-turbo.bin"
-    if [[ ! -f "$wm" ]]; then
-      echo "whisper model: downloading ggml-large-v3-turbo.bin (1.6 GB)"
-      curl -fL --progress-bar -o "$wm.part" https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo.bin
-      mv "$wm.part" "$wm"
-    fi
-    local_docker /opt/vk/venv/bin/python device.py
+    [[ -L "$VK/explainer" ]] && rm "$VK/explainer"
+    docker_setup_script | bash -s -- "$VK" "$GPU_IMAGE" "$REPO/gpu"
     return
   fi
   cp "$REPO"/gpu/{pyproject.toml,uv.lock} "$VK/"
   ln -sfn "$REPO/explainer" "$VK/explainer"
   for d in "$REPO"/gpu/engines/*/; do
     e="$(basename "$d")"
-    mkdir -p "$VK/engines/$e"
     cp "$REPO"/gpu/engines/"$e"/{pyproject.toml,uv.lock} "$VK/engines/$e/"
-    for f in "$VK"/engines/"$e"*.py; do
-      [[ -f "$f" ]] && ln -sfn "../$(basename "$f")" "$VK/engines/$e/$(basename "$f")"
-    done
   done
   setup_worker_script | bash -s -- "$VK"
 }
@@ -258,7 +278,7 @@ local_run_pending() {
   mkdir -p "$out"
   if [[ "$GPU_RUNTIME" == docker ]]; then
     cp "$pending" "$VK/generated/${name}.pending.json"
-    local_docker ./run_pending.sh "generated/${name}.pending.json" "generated/${name}" 2>&1 | grep --line-buffered -aE "^PROGRESS|Error|error:|warning:" | progress_bars || true
+    local_docker "$GPU_IMAGE" ./run_pending.sh "generated/${name}.pending.json" "generated/${name}" 2>&1 | grep --line-buffered -aE "^PROGRESS|Error|error:|warning:" | progress_bars || true
     cp -a "$VK/generated/${name}/." "$out"/
     return
   fi
@@ -270,7 +290,7 @@ local_check() {
   name="$(basename "$raw")"
   if [[ "$GPU_RUNTIME" == docker ]]; then
     cp "$pending" "$VK/generated/${name}.pending.json"
-    local_docker ./check_pending.sh "generated/${name}.pending.json" "generated/${name}" "generated/${name}_checked" | progress_bars
+    local_docker "$GPU_IMAGE" ./check_pending.sh "generated/${name}.pending.json" "generated/${name}" "generated/${name}_checked" | progress_bars
     mkdir -p "$out"
     cp -a "$VK/generated/${name}_checked/." "$out"/
     rm -rf "$VK/generated/${name}_checked"
@@ -284,14 +304,8 @@ local_check() {
 
 local_train() {
   if [[ "$GPU_RUNTIME" == docker ]]; then
-    docker run -d --rm --name "explainer_train_mine_$1" --gpus all \
-      -v "$VK:/workspace" \
-      -v "$REPO/explainer:/workspace/explainer:ro" \
-      -v explainer-hf-cache:/root/.cache/huggingface \
-      -e VK_TRAIN_FG=1 \
-      ${VK_DEVICE:+-e VK_DEVICE="$VK_DEVICE"} \
-      -w /workspace \
-      "$GPU_IMAGE" ./train.sh "$1" "${2:-300}"
+    local_docker -d --name "explainer_train_mine_$1" -e VK_TRAIN_FG=1 "$GPU_IMAGE" ./train.sh "$1" "${2:-300}"
+    echo "training mine_$1 in container explainer_train_mine_$1 (docker logs -f explainer_train_mine_$1; docker stop explainer_train_mine_$1 to cancel)"
     return
   fi
   "$VK/train.sh" "$1" "${2:-300}"
@@ -307,7 +321,7 @@ local_eval() {
   local version="$1"
   shift
   if [[ "$GPU_RUNTIME" == docker ]]; then
-    local_docker bash -lc 'v="$1"; shift; VK_DATASET="mine_$v" VK_REFS="${VK_REFS:-s02+s05}" /opt/vk/venv/bin/python export_trained.py "$@" && VK_DATASET="mine_$v" VK_REFS="${VK_REFS:-s02+s05}" /opt/vk/venv/bin/python eval_ckpts.py "${@/#/trained_}"' _ "$version" "$@"
+    local_docker "$GPU_IMAGE" bash -c 'v="$1"; shift; VK_DATASET="mine_$v" VK_REFS="${VK_REFS:-s02+s05}" /opt/vk/venv/bin/python export_trained.py "$@" && VK_DATASET="mine_$v" VK_REFS="${VK_REFS:-s02+s05}" /opt/vk/venv/bin/python eval_ckpts.py "${@/#/trained_}"' _ "$version" "$@"
     return
   fi
   (cd "$VK" && VK_DATASET="mine_$version" VK_REFS="${VK_REFS:-s02+s05}" uv run python export_trained.py "$@" && VK_DATASET="mine_$version" VK_REFS="${VK_REFS:-s02+s05}" uv run python eval_ckpts.py "${@/#/trained_}")
