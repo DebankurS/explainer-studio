@@ -381,6 +381,8 @@ Rendering is CPU-bound in both styles; the host's GPU isn't used.
 | A remote job always looks like it's still running | `pgrep -f name` inside `ssh '...'` matches its own command line | wait on a command that exits with the job, or check `nvidia-smi` |
 | The whole render is silent or wrongly timed | `pending.json` lines weren't generated | run the batch flow; a leftover `pending.json` after the render means missing audio |
 | `brew install whisper-cpp` warns about a rename | the formula is now `whisper.cpp` | `brew install whisper.cpp` |
+| WSL2: `set: pipefail\r: invalid option name` or slow builds | CRLF line endings or repo under `/mnt/c` | Keep `.gitattributes` LF rules for `*.sh` / `Makefile` and clone inside the WSL filesystem (`~/...`) |
+| WSL2 (RTX 50-series): `nvidia-smi` works but CUDA fails | PyTorch older than 2.7 / CUDA 12.8 | `gpu/` already pins `torch>=2.15.0` on `pytorch-cu132`; install the NVIDIA driver on Windows only, never inside WSL |
 
 ## 10. Sizes and costs
 
