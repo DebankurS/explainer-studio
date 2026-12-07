@@ -7,7 +7,7 @@
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-green.svg"></a>
   <img alt="Python 3.13" src="https://img.shields.io/badge/python-3.13-blue.svg">
   <a href="https://docs.astral.sh/uv/"><img alt="uv" src="https://img.shields.io/badge/managed%20by-uv-purple.svg"></a>
-  <img alt="Platforms: macOS, Linux" src="https://img.shields.io/badge/platform-macOS%20%7C%20Linux-lightgrey.svg">
+  <img alt="Platforms: macOS, Linux, Windows (WSL2)" src="https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20Windows%20(WSL2)-lightgrey.svg">
   <img alt="Visuals: Manim, Remotion, voice-over" src="https://img.shields.io/badge/visuals-Manim%20%7C%20Remotion%20%7C%20voice--over-orange.svg">
   <img alt="Voices: Kokoro, F5-TTS, Chatterbox" src="https://img.shields.io/badge/voice-Kokoro%20%7C%20F5--TTS%20%7C%20Chatterbox-teal.svg">
 </p>
@@ -73,7 +73,7 @@ https://github.com/user-attachments/assets/f9609d94-0af8-45fa-bf9f-603777584e02
 
 | | Role | Runs on |
 |---|---|---|
-| **Local machine** | scripts, rendering (by default), the starter voice, recording, transcription, verification | macOS or Linux. Windows through WSL2 is planned in #8; the voice recorder already runs natively on Windows. |
+| **Local machine** | scripts, rendering (by default), the starter voice, recording, transcription, verification | macOS, Linux, or Windows via WSL2 (Ubuntu). The voice recorder also runs natively on Windows. |
 | **GPU host** (optional) | your own voice: generation and fine-tuning; rendering, when you ask for it with `where=remote` | any Linux machine with an NVIDIA GPU—either this machine (`COMPUTE=local` in `config.env`) or over SSH (`GPU_HOST`, including a Windows PC running Linux in WSL2, tested in #13) |
 
 ## Quick start
@@ -86,8 +86,17 @@ Install the tools for your system:
 |---|---|
 | macOS | `brew install uv ffmpeg whisper.cpp node && brew install --cask mactex` |
 | Linux (Debian, Ubuntu) | `sudo apt install ffmpeg texlive-latex-extra texlive-fonts-extra libcairo2-dev libpango1.0-dev pkg-config`, install [uv](https://docs.astral.sh/uv/getting-started/installation/), and build [whisper.cpp](https://github.com/ggml-org/whisper.cpp) so `whisper-cli` is on your `PATH` |
+| Windows (WSL2 Ubuntu) | Same packages inside WSL2 Ubuntu (TeX Live, Node.js 20.19+, `uv`, `whisper-cli`). Install the NVIDIA driver **on Windows only**, never inside WSL, and clone the repo in the WSL filesystem (`~/explainer-studio`), not `/mnt/c` |
 
-The Remotion style also needs Node.js 20.19 or later (Homebrew's `node` on macOS; on Linux, use [nodejs.org](https://nodejs.org/) or nvm, since distribution packages are often older). Then:
+The Remotion style also needs Node.js 20.19 or later (Homebrew's `node` on macOS; on Linux, use [nodejs.org](https://nodejs.org/) or nvm, since distribution packages are often older).
+
+**Windows (WSL2) notes:**
+- Install the NVIDIA driver on Windows only; WSL2 exposes it to Ubuntu automatically. Never install a Linux NVIDIA driver inside WSL. (RTX 50-series Blackwell GPUs need PyTorch 2.7+ with CUDA 12.8+; the GPU environments already pin PyTorch 2.15+cu132.)
+- Keep the clone inside the WSL Linux filesystem (`~/explainer-studio`), not `/mnt/c/...`, for filesystem speed.
+- To record natively on Windows, the Windows side needs its own uv and its own clone. Install uv in PowerShell (`winget install astral-sh.uv`), clone the repo a second time on a Windows drive (for example `C:\explainer-studio`), and run `uv run python voice_kit/record.py <session> <take>` there. Don't run uv from a `\\wsl$\...` path: its virtualenv doesn't work across that share. The Windows clone is only for recording. Copy the session folder into the WSL clone (inside WSL: `cp -r /mnt/c/explainer-studio/voice_kit/sessions/<session> voice_kit/sessions/`), then run `make record session=<session> take=<take> check=1` inside WSL. A WAV from any other Windows recorder (mono, 48 kHz, 24-bit) goes the same way.
+- Or record inside WSL2 through WSLg: `sudo apt install libportaudio2 pulseaudio-utils`, then `make record` as on Linux.
+
+Then:
 
 ```bash
 git clone https://github.com/DebankurS/explainer-studio.git && cd explainer-studio
@@ -103,7 +112,7 @@ make render video=attention
 - `make narrate` narrates the example video with the starter voice; every line is verified.
 - `make render` renders it at 1080p to `output/attention.mp4`, then deletes the working copy in `.work/attention/` (add `keep=1` to keep it).
 
-**Upgrade to your own voice** (optional): you need an NVIDIA GPU on Linux—either on this same machine or over SSH (your workstation, a Windows PC running Linux in WSL2, or a rented cloud GPU). Install `uv`, `rsync`, `ffmpeg` and a C compiler (`apt install rsync ffmpeg build-essential cmake` on Ubuntu). In `config.env`, set `COMPUTE=local` to run on this machine, or set `GPU_HOST` (that selects `COMPUTE=ssh`; for a non-default port, use a `Host` alias in `~/.ssh/config`), then:
+**Upgrade to your own voice** (optional): you need an NVIDIA GPU on Linux—either on this same machine or over SSH (your workstation, a Windows PC running Linux in WSL2, or a rented cloud GPU). Install `uv`, `rsync`, `ffmpeg` and a C compiler (`apt install rsync ffmpeg build-essential cmake` on Ubuntu). In `config.env`, set `COMPUTE=local` to run on this machine, or set `GPU_HOST` (that selects `COMPUTE=ssh`; for a non-default port, use a `Host` alias in `~/.ssh/config`). To run GPU jobs (narration engines, F5 training, and evaluation) inside `gpu/Dockerfile` instead of installing Python GPU environments on the host, also set `GPU_RUNTIME=docker` (uses the NVIDIA Container Toolkit on Linux, or Docker Desktop's WSL2 backend on Windows—Docker Desktop is free for personal use, education, and small businesses, paid for larger companies; Docker on macOS cannot reach Metal, so Macs keep running natively). Then:
 
 ```bash
 make models training=1
