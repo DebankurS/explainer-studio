@@ -112,7 +112,7 @@ make render video=attention
 - `make narrate` narrates the example video with the starter voice; every line is verified.
 - `make render` renders it at 1080p to `output/attention.mp4`, then deletes the working copy in `.work/attention/` (add `keep=1` to keep it).
 
-**Upgrade to your own voice** (optional): you need an NVIDIA GPU on Linux—either on this same machine or over SSH (your workstation, a Windows PC running Linux in WSL2, or a rented cloud GPU). Install `uv`, `rsync`, `ffmpeg` and a C compiler (`apt install rsync ffmpeg build-essential cmake` on Ubuntu). In `config.env`, set `COMPUTE=local` to run on this machine, or set `GPU_HOST` (that selects `COMPUTE=ssh`; for a non-default port, use a `Host` alias in `~/.ssh/config`), then:
+**Upgrade to your own voice** (optional): you need an NVIDIA GPU on Linux—either on this same machine or over SSH (your workstation, a Windows PC running Linux in WSL2, or a rented cloud GPU). Install `uv`, `rsync`, `ffmpeg` and a C compiler (`apt install rsync ffmpeg build-essential cmake` on Ubuntu). In `config.env`, set `COMPUTE=local` to run on this machine, or set `GPU_HOST` (that selects `COMPUTE=ssh`; for a non-default port, use a `Host` alias in `~/.ssh/config`). To run GPU jobs (narration engines, F5 training, and evaluation) inside `gpu/Dockerfile` instead of installing Python GPU environments on the host, also set `GPU_RUNTIME=docker` (uses the NVIDIA Container Toolkit on Linux, or Docker Desktop's WSL2 backend on Windows—Docker Desktop is free for personal use, education, and small businesses, paid for larger companies; Docker on macOS cannot reach Metal, so Macs keep running natively). Then:
 
 ```bash
 make models training=1

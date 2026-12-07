@@ -29,6 +29,8 @@ progress_bars() {
     { if (open) { printf "\n"; open = 0 } print; fflush() }'
 }
 GPU_DIR="${GPU_DIR:-voice_kit}"
+GPU_RUNTIME="${GPU_RUNTIME:-native}"
+GPU_IMAGE="${GPU_IMAGE:-explainer-gpu:latest}"
 if [[ -z "${COMPUTE:-}" && -n "${GPU_HOST:-}" ]]; then
   COMPUTE=ssh
 fi
