@@ -258,6 +258,8 @@ It runs where the line was generated: on the GPU host for F5 and Chatterbox (thr
 
 ### v1 run
 
+`COMPUTE=kaggle` (`voice_kit/kaggle_job.py` + `scripts/compute.sh`) runs the same F5 fine-tune on Kaggle's free GPUs for **training only**: it stages `voice_kit/clips/` as a private Kaggle dataset (`isPrivate: true`), waits until Kaggle has processed it, and pushes a private kernel on a T4 (`--accelerator NvidiaTeslaT4`, kaggle CLI pinned). The kernel downloads `Emilia_ZH_EN_pinyin/vocab.txt` into `train_data/` (which `prepare_csv_wavs.py` copies for the fine-tune), keeps every checkpoint during training but exports each `model_<update>.pt` to a 0.7 GB `trained_<update>.pt` as soon as it's written and deletes the raw file, which keeps `/kaggle/working` under its 20 GB cap. After 10 hours it waits for the next `model_last.pt` save, stops F5, and exits cleanly so Kaggle keeps the output; the next `make train` pushes a new kernel (`-r2`, `-r3`, ...) that lists the previous one in `kernel_sources` and copies its `model_last.pt` (a kernel never depends on itself). This path is untested against a real session cap. `make train-eval` downloads only `trained_*.pt`, `vocab.txt` and `status.json` per run (`--file-pattern`), once, and scores locally with `uv run --project gpu`. Credentials come from `~/.kaggle/kaggle.json` (or `KAGGLE_USERNAME`/`KAGGLE_KEY`); kernels with internet access need a phone-verified account.
+
 | Setting | Value |
 |---|---|
 | Data | session 01: 30 sentences + 6 free-talk segments = 36 clips, 4.6 min, fully denoised |

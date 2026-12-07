@@ -1,7 +1,7 @@
 ---
 name: record-voice-session
 description: |
-  Record a voice session for a custom voice model with explainer-studio: create the session, hand the recorder to the user, review each take's quality report, process the takes into training clips, and check before syncing to the GPU host. Trigger when the user wants to record their voice, a new voice session or take, re-record a part, or asks about `make record`, `make session`, `.qc.json` reports, or blocked takes.
+  Record a voice session for a custom voice model with explainer-studio: create the session, hand the recorder to the user, review each take's quality report, process the takes into training clips, and check before syncing to the GPU host or uploading to Kaggle. Trigger when the user wants to record their voice, a new voice session or take, re-record a part, or asks about `make record`, `make session`, `.qc.json` reports, or blocked takes.
 ---
 
 # Record a voice session

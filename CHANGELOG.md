@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## 0.14.0 (2026-12-07)
+
+### Kaggle training backend
+- Added `COMPUTE=kaggle` (`voice_kit/kaggle_job.py`, `scripts/compute.sh`) for training-only runs on Kaggle's free GPUs. `make train` uploads the verified clips in `voice_kit/clips/` as a private dataset, waits until Kaggle has processed it, and pushes a private kernel on a T4. The kaggle CLI is pinned (2.2.5, through `uvx`).
+- The kernel fetches the F5 vocabulary, trains, and exports each checkpoint to `trained_<update>.pt` as soon as it's saved, deleting the 5.4 GB `model_<update>.pt`, so a run stays under Kaggle's 20 GB output limit. It stops itself after 10 hours, right after a `model_last.pt` save; `make train` then pushes a follow-up kernel (`-r2`, `-r3`, ...) that attaches the previous run's output and resumes. The resume path is untested against a real session cap.
+- `make train-status` shows each run's status. `make train-eval` downloads only the exported checkpoints and vocabulary, once, and scores them locally in the `gpu/` environment.
+- Documented Kaggle's non-commercial personal-use terms, the private dataset upload, the API token location (`~/.kaggle/kaggle.json`, or `KAGGLE_USER` in `config.env`), and the phone verification that kernels with internet access need, in `voice_kit/README.md`, `docs/TECH_NOTES.md`, and `docs/agents/voice-model.md`.
+
 ## 0.13.0 (2026-12-07)
 
 ### Optional Docker GPU worker
