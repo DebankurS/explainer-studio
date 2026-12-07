@@ -9,7 +9,7 @@ make setup
 make check
 ```
 
-`make setup` installs dependencies and creates `config.env`. `make check` runs lint, a format check, an import test, and shell syntax checks; CI runs the same thing.
+`make setup` installs dependencies and creates `config.env`. `make check` runs lint, a format check, an import test, the unit tests in `tests/`, and shell syntax checks; CI runs the same thing.
 
 You don't need a GPU or a voice model to work on most of the project:
 - `make draft video=<name>` renders silently, at estimated line lengths (copy `examples/attention` into `.work/` for a first try).

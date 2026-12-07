@@ -32,6 +32,8 @@ jobs:
           assert any("pause" in e for e in entries), entries
           print("script parsing ok:", entries)
           EOF
+      - name: Tests
+        run: uv run pytest -q tests
       - name: Shell syntax
         run: bash -n scripts/*.sh voice_kit/*.sh
       - name: Plugin manifests

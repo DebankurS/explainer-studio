@@ -3,7 +3,7 @@
 Free talk is the heart of this session; the short scripted parts fill in sounds and number formats.
 
 Setup (keep it identical across sessions):
-- Same mic, same distance (about 10 cm), and input level with peaks around -12 dB.
+- Same mic, a hand-span or more away (15–20 cm), angled slightly off-axis, away from walls and corners, using the mic's low-cut if it has one, and input level with peaks around -12 dB.
 - Record with `make record session=02_general take=<id>`. From another app, save mono, 48 kHz, 24-bit WAV and check it with `check=1`.
 - Scripted parts: 2 seconds of silence first, about 1 second between sentences. Don't read the numbers. Repeat any flubbed line.
 

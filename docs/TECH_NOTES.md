@@ -140,10 +140,12 @@ Optional per-item fields read by `narrate.py`:
 |---|---|
 | `id` | clip id: `s05` (session 01 sentence), `f03` (session 01 free talk), `02_s05` (later sessions are prefixed) |
 | `session` | session folder name |
-| `status` | `OK` (scripted clip, verified), `FREE` (free-talk clip, verified), `CHECK` (the clip failed verification; `heard` shows what it says), or `MISSING`. Only `OK` and `FREE` are trained on. |
+| `status` | `OK` (scripted clip, verified), `FREE` (free-talk clip, verified), `CHECK` (the clip failed verification; `heard` shows what it says), or `MISSING` (`TONE`, for a matching clip that failed the tone check, is only assigned once the check is enforced; see `TONE_ENFORCED` in `take_check.py`). Only `OK` and `FREE` are trained on. |
 | `score` | similarity of the chosen take to the script sentence (`1.0` for free talk); it picks the take and doesn't decide the status |
 | `takes` | how many takes of the sentence were found |
 | `duration` | clip length in seconds |
+| `tone` | spectral tone verdict (`ok`, `warn`, `block`, or empty for `MISSING`) |
+| `tone_db` | low-mid (200–500 Hz) minus presence (2–8 kHz) energy ratio in dB on active speech frames |
 | `file` | WAV filename in `clips/` |
 | `text` | script text for scripted clips, or Whisper's text for free talk. This is what training and references use. |
 | `heard` | what Whisper heard (normalised) |
@@ -180,6 +182,7 @@ Capture is `sounddevice` (PortAudio) → a queue → a writer thread that stream
 | Block | other | input overflows (dropouts); peak under -60 dB (macOS returns silence when mic permission is refused); under 5 s; no speech | |
 | Note | peak | above -3 or below -18 dB; target -12 | |
 | Note | other | clicks in the room tone; isolated bursts of 200 ms or less in pauses; steady tones at 40–500 Hz (local peaks 15 dB over the 5–25 Hz neighbourhood; up to 4 listed); DC over 0.005 | |
+| Tone | spectral balance | Welch PSD ratio of 200–500 Hz vs 2–8 kHz on active speech frames (`tone_db`), compared against pitch-adjusted limits: `warn` above `14.5 + 3.5·log2(clip(f0, 75, 300)/150)` dB, `block` above `18.0 + 3.5·log2(clip(f0, 75, 300)/150)` dB (`f0` from McLeod NSDF over 70–350 Hz, defaulting to 150 Hz) | Derived from the 28 bundled English Kokoro voices (median +9.0 dB, 90th percentile +13.7 dB, max +16.9 dB); the limit rises with pitch because a higher fundamental (and its second harmonic) falls inside 200–500 Hz itself: on synthetic harmonic voices with the same spectral tilt, `tone_db` rises about 2.7 dB from 150 to 250 Hz. The slope (+3.5 dB per octave) comes from that sweep and the limits from synthetic voices, so `block` is reported but not enforced (`TONE_ENFORCED = False`) until they are checked on real recordings. Close-mic proximity and small-room modes boost 200–500 Hz and starve 2–8 kHz |
 | Format (`check=1`) | file | mono, 48 kHz, WAV PCM_24 or float | blocks exports from other apps that `process.py` would treat differently |
 | Files | takes | earlier and blocked takes move to `prev/<take>.<timestamp>.wav` with their `.qc.json` | nothing is deleted; `process.py` doesn't read `prev/` |
 
@@ -187,7 +190,7 @@ Capture is `sounddevice` (PortAudio) → a queue → a writer thread that stream
 
 | Step | Parameter | Value | Why |
 |---|---|---|---|
-| Denoise | DeepFilterNet attenuation limit | none (full) | gentle (24 dB) left an audible room hum that the clone copied |
+| Denoise | DeepFilterNet attenuation limit | none (full), with `-D` (`--compensate-delay`) | gentle (24 dB) left an audible room hum that the clone copied; `-D` removes the 30 ms algorithmic delay |
 | Denoise | input conversion | 24-bit → 32-bit float | `deep-filter` panics on 24-bit ("TooWide") |
 | Transcribe | whisper.cpp | `-nf` with DTW token timestamps (`explainer.words.transcribe`) | accurate word end times; no temperature fallback, so reruns are identical |
 | Normalise | text | lowercase; digits → words ("175" → "one hundred and seventy five"), ordinals, decimals ("2.0" → "two point zero"), `$` amounts, `%`, `-12` → "minus twelve", `+`, ratios and times (`3:1`, `7:15`), `km`/`m`, `Dr`/`Prof`, "oh" → "zero", years 1100–2099 as "twenty twenty four"; hyphens split | Whisper writes digits and symbols, scripts spell them out |
@@ -196,8 +199,8 @@ Capture is `sounddevice` (PortAudio) → a queue → a writer thread that stream
 | Takes | selection | highest score, then the later take; the next take is tried if a clip fails verification | the retake after a flub is usually the good one |
 | Cut | boundaries | the centre of the longest quiet run (10 ms frames within 20 dB of the quietest) in a window around the neighbouring word boundary, then energy-trim to the floor + 18 dB, keeping 0.08 s lead and 0.5 s tail | short pauses let fixed padding catch the next sentence; F5 learns leaked words |
 | Free talk | segments | sentences from the DTW words (split at `.`, `?`, `!`), cut the same way, 2–12 s | |
-| Verify | each clip | re-transcribe the clip; after normalisation and dropping "the", "of", "and", "a", "an": equal, or first and last words equal, number words equal and similarity ≥ 0.95 (free talk 0.9). Digit runs of 3+ are also tried digit by digit ("442" → "four four two") | catches misreads and edge leaks deterministically; failures become `CHECK` |
-| Train | clips used | `OK` and `FREE` only | `CHECK` audio doesn't match its text |
+| Verify | each clip | re-transcribe the clip; after normalisation and dropping "the", "of", "and", "a", "an": equal, or first and last words equal, number words equal and similarity ≥ 0.95 (free talk 0.9). Digit runs of 3+ are also tried digit by digit ("442" → "four four two"). Then run `measure_tone()` (`tone`, `tone_db`); `block` marks the clip `TONE` | catches misreads, edge leaks, and boomy tone deterministically; failures become `CHECK` or `TONE` |
+| Train | clips used | `OK` and `FREE` only; `make train` / `train.sh` lists how many clips sound boomy and from which sessions. With `TONE_ENFORCED`, boomy clips become `TONE` and training stops when ≥ 50% fail | `CHECK` audio doesn't match its text; boomy audio teaches a boomy voice, but the limits aren't yet calibrated on real close-mic recordings, so it is only reported |
 | Cache | `cleaned/` | reused when newer than the recording | reprocessing every session stays fast |
 
 ### Kokoro starter voice (`engines/kokoro_gen.py`)
@@ -285,8 +288,9 @@ So the first evaluation showed no change at all (similarity 0.907–0.909 across
 ### Evaluation (`eval_ckpts.py`)
 
 - **Test lines:** 3 fixed lines (a technical sentence, a question, a short punchy ending).
-- **Similarity:** Resemblyzer d-vector cosine similarity between each generated line and the centroid of the owner's 30 scripted clips.
+- **Similarity:** Resemblyzer d-vector cosine similarity between each generated line and the centroid of the owner's verified scripted clips from `manifest.csv` (`score_dir.py` shares this helper, replacing the old `s*.wav` glob).
 - **Pitch spread:** pYIN f0 (60–400 Hz) on voiced frames; the standard deviation of `12·log2(f0/median)` in semitones. The owner's real clips: **7.62**. Lower values sound flatter (more robotic); much higher values mean odd emphasis.
+- **Tone:** low-mid (200–500 Hz) vs presence (2–8 kHz) ratio in dB and pitch-adjusted verdict (`ok` / `warn` / `block`), reported per checkpoint and per sample alongside the real clips' median, and checked on reference clips in `refs.build_ref` / `eval_ckpts.py`.
 - **Word accuracy:** checked separately with `verify.py` logic.
 
 ### v1 results

@@ -148,6 +148,7 @@ check:
 	uv run ruff format --check .
 	uv run python -c "import explainer, explainer.cli, explainer.manim_style; print('imports ok')"
 	bash -n scripts/*.sh voice_kit/*.sh
+	uv run pytest -q tests
 	uv run python scripts/check_manifests.py
 	uv run python scripts/check_agent_docs.py
 	@$(COMPUTE_SH) info
@@ -159,6 +160,7 @@ check:
 
 train:
 	$(NEED_VERSION)
+	@[ ! -f voice_kit/clips/manifest.csv ] || uv run python voice_kit/take_check.py --check-manifest voice_kit/clips/manifest.csv
 	$(COMPUTE_SH) setup
 	$(COMPUTE_SH) train $(version) $(or $(epochs),300)
 

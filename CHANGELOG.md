@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+## 0.15.0 (2026-12-08)
+
+### Voice tone validation
+- Added spectral tone validation (`take_check.py` / `make record`): measures 200–500 Hz low-mid energy against 2–8 kHz presence energy on active speech frames using pitch-adjusted thresholds derived from the 28 bundled English Kokoro voices, adding `tone` (`ok`, `warn`, `block`), `tone_db`, and `pitch_hz` to `.qc.json` reports and suggesting mic placement fixes (hand-span or more distance, off-axis angle, away from walls/corners, mic low-cut) when a take is boomy.
+- `make voice-process` (`voice_kit/process.py`) runs the tone check on each denoised clip, records `tone` and `tone_db` in `manifest.csv`, and reports how many clips sound boomy; `make train` lists them by session.
+- The check only reports for now: a boomy take or clip is a warning, isn't excluded from training, and doesn't stop `make train`. Its limits come from synthetic voices; once they're calibrated on real close-mic recordings, `TONE_ENFORCED` in `take_check.py` turns on blocking takes, a `TONE` status that excludes clips, and refusing to train when half or more fail.
+- The pitch adjustment raises the limit for higher voices (+3.5 dB per octave above 150 Hz), since their fundamental falls inside the 200–500 Hz band.
+- `refs.build_ref` and `eval_ckpts.py` warn when a reference clip fails the tone check. `eval_ckpts.py` and `score_dir.py` report tone scores and verdicts per checkpoint and per sample, and `score_dir.py` now builds its real-clip centroid from `manifest.csv` instead of `s*.wav`.
+- `eval_ckpts.py` now builds its reference with `refs.build_ref`, which ends it with 1.0 s of silence instead of 0.35 s, so its similarity and pitch scores aren't comparable with scores from earlier runs; re-score older checkpoints to compare them.
+- `refs.build_ref` explains which reference id has no recorded file, instead of raising a bare `KeyError`.
+- The pitch estimate behind the tone check uses an FFT autocorrelation, so it stays fast on long takes. `scipy`, which the tone check imports, is now declared in the GPU environment (`gpu/pyproject.toml`).
+- Added tests for `measure_tone`, the pitch estimate and `validate_training_manifest` on synthetic tones (`tests/`, `uv run pytest`); `make check` and CI run them.
+- Added `-D` (`--compensate-delay`) to `deep-filter` in `voice_kit/process.py` and `voice_kit/record.py`, and updated recording tips in `voice_kit/README.md`, `voice_kit/new_session.py`, `voice_kit/sessions/02_general/script.md`, `docs/TECH_NOTES.md`, and `docs/agents/voice-model.md`.
+
 ## 0.14.0 (2026-12-07)
 
 ### Kaggle training backend

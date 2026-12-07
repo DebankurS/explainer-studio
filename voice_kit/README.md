@@ -96,9 +96,9 @@ make record session=03_weekend take=freetalk_story
 |---|---|---|
 | **OK** | voice 35 dB or more above the background | kept |
 | **OK, will be cleaned** | voice 15–35 dB above a steady background | kept; `make voice-process` removes the noise. Press `c` to hear a cleaned preview. |
-| **BLOCKED** | clipping, audio dropouts, the mic sending silence, a take under 5 s, background noise that wanders, or voice less than 15 dB above the background | not kept as the take; record again |
+| **BLOCKED** | clipping, audio dropouts, the mic sending silence, a take under 5 s, background noise that wanders, voice less than 15 dB above the background, or a severely boomy tone | not kept as the take; record again |
 
-- It also notes, without blocking: peaks far from -12 dB, a missing 2 s silence at the start, clicks, mains hum, DC offset, and a virtual, call-app or Bluetooth mic.
+- It also notes, without blocking: peaks far from -12 dB, a missing 2 s silence at the start, clicks, mains hum, DC offset, a slightly boomy tone (`tone: warn`), and a virtual, call-app or Bluetooth mic. Both a tone warning and block suggest moving back from the mic, angling it slightly off-axis, moving away from walls and corners, and using the mic's low-cut if it has one.
 - After a take: `p` plays it, `c` plays a cleaned preview, `r` records again.
 - Nothing is deleted. Earlier and blocked takes move to `sessions/<session>/prev/`, and each take gets a `<take>.qc.json` report.
 - macOS asks for microphone permission for your terminal app the first time. If it was refused, the mic sends pure silence and the take is blocked; allow it under System Settings > Privacy & Security > Microphone.
@@ -108,7 +108,8 @@ make record session=03_weekend take=freetalk_story
 Another app works too: save mono, 48 kHz, 24-bit WAV as `sessions/<session>/<take>.wav`, then run the same checks with `make record session=<session> take=<take> check=1`.
 
 Recording tips:
-- Same mic, same distance (about 10 cm), same input level across all sessions, so the model learns one consistent voice.
+- Same mic, same distance (a hand-span or more away, about 15–20 cm), same input level across all sessions, so the model learns one consistent voice.
+- Angle the mic slightly off-axis, record away from walls and corners, and enable the mic's low-cut filter if it has one to avoid low-mid boom.
 - Turn off noise suppression and voice processing.
 - Scripted parts: 2 s of silence first, about 1 s between sentences. Don't read the numbers. Repeat flubbed lines; the best take is kept automatically.
 - About 15–20 minutes in total (across sessions) is a good target; 30 minutes or more should be a big step up.
@@ -124,13 +125,13 @@ For every session, `process.py`:
 2. Transcribes it with word timestamps (Whisper with DTW timing, no temperature fallback, so reruns give the same result).
 3. Finds every script sentence and keeps the best take of any repeat.
 4. Cuts each clip in the longest silence near the word boundary, so a short pause between sentences doesn't leak the next sentence into the clip. Free talk is cut by sentence into 2–12 s clips.
-5. **Verifies every clip:** transcribes the cut clip again and compares it with its sentence. Numbers, symbols and abbreviations are spelled out the same way on both sides ("$19.99", "3rd", "2.0", "-12", "3:1", "400m", "Dr"), "the", "of", "and", "a" are ignored, the first and last words must match, and numbers must match exactly. If the best take fails, the next take is tried.
+5. **Verifies every clip:** transcribes the cut clip again and compares it with its sentence, then checks its spectral tone balance (200–500 Hz vs 2–8 kHz). Numbers, symbols and abbreviations are spelled out the same way on both sides ("$19.99", "3rd", "2.0", "-12", "3:1", "400m", "Dr"), "the", "of", "and", "a" are ignored, the first and last words must match, and numbers must match exactly. If the best take fails, the next take is tried.
 
 Clip ids:
 - Session 01: `s01`…, `f02`…
 - Later sessions are prefixed with their number: `02_s01`, `02_f03`.
 
-Statuses: `OK` (scripted, verified) and `FREE` (free talk, verified) are used for training. `CHECK` means the clip didn't match: a misread word, a different number, or a cut that caught part of the next sentence; the `heard` column shows what the clip says. `CHECK` and `MISSING` clips are **not** trained on. To use a `CHECK` sentence, record it again.
+Statuses: `OK` (scripted, verified) and `FREE` (free talk, verified) are used for training. `CHECK` means the clip didn't match: a misread word, a different number, or a cut that caught part of the next sentence; the `heard` column shows what the clip says. `CHECK` and `MISSING` clips are **not** trained on. The `tone` column flags boomy clips (`block`), and the summary prints how many there are; they are still trained on until the tone check is calibrated on real recordings, so treat it as advice for the next session. To fix a `CHECK` clip, record it again.
 
 ### 3. Train a new version (GPU host or local Linux CUDA)
 
@@ -141,7 +142,7 @@ make train version=v2
 make train-status version=v2
 ```
 
-- `make train` syncs the clips and scripts, then starts fine-tuning in the background on the GPU host. Add `epochs=400` to change the length.
+- `make train` checks `manifest.csv` first (and notes how many clips sound boomy and from which sessions), syncs the clips and scripts, then starts fine-tuning in the background on the GPU host. Add `epochs=400` to change the length.
 - `make train-status` shows GPU usage, the latest update, and the saved checkpoints.
 
 Under the hood, `train.sh v2` builds `clips/metadata.csv` from the `OK` and `FREE` clips, prepares the dataset `mine_v2`, and runs F5-TTS fine-tuning: 300 epochs by default, learning rate 1e-5, a checkpoint every 300 updates. On a 16 GB RTX 50-series GPU, 4.6 minutes of data trains at about 2 updates per second, about 30 minutes for 3,000 updates. Training is finished when `make train-status` shows the GPU idle.
@@ -179,6 +180,7 @@ Each checkpoint is scored on 3 test lines:
 |---|---|---|
 | similarity | speaker-embedding similarity to your real clips | higher |
 | pitch spread | pitch variation in semitones | close to your real recordings' value (7.62 in the reference setup); lower sounds flat or robotic |
+| tone | low-mid (200–500 Hz) vs presence (2–8 kHz) balance in dB and verdict (`ok` / `warn` / `block`) | `ok`, close to your real clips |
 
 Then listen. The numbers only shortlist; your ear decides.
 

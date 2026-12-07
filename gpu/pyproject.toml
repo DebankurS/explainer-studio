@@ -6,6 +6,7 @@ dependencies = [
     "f5-tts>=1.2.0",
     "librosa>=1.0.1",
     "resemblyzer>=0.1.4",
+    "scipy>=1.13",
     "setuptools<81",
     "torch>=2.15.0",
     "torchaudio>=2.11.1",

@@ -18,6 +18,9 @@ $PY device.py --training
 
 $PY - "$NAME" <<'EOF'
 import csv, os, sys
+from take_check import validate_training_manifest
+
+validate_training_manifest("clips/manifest.csv")
 rows = [r for r in csv.DictReader(open("clips/manifest.csv")) if r["file"] and r["status"] in ("OK", "FREE")]
 with open("clips/metadata.csv", "w") as f:
     f.write("audio_file|text\n")
