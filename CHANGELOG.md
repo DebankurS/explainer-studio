@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## 0.10.1 (2026-12-07)
+
+### Pronunciations
+- 46 new entries in `explainer/pronunciations.json` for inference and ML terms: number formats (FP4, FP8, FP16, BF16, E4M3, INT8, MXFP4, MXFP8, NVFP4, GGUF), GPUs and interconnects (H100, B200, HBM, SRAM, NVLink, NVSwitch, InfiniBand, NVIDIA), parallelism labels (TP8, PP2, EP16), tools and methods (FlashAttention, TensorRT, Dynamo, Mamba, EAGLE, Medusa, n-gram, MoE), model and architecture names (Qwen, RoPE, ALiBi, BERT, BLOOM, T5, MLP, ReLU), and common acronyms (API, SQL, RAM, SSD, AI, ID, LM, FLOP, FLOPs). The inference terms were checked with Kokoro and Whisper; Kokoro reads most as written, so among them only MoE, NVSwitch, GGUF, FLOPs and TensorRT have respellings.
+
 ## 0.10.0 (2026-12-06)
 
 ### Pronunciations
