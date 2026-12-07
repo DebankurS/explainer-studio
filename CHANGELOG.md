@@ -20,6 +20,13 @@
 - A failed generator run under `COMPUTE=local` no longer aborts `make narrate`; the lines it didn't produce fail verification and are retried, as with SSH.
 - Removed hard-coded `python3.12` paths in `scripts/compute.sh` and `voice_kit/train.sh` in favour of dynamic `sysconfig` / `importlib.resources` lookups.
 
+## 0.11.0 (2026-12-07)
+
+### Windows support via WSL2
+- `make check` now detects WSL2, reports the exposed Windows NVIDIA GPU via `nvidia-smi`, and reminds you if the repo is under `/mnt/` instead of the WSL filesystem.
+- Added `.gitattributes` enforcing LF line endings on `*.sh` and `Makefile`.
+- Documented WSL2 setup in `README.md`, `voice_kit/README.md`, and `docs/TECH_NOTES.md`: Windows-only NVIDIA driver, cloning under `~/...`, TeX Live and Node inside WSL, Windows/WSLg recording paths, and RTX 50-series (Blackwell) PyTorch/CUDA notes.
+
 ## 0.10.1 (2026-12-07)
 
 ### Pronunciations

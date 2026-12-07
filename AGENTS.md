@@ -4,7 +4,7 @@ Instructions for AI coding agents (Claude Code, Codex, Cursor, Gemini CLI, and o
 
 ## Setup check (do this first)
 
-If `AGENTS.local.md` exists (machine-specific notes, git-ignored), read it first and follow it; never copy it into committed files. Then `make setup`, `make models`, and `make check`, which must pass. Manim's `MathTex` needs LaTeX (MacTeX on macOS, TeX Live on Linux) and Remotion needs Node.js 20.19+; if one is missing, tell the user rather than working around it.
+If `AGENTS.local.md` exists (machine-specific notes, git-ignored), read it first and follow it; never copy it into committed files. Then `make setup`, `make models`, and `make check`, which must pass. Manim's `MathTex` needs LaTeX (MacTeX on macOS, TeX Live on Linux; on Windows, TeX Live inside WSL2, not a Windows TeX install) and Remotion needs Node.js 20.19+; if one is missing, tell the user rather than working around it.
 
 ## Make a video about X
 

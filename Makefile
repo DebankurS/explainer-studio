@@ -151,6 +151,11 @@ check:
 	uv run python scripts/check_manifests.py
 	uv run python scripts/check_agent_docs.py
 	@$(COMPUTE_SH) info
+	@if grep -qi microsoft /proc/version 2>/dev/null; then \
+		gpu=$$(PATH="$$PATH:/usr/lib/wsl/lib" nvidia-smi --query-gpu=name,driver_version,memory.total --format=csv,noheader 2>/dev/null | head -1); \
+		if [ -n "$$gpu" ]; then echo "wsl2: $$gpu"; else echo "wsl2: no GPU found via nvidia-smi (install the NVIDIA driver on Windows, not inside WSL)"; fi; \
+		case "$(CURDIR)" in /mnt/*) echo "note: repo is under /mnt/; keep it in the WSL filesystem (~/...) for speed";; esac; \
+	fi
 
 train:
 	$(NEED_VERSION)
