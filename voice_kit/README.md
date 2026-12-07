@@ -47,7 +47,7 @@ voice_kit/
   engines/            per-engine generation scripts (GPU host)
 ```
 
-`scripts/compute.sh` runs GPU jobs on the backend set by `COMPUTE` in `config.env` (`ssh` today; it defaults to `ssh` when `GPU_HOST` is set). Its verbs are `setup`, `run-pending`, `train`, `status`, `eval`, `fetch`, `check` (trim, time and verify a generated batch on the host) and `render` (`make render video=<n> where=remote`; see `docs/TECH_NOTES.md`); `setup` copies the GPU-host files and `clips/` to `$GPU_HOST:$GPU_DIR`. Engines pick their device with `device.py`: CUDA, then MPS, then CPU, and `setup` prints the one it found. A CPU fallback prints a warning; training refuses to run on the CPU. Set `VK_DEVICE` (`cuda`, `mps` or `cpu`) in `config.env` to override; `compute.sh` passes it to the GPU host.
+`scripts/compute.sh` runs GPU jobs on the backend set by `COMPUTE` in `config.env` (`ssh` or `local`; it defaults to `ssh` when `GPU_HOST` is set). Its verbs are `setup`, `run-pending`, `train`, `status`, `eval`, `fetch`, `check` (trim, time and verify a generated batch on the host) and `render` (`make render video=<n> where=remote`; see `docs/TECH_NOTES.md`). With `COMPUTE=ssh`, `setup` copies the GPU-host files and `clips/` to `$GPU_HOST:$GPU_DIR`; with `COMPUTE=local`, jobs run directly in `voice_kit/` on a Linux machine with an NVIDIA GPU without SSH. Engines pick their device with `device.py`: CUDA, then MPS, then CPU, and `setup` prints the one it found. A CPU fallback prints a warning; training refuses to run on the CPU. Set `VK_DEVICE` (`cuda`, `mps` or `cpu`) in `config.env` to override; `compute.sh` passes it to the worker.
 
 ---
 
@@ -132,9 +132,9 @@ Clip ids:
 
 Statuses: `OK` (scripted, verified) and `FREE` (free talk, verified) are used for training. `CHECK` means the clip didn't match: a misread word, a different number, or a cut that caught part of the next sentence; the `heard` column shows what the clip says. `CHECK` and `MISSING` clips are **not** trained on. To use a `CHECK` sentence, record it again.
 
-### 3. Train a new version (GPU host, from your laptop)
+### 3. Train a new version (GPU host or local Linux CUDA)
 
-The GPU host can be any Linux machine with an NVIDIA GPU that you can reach over SSH: your own workstation, a Windows PC running Linux in WSL2, or a rented cloud GPU (RunPod, Lambda, Vast.ai, …). Set `GPU_HOST` (an SSH host alias) and `GPU_DIR` in `config.env`, run `make deploy-gpu` once, then:
+Run training on the same Linux machine with an NVIDIA GPU (`COMPUTE=local` in `config.env`), or on any SSH-reachable Linux machine with an NVIDIA GPU (`GPU_HOST` and `GPU_DIR` in `config.env`: your workstation, a Windows PC running Linux in WSL2, or a rented cloud GPU). Run `make deploy-gpu` once, then:
 
 ```bash
 make train version=v2

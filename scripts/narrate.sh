@@ -56,7 +56,7 @@ while :; do
   if [[ "$ENGINE" == "kokoro" ]]; then
     echo "$COUNT lines to generate locally with Kokoro"
     uv run --project "$REPO" python "$REPO/voice_kit/engines/kokoro_gen.py" "$PENDING" "$RAW"
-    FAILED="$(cd "$REPO/voice_kit" && { uv run python -u trim_leak.py "$PENDING" "$RAW" "$VOICE" | progress_bars >&2; } && uv run python -u verify.py "$PENDING" "$VOICE" | progress_bars | tee /dev/stderr | tail -1)"
+    FAILED="$(cd "$REPO/voice_kit" && { uv run --project "$REPO" python -u trim_leak.py "$PENDING" "$RAW" "$VOICE" | progress_bars >&2; } && uv run --project "$REPO" python -u verify.py "$PENDING" "$VOICE" | progress_bars | tee /dev/stderr | tail -1)"
   else
     echo "$COUNT lines to generate with $ENGINE"
     "$REPO/scripts/compute.sh" run-pending "$PENDING" "$RAW"

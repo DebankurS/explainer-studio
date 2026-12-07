@@ -74,7 +74,7 @@ https://github.com/user-attachments/assets/f9609d94-0af8-45fa-bf9f-603777584e02
 | | Role | Runs on |
 |---|---|---|
 | **Local machine** | scripts, rendering (by default), the starter voice, recording, transcription, verification | macOS, Linux, or Windows via WSL2 (Ubuntu). The voice recorder also runs natively on Windows. |
-| **GPU host** (optional) | your own voice: generation and fine-tuning; rendering, when you ask for it with `where=remote` | any Linux machine with an NVIDIA GPU, over SSH, including a Windows PC running Linux in WSL2 (tested in #13). Running both roles on one machine (`COMPUTE=local`) is planned. |
+| **GPU host** (optional) | your own voice: generation and fine-tuning; rendering, when you ask for it with `where=remote` | any Linux machine with an NVIDIA GPU—either this machine (`COMPUTE=local` in `config.env`) or over SSH (`GPU_HOST`, including a Windows PC running Linux in WSL2, tested in #13) |
 
 ## Quick start
 
@@ -112,7 +112,7 @@ make render video=attention
 - `make narrate` narrates the example video with the starter voice; every line is verified.
 - `make render` renders it at 1080p to `output/attention.mp4`, then deletes the working copy in `.work/attention/` (add `keep=1` to keep it).
 
-**Upgrade to your own voice** (optional): you need a GPU host, meaning any Linux machine with an NVIDIA GPU that you can reach over SSH. That can be your own workstation, a Windows PC with an NVIDIA GPU running Linux in WSL2, or a rented cloud GPU. The host needs `uv`, `rsync`, `ffmpeg` and a C compiler (`apt install rsync ffmpeg build-essential` on Ubuntu). Set `GPU_HOST` in `config.env` (that selects `COMPUTE=ssh`; for a non-default port, use a `Host` alias in `~/.ssh/config`), then:
+**Upgrade to your own voice** (optional): you need an NVIDIA GPU on Linux—either on this same machine or over SSH (your workstation, a Windows PC running Linux in WSL2, or a rented cloud GPU). Install `uv`, `rsync`, `ffmpeg` and a C compiler (`apt install rsync ffmpeg build-essential cmake` on Ubuntu). In `config.env`, set `COMPUTE=local` to run on this machine, or set `GPU_HOST` (that selects `COMPUTE=ssh`; for a non-default port, use a `Host` alias in `~/.ssh/config`), then:
 
 ```bash
 make models training=1

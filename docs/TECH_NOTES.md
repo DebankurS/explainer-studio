@@ -12,9 +12,9 @@ The reference for how everything works and why. The READMEs explain how to use t
 │        │                                          └─ no ─► .work/<n>/voice/pending.json      │
 │        ▼                                                                                     │
 │ engine kokoro (default) ─► engines/kokoro_gen.py on the local CPU ─► straight to trim, below │
-│ engine f5, chatterbox    ─► scripts/compute.sh run-pending ─► GPU host                       │
+│ engine f5, chatterbox    ─► scripts/compute.sh run-pending ─► GPU worker (local or SSH)      │
 └──────────────────────────────────────────────────────────────────────────────────────────────┘
-        │ rsync (COMPUTE=ssh)
+        │ rsync (COMPUTE=ssh) or in place (COMPUTE=local)
         ▼
 ┌──────── GPU host (~/voice_kit) ──────────────────────────────────────────┐
 │ run_pending.sh ── f5 ──────► narrate.py (F5-TTS + trained_N.pt)          │
@@ -266,7 +266,7 @@ It runs where the line was generated: on the GPU host for F5 and Chatterbox (thr
 | Length | 300 epochs ≈ 3,000 updates (10 updates per epoch) |
 | Checkpoints | every 300 updates; each `model_N.pt` is 5.4 GB (weights + EMA + optimiser) |
 | Speed and memory | about 2 updates per second, about 13 GB VRAM, about 30 min in total |
-| Paths | F5 resolves `files("f5_tts")/../../data` and `../../ckpts`, so `.venv/lib/python3.12/{data,ckpts}` are symlinks to `train_data/` and `ckpts/` |
+| Paths | F5 resolves `files("f5_tts")/../../data` and `../../ckpts`, so `<venv>/lib/python3.x/{data,ckpts}` are symlinks to `train_data/` and `ckpts/` (resolved via `sysconfig`) |
 | Vocabulary | `Emilia_ZH_EN_pinyin/vocab.txt`, fetched from `hf://SWivid/F5-TTS/F5TTS_v1_Base/vocab.txt`. `prepare_csv_wavs.py` copies it for fine-tunes. |
 
 ### The EMA trap
