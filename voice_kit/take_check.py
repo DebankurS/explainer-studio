@@ -120,7 +120,8 @@ def _estimate_pitch_hz(frames, sr):
         if np.sqrt(np.mean(f**2)) < 1e-4 or len(f) <= hi:
             continue
         n = len(f)
-        acf = np.correlate(f, f, mode="full")[n - 1 :]
+        spectrum = np.fft.rfft(f, 2 * n)
+        acf = np.fft.irfft(spectrum * np.conj(spectrum), 2 * n)[:n]
         cum = np.cumsum(f**2)
         denom = cum[-1] + np.concatenate(([cum[-1]], cum[-1] - cum[:-1]))[:n]
         nsdf = np.where(denom > 1e-12, 2.0 * acf / denom, 0.0)

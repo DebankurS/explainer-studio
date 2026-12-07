@@ -7,6 +7,10 @@
 - `make voice-process` (`voice_kit/process.py`) runs the tone check on each denoised clip, records `tone` and `tone_db` in `manifest.csv`, marks failing clips as `TONE` so they are excluded from training, and reports how many clips failed on tone.
 - `make train` (`voice_kit/train.sh` and `Makefile`) stops when 50% or more of recorded clips fail the tone check and lists which sessions they come from.
 - `refs.build_ref` and `eval_ckpts.py` warn when a reference clip fails the tone check. `eval_ckpts.py` and `score_dir.py` report tone scores and verdicts per checkpoint and per sample, and `score_dir.py` now builds its real-clip centroid from `manifest.csv` instead of `s*.wav`.
+- `eval_ckpts.py` now builds its reference with `refs.build_ref`, which ends it with 1.0 s of silence instead of 0.35 s, so its similarity and pitch scores aren't comparable with scores from earlier runs; re-score older checkpoints to compare them.
+- `refs.build_ref` explains which reference id has no recorded file, instead of raising a bare `KeyError`.
+- The pitch estimate behind the tone check uses an FFT autocorrelation, so it stays fast on long takes. `scipy`, which the tone check imports, is now declared in the GPU environment (`gpu/pyproject.toml`).
+- Added tests for `measure_tone`, the pitch estimate and `validate_training_manifest` on synthetic tones (`tests/`, `uv run pytest`); `make check` and CI run them.
 - Added `-D` (`--compensate-delay`) to `deep-filter` in `voice_kit/process.py` and `voice_kit/record.py`, and updated recording tips in `voice_kit/README.md`, `voice_kit/new_session.py`, `voice_kit/sessions/02_general/script.md`, `docs/TECH_NOTES.md`, and `docs/agents/voice-model.md`.
 
 ## 0.10.1 (2026-12-07)

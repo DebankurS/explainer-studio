@@ -148,6 +148,7 @@ check:
 	uv run ruff format --check .
 	uv run python -c "import explainer, explainer.cli, explainer.manim_style; print('imports ok')"
 	bash -n scripts/*.sh voice_kit/*.sh
+	uv run pytest -q tests
 	uv run python scripts/check_manifests.py
 	uv run python scripts/check_agent_docs.py
 	@$(COMPUTE_SH) info

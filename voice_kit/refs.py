@@ -26,6 +26,12 @@ def build_ref(spec, clips="clips", out_dir=None, gap=0.35, tail=1.0):
     folder = ROOT / clips
     rows = {r["file"].removesuffix(".wav"): r for r in csv.DictReader(open(folder / "manifest.csv")) if r.get("file")}
     ids = spec.split("+")
+    missing = [i for i in ids if i not in rows]
+    if missing:
+        raise ValueError(
+            f"reference clip {', '.join(missing)} has no recorded file in {folder / 'manifest.csv'}; "
+            "pick ids with a file (status OK or FREE) from that manifest"
+        )
     warn_bad_tone(ids, rows, folder)
     if len(ids) == 1:
         return str(folder / rows[ids[0]]["file"]), rows[ids[0]]["text"]
