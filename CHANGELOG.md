@@ -2,9 +2,13 @@
 
 ## Unreleased
 
+## 0.12.0 (2026-12-07)
+
 ### Local CUDA backend
 - Added `COMPUTE=local` in `scripts/compute.sh` so Linux machines with an NVIDIA GPU can run narration, training (`make train`, `make train-status`), and evaluation (`make train-eval`) directly in `voice_kit/` without `GPU_HOST` or SSH.
-- `make deploy-gpu` (`COMPUTE=local`) sets up the local worker and engine environments in `voice_kit/`, fetches the F5 vocabulary, builds `whisper.cpp` if `whisper-cli` is not yet installed, and verifies the detected CUDA device.
+- `make deploy-gpu` (`COMPUTE=local`) sets up the local worker and engine environments in `voice_kit/`, fetches the F5 vocabulary, builds `whisper.cpp` unless a CUDA-enabled `whisper-cli` is already installed (on a CUDA machine, a CPU-only `whisper-cli` on `PATH` no longer skips the build, for SSH hosts too), links each engine's script into its environment (so Chatterbox runs locally), and verifies the detected CUDA device. It stops with a clear message when no NVIDIA GPU is found, and every `COMPUTE=local` verb except `info` refuses to run on anything but Linux.
+- `make narrate` with Kokoro now runs its trim and verification steps in the main project's environment explicitly, so the GPU worker project that `COMPUTE=local` places in `voice_kit/` isn't picked up.
+- A failed generator run under `COMPUTE=local` no longer aborts `make narrate`; the lines it didn't produce fail verification and are retried, as with SSH.
 - Removed hard-coded `python3.12` paths in `scripts/compute.sh` and `voice_kit/train.sh` in favour of dynamic `sysconfig` / `importlib.resources` lookups.
 
 ## 0.10.1 (2026-12-07)

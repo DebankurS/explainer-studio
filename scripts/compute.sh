@@ -44,15 +44,21 @@ LIB="$(uv run python -c "from pathlib import Path; import sysconfig; print(Path(
 [[ -e "$LIB/ckpts" ]] || ln -s "$PWD/ckpts" "$LIB/ckpts"
 VOCAB=train_data/Emilia_ZH_EN_pinyin/vocab.txt
 [[ -f "$VOCAB" ]] || uv run python -c "from cached_path import cached_path; import shutil; shutil.copy(cached_path('hf://SWivid/F5-TTS/F5TTS_v1_Base/vocab.txt'), '$VOCAB')"
-if ! command -v whisper-cli > /dev/null && [[ ! -x whisper.cpp/build/bin/whisper-cli ]]; then
+CUDA=OFF
+for d in /usr/local/cuda/bin /usr/lib/wsl/lib; do [[ -d "$d" ]] && PATH="$PATH:$d"; done
+command -v nvcc > /dev/null && CUDA=ON
+whisper_ready() {
+  [[ -x whisper.cpp/build/bin/whisper-cli ]] && return 0
+  local w
+  w="$(command -v whisper-cli)" || return 1
+  [[ "$CUDA" == OFF ]] || ldd "$w" 2> /dev/null | grep -qE "libcuda|libcublas|ggml-cuda"
+}
+if ! whisper_ready; then
   command -v cmake > /dev/null || { echo "cmake is missing; install it (Ubuntu: sudo apt install cmake build-essential)" >&2; exit 1; }
   if [[ ! -d whisper.cpp ]]; then
     echo "whisper.cpp: cloning"
     git clone -q --depth 1 https://github.com/ggml-org/whisper.cpp
   fi
-  CUDA=OFF
-  for d in /usr/local/cuda/bin /usr/lib/wsl/lib; do [[ -d "$d" ]] && PATH="$PATH:$d"; done
-  command -v nvcc > /dev/null && CUDA=ON
   LOG="$PWD/whisper-build.log"
   echo "whisper.cpp: building whisper-cli (CUDA $CUDA; about 10 minutes with CUDA), also logged to $LOG"
   if ! { cmake -S whisper.cpp -B whisper.cpp/build -DGGML_CUDA=$CUDA -DCMAKE_BUILD_TYPE=Release && cmake --build whisper.cpp/build -j --config Release --target whisper-cli; } 2>&1 | tee "$LOG"; then
@@ -179,7 +185,8 @@ local_info() {
 }
 
 local_setup() {
-  local e
+  local e f
+  PATH="$PATH:/usr/lib/wsl/lib" nvidia-smi -L > /dev/null 2>&1 || { echo "COMPUTE=local found no NVIDIA GPU (nvidia-smi failed); install the NVIDIA driver, or use COMPUTE=ssh with GPU_HOST" >&2; exit 1; }
   mkdir -p "$VK/clips" "$VK/ckpts" "$VK/generated" "$VK/models" "$VK/train_data/Emilia_ZH_EN_pinyin"
   cp "$REPO"/gpu/{pyproject.toml,uv.lock} "$VK/"
   ln -sfn "$REPO/explainer" "$VK/explainer"
@@ -187,6 +194,9 @@ local_setup() {
     e="$(basename "$d")"
     mkdir -p "$VK/engines/$e"
     cp "$REPO"/gpu/engines/"$e"/{pyproject.toml,uv.lock} "$VK/engines/$e/"
+    for f in "$VK"/engines/"$e"*.py; do
+      [[ -f "$f" ]] && ln -sfn "../$(basename "$f")" "$VK/engines/$e/$(basename "$f")"
+    done
   done
   setup_worker_script | bash -s -- "$VK"
 }
@@ -195,12 +205,12 @@ local_run_pending() {
   local pending="$1" out="$2"
   echo "generating locally"
   mkdir -p "$out"
-  "$VK/run_pending.sh" "$pending" "$out" 2>&1 | { grep --line-buffered -aE "^PROGRESS|Error|error:|warning:" || true; } | progress_bars
+  "$VK/run_pending.sh" "$pending" "$out" 2>&1 | grep --line-buffered -aE "^PROGRESS|Error|error:|warning:" | progress_bars || true
 }
 
 local_check() {
   local pending="$1" raw="$2" out="$3" checked="${2}_checked"
-  PYTHONPATH="$REPO${PYTHONPATH:+:$PYTHONPATH}" "$VK/check_pending.sh" "$pending" "$raw" "$checked" | progress_bars
+  "$VK/check_pending.sh" "$pending" "$raw" "$checked" | progress_bars
   mkdir -p "$out"
   cp -a "$checked"/. "$out"/
   rm -rf "$checked"
@@ -242,7 +252,10 @@ case "$COMPUTE" in
   ssh)
     [[ -n "${GPU_HOST:-}" ]] || { echo "COMPUTE=ssh needs GPU_HOST in config.env (any SSH-reachable Linux machine with an NVIDIA GPU)" >&2; exit 1; } ;;
   local)
-    ;;
+    if [[ "$VERB" != info && "$(uname -s)" != Linux ]]; then
+      echo "COMPUTE=local needs Linux with an NVIDIA GPU (this is $(uname -s)); use COMPUTE=ssh with GPU_HOST instead" >&2
+      exit 1
+    fi ;;
   "")
     COMPUTE=none ;;
   kaggle)

@@ -22,6 +22,7 @@ voice_kit/uv.lock
 voice_kit/explainer
 voice_kit/engines/*/pyproject.toml
 voice_kit/engines/*/uv.lock
+voice_kit/engines/*/*.py
 voice_kit/engines/*/.venv/
 voice_kit/train_data/
 voice_kit/ckpts/
