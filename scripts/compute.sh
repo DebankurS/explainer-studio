@@ -70,6 +70,22 @@ ssh_remote() {
   ssh "$GPU_HOST" "$(ssh_env) cd $GPU_DIR && $1"
 }
 
+run_engine() {
+  local log status
+  log="$(mktemp)"
+  set +e
+  "$@" 2>&1 | tee "$log" | { grep --line-buffered -aE "^PROGRESS|Error|error:|warning:" || true; } | progress_bars
+  status=${PIPESTATUS[0]}
+  set -e
+  if [[ $status -ne 0 ]]; then
+    echo "the voice engine failed (exit $status); its last output:" >&2
+    tail -n 30 "$log" >&2
+    rm -f "$log"
+    exit "$status"
+  fi
+  rm -f "$log"
+}
+
 setup_worker_script() {
   cat <<'SETUP'
 set -euo pipefail
@@ -140,11 +156,12 @@ ssh_run_pending() {
   name="$(basename "$out")"
   echo "generating on $GPU_HOST"
   mkdir -p "$out"
+  ssh_remote "rm -rf generated/${name} generated/${name}_checked"
   rsync -a "$pending" "$GPU_HOST:$GPU_DIR/generated/${name}.pending.json"
   if [[ "$GPU_RUNTIME" == docker ]]; then
-    ssh_remote "$(ssh_docker) $GPU_IMAGE ./run_pending.sh generated/${name}.pending.json generated/${name}" 2>&1 | grep --line-buffered -aE "^PROGRESS|Error|error:|warning:" | progress_bars || true
+    run_engine ssh_remote "$(ssh_docker) $GPU_IMAGE ./run_pending.sh generated/${name}.pending.json generated/${name}"
   else
-    ssh "$GPU_HOST" "$(ssh_env) $GPU_DIR/run_pending.sh $GPU_DIR/generated/${name}.pending.json $GPU_DIR/generated/${name}" 2>&1 | grep --line-buffered -aE "^PROGRESS|Error|error:|warning:" | progress_bars || true
+    run_engine ssh "$GPU_HOST" "$(ssh_env) $GPU_DIR/run_pending.sh $GPU_DIR/generated/${name}.pending.json $GPU_DIR/generated/${name}"
   fi
   rsync -a "$GPU_HOST:$GPU_DIR/generated/${name}/" "$out/"
 }
@@ -159,6 +176,7 @@ ssh_check() {
     ssh "$GPU_HOST" "$(ssh_env) $GPU_DIR/check_pending.sh $GPU_DIR/generated/${name}.pending.json $GPU_DIR/generated/${name} $GPU_DIR/generated/${name}_checked" | progress_bars
   fi
   rsync -a "$GPU_HOST:$GPU_DIR/generated/${name}_checked/" "$out/"
+  ssh_remote "rm -rf generated/${name} generated/${name}_checked generated/${name}.pending.json"
 }
 
 ssh_train() {
@@ -277,12 +295,13 @@ local_run_pending() {
   echo "generating locally"
   mkdir -p "$out"
   if [[ "$GPU_RUNTIME" == docker ]]; then
+    rm -rf "$VK/generated/${name}"
     cp "$pending" "$VK/generated/${name}.pending.json"
-    local_docker "$GPU_IMAGE" ./run_pending.sh "generated/${name}.pending.json" "generated/${name}" 2>&1 | grep --line-buffered -aE "^PROGRESS|Error|error:|warning:" | progress_bars || true
+    run_engine local_docker "$GPU_IMAGE" ./run_pending.sh "generated/${name}.pending.json" "generated/${name}"
     cp -a "$VK/generated/${name}/." "$out"/
     return
   fi
-  "$VK/run_pending.sh" "$pending" "$out" 2>&1 | grep --line-buffered -aE "^PROGRESS|Error|error:|warning:" | progress_bars || true
+  run_engine "$VK/run_pending.sh" "$pending" "$out"
 }
 
 local_check() {
@@ -293,7 +312,7 @@ local_check() {
     local_docker "$GPU_IMAGE" ./check_pending.sh "generated/${name}.pending.json" "generated/${name}" "generated/${name}_checked" | progress_bars
     mkdir -p "$out"
     cp -a "$VK/generated/${name}_checked/." "$out"/
-    rm -rf "$VK/generated/${name}_checked"
+    rm -rf "$VK/generated/${name}" "$VK/generated/${name}_checked" "$VK/generated/${name}.pending.json"
     return
   fi
   "$VK/check_pending.sh" "$pending" "$raw" "$checked" | progress_bars

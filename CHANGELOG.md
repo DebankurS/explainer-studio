@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 0.15.1 (2026-12-11)
+
+### Fixes
+- Lines that failed verification are now really generated again on the next `make narrate` (#60). Each batch generates into an empty raw folder (`voice_kit/generated/<name>_raw/` locally, `$GPU_DIR/generated/<name>_raw/` on the GPU host), so an old failing take is never picked up again by the same key.
+- The raw folders are removed once a batch has been checked, on both machines, and `scripts/cleanup.sh` removes any left by an interrupted run, so they no longer grow with every retake. Only the current batch is copied back from the GPU host.
+- A voice engine that exits with an error now stops narration and prints its last 30 lines of output, instead of showing up only as `MISSING` lines in the check step.
+
 ## 0.15.0 (2026-12-08)
 
 ### Voice tone validation

@@ -52,6 +52,7 @@ while :; do
   fi
   ENGINE="$(json "d[0]['engine']")"
   COUNT="$(json "len(d)")"
+  rm -rf "$RAW"
   mkdir -p "$RAW"
   if [[ "$ENGINE" == "kokoro" ]]; then
     echo "$COUNT lines to generate locally with Kokoro"
@@ -62,6 +63,7 @@ while :; do
     "$REPO/scripts/compute.sh" run-pending "$PENDING" "$RAW"
     FAILED="$("$REPO/scripts/compute.sh" check "$PENDING" "$RAW" "$VOICE" | tee /dev/stderr | tail -1)"
   fi
+  rm -rf "$RAW"
   if [[ "$FAILED" == "[]" ]]; then
     rm "$PENDING"
     break
