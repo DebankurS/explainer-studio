@@ -25,7 +25,7 @@ def words_path(wav):
 
 
 def whisper_available():
-    return shutil.which("whisper-cli") is not None and shutil.which("ffmpeg") is not None and WHISPER_MODEL.exists()
+    return shutil.which("whisper-cli") is not None and WHISPER_MODEL.exists()
 
 
 def speech_onset(wav, floor_db=-50.0, hop=0.01):

@@ -9,6 +9,7 @@ import numpy as np
 import pytest
 import soundfile as sf
 
+from explainer import words
 from explainer.words import (
     ensure_words,
     parse_text,
@@ -273,7 +274,20 @@ def test_transcribe_replaces_stale_cache_and_word_timings(tmp_path, fake_whisper
     assert (voice / "a.wav").read_bytes() == (raw / "a.wav").read_bytes()
 
 
-@pytest.mark.skipif(not whisper_available() or shutil.which("say") is None, reason="needs whisper-cli, its model and macOS say")
+def test_whisper_available_without_ffmpeg(tmp_path, monkeypatch):
+    model = tmp_path / "model.bin"
+    model.write_bytes(b"")
+    monkeypatch.setattr(words, "WHISPER_MODEL", model)
+    monkeypatch.setattr(shutil, "which", lambda name: "/bin/whisper-cli" if name == "whisper-cli" else None)
+    assert whisper_available()
+    model.unlink()
+    assert not whisper_available()
+
+
+@pytest.mark.skipif(
+    not whisper_available() or shutil.which("say") is None or shutil.which("ffmpeg") is None,
+    reason="needs whisper-cli, its model, macOS say and ffmpeg",
+)
 def test_real_whisper_on_two_clips(tmp_path):
     texts = {"a": ("Hello world, this is a test.", "24000"), "b": ("The second clip is shorter.", "16000")}
     wavs = []
