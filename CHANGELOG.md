@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.17.0 (2026-12-11)
+
 ### Faster narration checks
 - Each line is transcribed once (#48): a new `transcribe` stage (`voice_kit/transcribe.py` locally, the first step of `check_pending.sh` on a GPU worker) caches Whisper's output as `<key>.whisper.json` next to the wav in `voice/`, and the leak trim, verification and word timings read it instead of running Whisper again. A trimmed line is transcribed again, and retranscribing a line removes its stale `<key>.words.json`. `trim_leak.py` now takes `<pending> <voice_dir>` and works in place.
 - A batch is transcribed in one `whisper-cli` call (#49), so the model loads once (twice when lines were trimmed). Wavs go in as they are, with no 16 kHz resample, and verification uses the same no-fallback (`-nf`) transcript as word timing. Whisper no longer needs ffmpeg.
