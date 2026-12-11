@@ -41,13 +41,24 @@ def speech_onset(wav, floor_db=-50.0, hop=0.01):
     return float(loud[0] * hop) if len(loud) else 0.0
 
 
-def transcribe(wav):
-    with tempfile.TemporaryDirectory() as d:
-        mono = Path(d) / "a.wav"
-        subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(wav), "-ar", "16000", "-ac", "1", str(mono)], check=True)
-        cmd = ["whisper-cli", "-m", str(WHISPER_MODEL), "-f", str(mono), "-l", "en", "-nf", "-ojf", "-of", str(Path(d) / "o"), "-np"]
-        subprocess.run(cmd + ["-nfa", "-dtw", DTW_PRESET], check=True, capture_output=True)
-        data = json.loads((Path(d) / "o.json").read_text())
+def whisper_path(wav):
+    wav = Path(wav)
+    return wav.with_name(wav.stem + ".whisper.json")
+
+
+def run_whisper(wavs):
+    out = []
+    for wav in wavs:
+        with tempfile.TemporaryDirectory() as d:
+            mono = Path(d) / "a.wav"
+            subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(wav), "-ar", "16000", "-ac", "1", str(mono)], check=True)
+            cmd = ["whisper-cli", "-m", str(WHISPER_MODEL), "-f", str(mono), "-l", "en", "-nf", "-ojf", "-of", str(Path(d) / "o"), "-np"]
+            subprocess.run(cmd + ["-nfa", "-dtw", DTW_PRESET], check=True, capture_output=True)
+            out.append(json.loads((Path(d) / "o.json").read_text()))
+    return out
+
+
+def parse_words(data):
     words = []
     for seg in data["transcription"]:
         for tok in seg.get("tokens", []):
@@ -60,13 +71,48 @@ def transcribe(wav):
                     continue
             words[-1][0] += text.strip()
             words[-1][1] = end
-    words = [(w, end) for w, end in words if norm(w)]
+    return [(w, end) for w, end in words if norm(w)]
+
+
+def parse_text(data):
+    return " ".join(" ".join(seg["text"].split()) for seg in data["transcription"] if seg["text"].strip())
+
+
+def heard_words(data, wav):
     heard, start = [], speech_onset(wav)
-    for w, end in words:
+    for w, end in parse_words(data):
         end = max(end, start)
         heard.append((w, start, end))
         start = end
     return heard
+
+
+def transcribe(wav):
+    return heard_words(run_whisper([wav])[0], wav)
+
+
+def transcribe_to_cache(wavs):
+    wavs = [Path(w) for w in wavs]
+    results = run_whisper(wavs)
+    for wav, data in zip(wavs, results):
+        whisper_path(wav).write_text(json.dumps(data, ensure_ascii=False))
+        words_path(wav).unlink(missing_ok=True)
+    return results
+
+
+def cached_whisper(wav):
+    path = whisper_path(wav)
+    if path.exists():
+        return json.loads(path.read_text())
+    return transcribe_to_cache([wav])[0]
+
+
+def transcribe_new(items, raw_dir, voice_dir):
+    for i, item in enumerate(items, 1):
+        wav = Path(voice_dir) / f"{item['key']}.wav"
+        shutil.copyfile(Path(raw_dir) / f"{item['key']}.wav", wav)
+        transcribe_to_cache([wav])
+        yield i, len(items)
 
 
 def spread(tokens, start, end):
@@ -117,7 +163,7 @@ def ensure_words(wav, text, duration):
     cached = load_words(wav)
     if cached is not None:
         return cached
-    words = align(text, transcribe(wav), duration)
+    words = align(text, heard_words(cached_whisper(wav), wav), duration)
     words_path(wav).write_text(json.dumps(words, indent=1, ensure_ascii=False))
     return words
 

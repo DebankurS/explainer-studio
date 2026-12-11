@@ -1,0 +1,29 @@
+{
+ "result": {"language": "en"},
+ "transcription": [
+  {
+   "text": " Hello, world,  don't stop.",
+   "tokens": [
+    {"text": "[_BEG_]", "t_dtw": -1},
+    {"text": " Hello", "t_dtw": 28},
+    {"text": ",", "t_dtw": 50},
+    {"text": " world", "t_dtw": 86},
+    {"text": ",", "t_dtw": 126},
+    {"text": " don", "t_dtw": 138},
+    {"text": "'t", "t_dtw": 150},
+    {"text": " stop", "t_dtw": 174},
+    {"text": ".", "t_dtw": 186},
+    {"text": "[_TT_94]", "t_dtw": -1}
+   ]
+  },
+  {
+   "text": " Paged attention.",
+   "tokens": [
+    {"text": " Pag", "t_dtw": 210},
+    {"text": "ed", "t_dtw": 230},
+    {"text": " attention", "t_dtw": 290},
+    {"text": ".", "t_dtw": -1}
+   ]
+  }
+ ]
+}

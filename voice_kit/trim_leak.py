@@ -1,15 +1,19 @@
 import json
-import shutil
 import sys
 from pathlib import Path
 
 import numpy as np
 import soundfile as sf
-from process import norm_words, similarity, transcribe_words
+from process import norm_words, similarity
+
+from explainer.words import cached_whisper, heard_words, transcribe_to_cache
 
 
-def leak_start(wav_path, texts, probe=3, max_skip=12):
-    words = transcribe_words(wav_path)
+def word_list(wav):
+    return [{"w": w, "t0": t0, "t1": t1} for text, t0, t1 in heard_words(cached_whisper(wav), wav) for w in norm_words(text)]
+
+
+def leak_start(words, texts, probe=3, max_skip=12):
     targets = [norm_words(t)[:probe] for t in texts]
     best = (0.0, 0)
     for j in range(min(max_skip, len(words))):
@@ -31,17 +35,16 @@ def trim(wav_path, start, fade=0.01):
     sf.write(wav_path, cut, sr, subtype="PCM_16")
 
 
-def main(items_path, src_dir, dst_dir):
+def main(items_path, voice_dir):
     items = json.loads(Path(items_path).read_text())
     for i, item in enumerate(items, 1):
-        src = Path(src_dir) / f"{item['key']}.wav"
-        dst = Path(dst_dir) / f"{item['key']}.wav"
-        shutil.copyfile(src, dst)
-        start = leak_start(dst, {item["text"], item.get("line", item["text"])})
+        wav = Path(voice_dir) / f"{item['key']}.wav"
+        start = leak_start(word_list(wav), {item["text"], item.get("line", item["text"])})
         if start is not None:
-            trim(dst, start)
+            trim(wav, start)
+            transcribe_to_cache([wav])
         print(f"PROGRESS trim {i} {len(items)}", flush=True)
 
 
 if __name__ == "__main__":
-    main(*sys.argv[1:4])
+    main(*sys.argv[1:3])
