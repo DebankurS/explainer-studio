@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## 0.17.2 (2026-12-11)
+
+### Pronunciations
+- 5 new entries in `explainer/pronunciations.json` for drift-monitoring terms: KS, KL and PSI, read as written, and respellings for Wasserstein ("vasser stine") and chi ("kai").
+
 ## 0.17.1 (2026-12-11)
 
 ### Building whisper-cli on Linux and WSL2
