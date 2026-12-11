@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.16.0 (2026-12-11)
+
 ### Per-stage timings
 - `make narrate`, `make voiceover` and `make render` end with a per-stage timing line (for example `narrate timings: collect 0.8s · generate 2.5s (2 lines) · trim 6.1s (2 lines) · verify 4.8s (2 lines) · level 1.0s · words 5.4s · assemble 0.9s · total 22.3s`), so `make finish` logs the split for each video too. On the GPU host, `transfer` (rsync and ssh) is timed apart from the work there (`generate`, `check`, and `upload`, `render` and `download` for remote renders).
 - Each run appends one JSON record (stages, seconds, line counts, engine, compute backend, retry attempt, exit status) to `.work/<n>/timings.jsonl`, for comparing runs; `CONTRIBUTING.md` describes how to benchmark a change with it.
