@@ -1,20 +1,16 @@
 import json
-import subprocess
 import sys
-import tempfile
 from pathlib import Path
 
-from process import WHISPER_MODEL, norm_words, similarity
+from process import norm_words, similarity
+
+from explainer.words import cached_whisper, parse_text
 
 THRESHOLD = 0.93
 
 
-def heard(wav):
-    with tempfile.TemporaryDirectory() as d:
-        w = Path(d) / "a.wav"
-        subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(wav), "-ar", "16000", "-ac", "1", str(w)], check=True)
-        out = subprocess.run(["whisper-cli", "-m", str(WHISPER_MODEL), "-f", str(w), "-l", "en", "-nt"], capture_output=True, text=True)
-    return " ".join(out.stdout.split())
+def score(texts, heard):
+    return max(similarity(norm_words(t), norm_words(heard)) for t in texts)
 
 
 def main(pending_path, audio_dir):
@@ -26,11 +22,10 @@ def main(pending_path, audio_dir):
             print(f"MISSING {i:>2} {item['text'][:60]}", flush=True)
             bad.append(item["key"])
             continue
-        text = heard(wav)
-        score = max(similarity(norm_words(t), norm_words(text)) for t in {item["text"], item.get("line", item["text"])})
-        ok = score >= THRESHOLD
-        if not ok:
-            print(f"BAD {i:>2} {score:.3f}  {item['text'][:60]}\n      heard: {text}", flush=True)
+        text = parse_text(cached_whisper(wav))
+        value = score({item["text"], item.get("line", item["text"])}, text)
+        if value < THRESHOLD:
+            print(f"BAD {i:>2} {value:.3f}  {item['text'][:60]}\n      heard: {text}", flush=True)
             bad.append(item["key"])
         print(f"PROGRESS verify {i} {len(items)}", flush=True)
     print(json.dumps(bad))
