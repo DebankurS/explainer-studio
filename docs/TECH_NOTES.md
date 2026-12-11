@@ -11,7 +11,7 @@ The reference for how everything works and why. The READMEs explain how to use t
 │        │ each line: cached .work/<n>/voice/<key>.wav? ── yes ─► reuse                        │
 │        │                                          └─ no ─► .work/<n>/voice/pending.json      │
 │        ▼                                                                                     │
-│ engine kokoro (default) ─► engines/kokoro_gen.py on the local CPU ─► straight to trim, below │
+│ engine kokoro (default) ─► engines/kokoro_gen.py on the local CPU ─► transcribe, below       │
 │ engine f5, chatterbox    ─► scripts/compute.sh run-pending ─► GPU worker (local or SSH)      │
 └──────────────────────────────────────────────────────────────────────────────────────────────┘
         │ rsync (COMPUTE=ssh) or in place (COMPUTE=local)
@@ -20,15 +20,16 @@ The reference for how everything works and why. The READMEs explain how to use t
 │ run_pending.sh ── f5 ──────► narrate.py (F5-TTS + trained_N.pt)          │
 │                └─ chatterbox ► engines/chatterbox/chatterbox_gen.py      │
 │ writes <key>.wav (24 kHz, 16-bit, mono)                                  │
-│ check_pending.sh (compute.sh check): trim_leak.py ─► word timings        │
-│   ─► verify.py (whisper.cpp, CUDA when nvcc is found; must print [])     │
+│ check_pending.sh (compute.sh check): transcribe ─► trim_leak.py          │
+│   ─► word timings ─► verify.py (whisper.cpp, CUDA when nvcc is found;    │
+│   must print [])                                                         │
 └──────────────────────────────────────────────────────────────────────────┘
-        │ rsync back: checked .wav + .words.json into voice/
+        │ rsync back: checked .wav + .whisper.json + .words.json into voice/
         ▼
 ┌──────── Local machine ───────────────────────────────────────────────────────────────┐
-│ Kokoro lines only: trim_leak.py ─► verify.py (Whisper, must print []) ─► voice/      │
+│ Kokoro lines only: transcribe.py ─► trim_leak.py ─► verify.py (must print [])        │
 │ explainer level (each line to -16 LUFS; skips lines already there)                   │
-│ explainer words (cached timings; Whisper only for lines still missing them)          │
+│ explainer words (from the cached transcript; Whisper only if it is missing)          │
 │                                 ┌─► Manim: render ─► output/<n>.mp4                  │
 │                                 ├─► voice-over: explainer assemble ─► output/<n>/    │
 │                                 └─► Remotion: explainer assemble ─► .work/<n>/public │
@@ -75,7 +76,7 @@ The package is installed editable through `[build-system]` hatchling in `pyproje
 |---|---|---|
 | `explainer/voice.py` | numpy, soundfile (no Manim) | **voice core**, independent of visual style: config, voice strings, `tts()` cache, script parsing, voice-over assembly, and the `.work/` and `output/` paths (`work_dir()`, `voice_dir_of()`) |
 | `explainer/manim_style.py` | manim | `NarratedScene`, the Manim adapter: `vo()` yields a `Line` with word cues, and checks the layout |
-| `explainer/words.py` | numpy, soundfile, whisper-cli (no Manim) | word timing: Whisper DTW token times (`-dtw large.v3.turbo -nfa -nf`) grouped into words, aligned to the script's words with difflib, cached as `voice/<key>.words.json` |
+| `explainer/words.py` | numpy, soundfile, whisper-cli (no Manim) | word timing: Whisper DTW token times (`-dtw large.v3.turbo -nfa -nf`) grouped into words, aligned to the script's words with difflib; caches the raw transcript as `voice/<key>.whisper.json` and the timings as `voice/<key>.words.json` |
 | `explainer/cli.py` | voice core | `explainer collect` and `explainer assemble` for the voice-over style |
 | `explainer/__init__.py` | — | re-exports the voice core; `NarratedScene` loads lazily, so importing `explainer` doesn't require Manim |
 
@@ -91,7 +92,9 @@ The package is installed editable through `[build-system]` hatchling in `pyproje
 ### Word timing (`explainer/words.py`)
 
 - `tts()` records `voice/index.json` (`{key: text}`), so every cached clip knows its text. `explainer words <voice_dir>` (run at the end of `scripts/narrate.sh`) adds `<key>.words.json` to clips that lack it.
-- `explainer level <voice_dir>` (run by `scripts/narrate.sh` just before `explainer words`) levels each clip to -16 LUFS with ffmpeg's `loudnorm` (true peak -1.5 dBFS), keeping its length. Single-pass `loudnorm` measures over a 3-second window, so short clips can land a few LU off; a correction step then re-measures each clip with pyloudnorm and applies a gain toward the target, with a light lookahead limiter (4x oversampled) holding the true peak under the ceiling. Clips within 1 LU of the target with peaks under the ceiling are skipped, so reruns don't process audio twice and older videos get levelled on their next `make narrate` without regenerating anything. Before this, narration kept whatever level the engine produced, often far below the -14 to -16 LUFS that video platforms use.
+- **Transcript cache.** Each line is transcribed once: `<key>.whisper.json`, next to the wav in `voice/`, is the raw `-ojf` output of `whisper-cli -l en -nf -ojf -np -nfa -dtw large.v3.turbo`. The `transcribe` stage (`voice_kit/transcribe.py`, timed in `scripts/narrate.sh`; the first step of `check_pending.sh` on a GPU worker) copies each new wav from the raw folder into `voice/`, writes its cache and deletes any old `<key>.words.json`, so `fresh=1` and retakes never keep stale word times. `trim_leak.py`, `verify.py` and `explainer words` read the cache (`explainer.words.cached_whisper`) and run Whisper only when it's missing; a trimmed line is transcribed again. `parse_words` turns the cache into timed words and `parse_text` into the heard text. Speech onset is measured from the current wav when the cache is read, since levelling changes only gain. `explainer.words.transcribe(wav)` still transcribes without caching, for `voice_kit/process.py`.
+- **One Whisper call per batch.** `explainer.words.run_whisper` passes every wav to a single `whisper-cli` call (`-f` per file), so the model loads once for the `transcribe` stage and once more for the lines `trim_leak.py` cut (none if nothing was cut). Wavs go in as they are (whisper.cpp decodes 24 kHz itself). There is no `-of`: each transcript lands at `<input>.json` beside its wav, is read and deleted. With `-of`, a failed input shifts the remaining transcripts onto the wrong names (whisper.cpp 1.9.6). Inputs must exist; a line whose transcript is missing or unreadable is transcribed again on its own, and fails the stage if that call does too. Progress comes from the `output_json: saving output to` lines on `whisper-cli`'s stderr, so if that message changes upstream the bar only jumps to the end.
+- `explainer level <voice_dir>` (run by `scripts/narrate.sh` just before `explainer words`) levels each clip to -16 LUFS (true peak -1.5 dBFS) without ffmpeg, keeping its length: it measures the clip with pyloudnorm, applies a gain toward the target, and a light lookahead limiter (4x oversampled) holds the true peak under the ceiling. It repeats up to 4 times, stopping once the clip is within 0.1 LU of the target and under the ceiling. When 4 or more clips need levelling they run in a thread pool (80% of the CPU cores, at most 8), since NumPy and SciPy release the GIL for the heavy steps and threads start instantly (a process pool spent longer starting up than levelling 10 lines); results are identical to a serial run. This replaced single-pass ffmpeg `loudnorm` plus the same correction: on 43 test files (Kokoro lines, F5 lines and recordings) it took 5.6 s instead of 15.1 s serially, every file landed within 0.1 LU of the target at or under -1.7 dBTP, and scored against the original line it was no worse (PESQ-WB median 4.61 for both; worst file 4.50 against 4.27; STOI 1.00). The limiter touches about 3% of samples. Clips within 1 LU of the target with peaks under the ceiling are skipped, so reruns don't process audio twice and older videos get levelled on their next `make narrate` without regenerating anything. Before this, narration kept whatever level the engine produced, often far below the -14 to -16 LUFS that video platforms use.
 - Whisper's default segment timestamps (`-ml 1`) lag by about one word, so token-level DTW times are used instead. A word's end is its last token's DTW time, its start is the previous word's end, and the first word starts where the audio first rises above -50 dBFS.
 - Script words are aligned to heard words with `difflib`. Words Whisper wrote differently ("voice-over" and "voiceover") or missed get times spread across the gap by character count. Lines without word files (no Whisper model) get estimated times.
 
@@ -161,7 +164,7 @@ Optional per-item fields read by `narrate.py`:
 | `clips/` | WAV, mono, 48 kHz, 24-bit |
 | Combined reference (`generated/refs/`) | clips joined with 0.35 s gaps, 24-bit |
 | Generated narration (F5 and Chatterbox) | WAV, mono, 24 kHz, 16-bit (read with the stdlib `wave` module, so 16-bit is required) |
-| Whisper input | resampled on the fly to 16 kHz mono |
+| Whisper input | narration wavs passed as they are (whisper.cpp decodes and resamples them itself); `process.py`'s clip check (`transcribe_text`) still resamples with ffmpeg to 16 kHz mono |
 | Final video | H.264 1920×1080 at 30 fps, AAC audio (Manim through PyAV) |
 
 ## 5. Pipeline parameters
@@ -211,7 +214,10 @@ Capture is `sounddevice` (PortAudio) → a queue → a writer thread that stream
 | Voice string | `kokoro:<voice>[:<speed>]`, e.g. `kokoro:af_heart`. A voice prefix `a` means US English and `b` means UK English. |
 | Where it runs | locally, in the main uv project. `narrate.sh` never contacts the GPU host for Kokoro. |
 | Speed | about 0.3–1 s per line on Apple Silicon |
-| Output | 24 kHz, 16-bit WAV; then the same leak trim (a no-op here) and Whisper verification as other engines |
+| Threads | each onnxruntime session uses exactly 2 intra-op threads (`THREADS`) on every machine. Kokoro's output bytes depend on the thread count, so a fixed count makes the worker count change only the speed, never the audio. Raising the thread count was slower in tests, not faster. Lines made before this setting can differ in the last bits from new ones; cached lines keep their keys and aren't regenerated. Audio can still differ between machines with different CPUs. |
+| Workers | lines are spread over a pool of worker processes, each loading its own model (about 300 MB). Default `clamp(floor(0.8 × cores) // 2, 1, 4)`, so workers × 2 threads stays within 80% of the cores: 1 on 4 cores, 3 on 8, 4 from 10 up. `KOKORO_JOBS` (environment or `config.env`) overrides the worker count; empty or invalid means automatic, `1` runs in one process. On WSL2 the core count is the VM's share. |
+| Progress | prints `PROGRESS generate i n` in the order lines finish, counting lines whose wav already exists; `narrate.sh` draws it as a bar |
+| Output | 24 kHz, 16-bit WAV; then the same transcription, leak trim (a no-op here) and verification as other engines |
 
 ### F5-TTS narration (`narrate.py`)
 
@@ -237,11 +243,11 @@ F5 strips leading and trailing silence from references before use, so padding a 
 ### `trim_leak.py`
 
 The fine-tuned F5 often starts a line with the end of its reference ("But stick with me, …"). For each generated file:
-1. Whisper gives word timestamps.
+1. The cached transcript (`<key>.whisper.json`, written by the `transcribe` stage) gives word timestamps.
 2. A 3-word probe made from the expected start of the text is compared with each position among the first 12 heard words.
-3. If the best match is at position > 0 with a score of at least 0.8, the audio is cut 80 ms before that word, with a 10 ms linear fade-in.
+3. If the best match is at position > 0 with a score of at least 0.8, the audio is cut 80 ms before that word, with a 10 ms linear fade-in, and the trimmed line is transcribed again.
 
-Otherwise the file is copied unchanged. In the attention video, 31 of 37 lines were trimmed (by 1.4–2.1 s).
+Otherwise the file is left unchanged. It works in place on `voice/` (the `transcribe` stage copied the wavs there). In the attention video, 31 of 37 lines were trimmed (by 1.4–2.1 s).
 
 ### Pronunciations
 
@@ -257,7 +263,7 @@ When lines fail, `narrate.sh` gives them a new take (`explainer retake-failed`, 
 
 Each batch generates into an empty raw folder, `voice_kit/generated/<n>_raw/` (and `generated/<n>_raw/` in the GPU host's `GPU_DIR`), so an earlier batch's audio is never reused and only the current batch is copied back. The host's raw folder, checked folder and pending file are removed once the checked lines are copied home, and the local raw folder when `narrate.sh` exits; `scripts/cleanup.sh` removes any left over from older versions. An engine that exits with an error stops narration with its last 20 lines of output.
 
-It runs where the line was generated: on the GPU host for F5 and Chatterbox (through `check_pending.sh`, after the leak trim and word timing), and locally for Kokoro. The host builds whisper.cpp in `~/voice_kit/whisper.cpp` and downloads the model to `~/voice_kit/models/` during `make deploy-gpu`; `EXPLAINER_WHISPER_MODEL` points `explainer/words.py` at it. Each line is transcribed with Whisper and compared with its text (same normalisation and similarity as `process.py`). Threshold: **0.93**. It prints `OK` or `BAD` per line, with what was heard for failures, then a JSON list of failed keys, which must be `[]` before rendering.
+It runs where the line was generated: on the GPU host for F5 and Chatterbox (through `check_pending.sh`, after transcription, the leak trim and word timing), and locally for Kokoro. The host builds whisper.cpp in `~/voice_kit/whisper.cpp` and downloads the model to `~/voice_kit/models/` during `make deploy-gpu`; `EXPLAINER_WHISPER_MODEL` points `explainer/words.py` at it. The heard text is the joined segment texts of the line's cached transcript (`-nf`, no temperature fallback), compared with its text (same normalisation and similarity as `process.py`). Threshold: **0.93**. It prints `OK` or `BAD` per line, with what was heard for failures, then a JSON list of failed keys, which must be `[]` before rendering.
 
 ## 6. Fine-tuning
 
@@ -328,7 +334,7 @@ Videos use only the fonts in `explainer/fonts/`: TeX Gyre Heros (Manim's sans; a
 
 ### Stage timings
 
-`scripts/narrate.sh` and `make render` time each stage and end with one summary line, such as `narrate timings: collect 0.8s · generate 2.5s (2 lines) · trim 6.1s (2 lines) · verify 4.8s (2 lines) · level 1.0s · words 5.4s · assemble 0.9s · total 22.3s`. Stages run again on a retry are summed. Kokoro batches report `generate`, `trim` and `verify`; batches on a GPU worker report `generate` and `check` (trim, word timings and verification on the worker) and, for `COMPUTE=ssh`, `transfer` for the rsync and ssh around them. A remote render reports `upload`, `render` and `download`; a local one, `render`. `make finish` logs the same lines in `finish.log`.
+`scripts/narrate.sh` and `make render` time each stage and end with one summary line, such as `narrate timings: collect 0.8s · generate 2.5s (2 lines) · transcribe 4.0s (2 lines) · trim 0.2s (2 lines) · verify 0.3s (2 lines) · level 1.0s · words 0.2s · assemble 0.9s · total 10.1s`. Stages run again on a retry are summed. Kokoro batches report `generate`, `transcribe`, `trim` and `verify`; batches on a GPU worker report `generate` and `check` (transcription, trim, word timings and verification on the worker) and, for `COMPUTE=ssh`, `transfer` for the rsync and ssh around them. A remote render reports `upload`, `render` and `download`; a local one, `render`. `make finish` logs the same lines in `finish.log`.
 
 Each run also appends one JSON record to `.work/<n>/timings.jsonl`: `at`, `video`, `kind` (`narrate` or `render`), `status` (exit code), `engine`, `compute` (null when nothing ran on a compute backend, as with Kokoro or a local render), `attempts`, `total`, and `stages`, each with `stage`, `seconds`, `attempt` and, for per-line stages, `lines`. The file goes with `.work/<n>/` when a final render cleans up, unless `keep=1`. `scripts/timings.sh` holds the shell helpers (`stage_done` appends to the file named by `EXPLAINER_TIMINGS`, so `compute.sh` adds its stages to the caller's run); `scripts/timed.sh` wraps a whole command, and `explainer timings` prints the summary and writes the record.
 

@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## 0.17.0 (2026-12-11)
+
+### Faster narration checks
+- Each line is transcribed once (#48): a new `transcribe` stage (`voice_kit/transcribe.py` locally, the first step of `check_pending.sh` on a GPU worker) caches Whisper's output as `<key>.whisper.json` next to the wav in `voice/`, and the leak trim, verification and word timings read it instead of running Whisper again. A trimmed line is transcribed again, and retranscribing a line removes its stale `<key>.words.json`. `trim_leak.py` now takes `<pending> <voice_dir>` and works in place.
+- A batch is transcribed in one `whisper-cli` call (#49), so the model loads once (twice when lines were trimmed). Wavs go in as they are, with no 16 kHz resample, and verification uses the same no-fallback (`-nf`) transcript as word timing. Whisper no longer needs ffmpeg.
+- Kokoro generates lines in a pool of worker processes (#53), each onnxruntime session fixed at 2 threads, with a progress bar. `KOKORO_JOBS` (environment or `config.env`) overrides the worker count. Newly generated Kokoro lines may differ in the last bits from those made by older versions; cached lines keep their keys and aren't regenerated.
+- `explainer level` levels loudness with a gain and a true-peak limiter instead of ffmpeg `loudnorm` (#56), stops once a line is within 0.1 LU of -16 LUFS, and levels lines in a thread pool: about 2.7 times faster on 43 test files, with no loss in quality.
+
 ## 0.16.0 (2026-12-11)
 
 ### Per-stage timings

@@ -104,7 +104,7 @@ def main(argv=None):
     p.add_argument("keys", help="JSON list of failed line keys, as printed by verify.py")
     p = sub.add_parser("words", help="add Whisper word timings to every narrated line that lacks them")
     p.add_argument("voice_dir", type=Path, help=".work/<name>/voice")
-    p = sub.add_parser("level", help=f"level every narrated line to {TARGET_LUFS:g} LUFS with ffmpeg loudnorm")
+    p = sub.add_parser("level", help=f"level every narrated line to {TARGET_LUFS:g} LUFS (gain and a true-peak limiter)")
     p.add_argument("voice_dir", type=Path, help=".work/<name>/voice")
     p = sub.add_parser("terms", help="stop narration when acronyms or mixed-case names have no pronunciation entry")
     p.add_argument("voice_dir", type=Path, help=".work/<name>/voice")

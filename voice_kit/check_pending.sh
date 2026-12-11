@@ -22,7 +22,13 @@ run_py() {
 rm -rf "$OUT"
 mkdir -p "$OUT"
 cd "$VK"
-run_py trim_leak.py "$PENDING" "$RAW" "$OUT"
+run_py - "$PENDING" "$RAW" "$OUT" <<'PY'
+import json, sys
+from pathlib import Path
+from explainer.words import transcribe_new
+transcribe_new(json.loads(Path(sys.argv[1]).read_text()), sys.argv[2], sys.argv[3], lambda i, n: print(f"PROGRESS transcribe {i} {n}", flush=True))
+PY
+run_py trim_leak.py "$PENDING" "$OUT"
 run_py - "$PENDING" "$OUT" <<'PY'
 import json, sys
 from pathlib import Path

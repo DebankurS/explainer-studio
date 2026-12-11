@@ -1,6 +1,6 @@
 # Visual styles
 
-The voice pipeline doesn't care how the visuals are made. Every style produces narration the same way: script → the configured voice (Kokoro on the CPU by default, or your own model on a GPU host) → leak trimming → Whisper verification → loudness levelling (-16 LUFS). Styles differ only in how the visuals are timed to that audio.
+The voice pipeline doesn't care how the visuals are made. Every style produces narration the same way: script → the configured voice (Kokoro on the CPU by default, or your own model on a GPU host) → Whisper transcription → leak trimming → verification → loudness levelling (-16 LUFS). Styles differ only in how the visuals are timed to that audio.
 
 | Style | Status | Visuals made with | Timing comes from |
 |---|---|---|---|

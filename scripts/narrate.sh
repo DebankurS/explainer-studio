@@ -71,10 +71,13 @@ while :; do
   if [[ "$ENGINE" == "kokoro" ]]; then
     echo "$COUNT lines to generate locally with Kokoro"
     t=$(now)
-    uv run --project "$REPO" python "$REPO/voice_kit/engines/kokoro_gen.py" "$PENDING" "$RAW"
+    uv run --project "$REPO" python -u "$REPO/voice_kit/engines/kokoro_gen.py" "$PENDING" "$RAW" | progress_bars
     stage_done generate "$t" "$COUNT"
     t=$(now)
-    (cd "$REPO/voice_kit" && uv run --project "$REPO" python -u trim_leak.py "$PENDING" "$RAW" "$VOICE" | progress_bars)
+    (cd "$REPO/voice_kit" && uv run --project "$REPO" python -u transcribe.py "$PENDING" "$RAW" "$VOICE" | progress_bars)
+    stage_done transcribe "$t" "$COUNT"
+    t=$(now)
+    (cd "$REPO/voice_kit" && uv run --project "$REPO" python -u trim_leak.py "$PENDING" "$VOICE" | progress_bars)
     stage_done trim "$t" "$COUNT"
     t=$(now)
     FAILED="$(cd "$REPO/voice_kit" && uv run --project "$REPO" python -u verify.py "$PENDING" "$VOICE" | progress_bars | tee /dev/stderr | tail -1)"
