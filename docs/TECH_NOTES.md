@@ -316,14 +316,14 @@ Chosen by ear: **v1 trained_3000** for personal videos and **Chatterbox** for pu
 
 | Mode | Command flags | Time (6.5 min video, Apple Silicon) |
 |---|---|---|
-| Draft | `-ql --disable_caching` (480p15) | about 2 min |
+| Draft | `-ql --disable_caching` (480p15) | about 25 s (about 45 s on the first run, while LaTeX compiles) |
 | Final | `-r 1920,1080 --frame_rate 30` | about 8–10 min |
 | Dry run | `--dry_run` (no output; collects pending lines) | about 1 min |
 
 - Every Manim run, from `.work/<n>/`, gets `--media_dir media`, so LaTeX and text SVGs, partial movies and drafts land there. It's safe to delete; it regenerates. `make render` then moves the 1080p file to `output/<n>.mp4`.
 - `PYTHONDONTWRITEBYTECODE=1` (set by the Makefile and `scripts/config.sh`) stops Python writing `__pycache__/` next to the scene in `.work/<n>/`.
 - **Contact-sheet check:** `ffmpeg -i video.mp4 -vf "fps=1/5,scale=640:-1,tile=3x3" sheet_%02d.png`.
-- `--disable_caching` avoids stale partial movies when only the audio changed.
+- `--disable_caching` costs drafts nothing: with Manim's partial-movie cache warm, a draft of `examples/attention` took 31 s, against 25 s without it. Drafts skip the cache, so they can't reuse a stale partial movie.
 
 ### Fonts
 
