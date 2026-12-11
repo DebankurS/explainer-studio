@@ -76,7 +76,7 @@ The package is installed editable through `[build-system]` hatchling in `pyproje
 |---|---|---|
 | `explainer/voice.py` | numpy, soundfile (no Manim) | **voice core**, independent of visual style: config, voice strings, `tts()` cache, script parsing, voice-over assembly, and the `.work/` and `output/` paths (`work_dir()`, `voice_dir_of()`) |
 | `explainer/manim_style.py` | manim | `NarratedScene`, the Manim adapter: `vo()` yields a `Line` with word cues, and checks the layout |
-| `explainer/words.py` | numpy, soundfile, whisper-cli (no Manim) | word timing: Whisper DTW token times (`-dtw large.v3.turbo -nfa -nf`) grouped into words, aligned to the script's words with difflib, cached as `voice/<key>.words.json` |
+| `explainer/words.py` | numpy, soundfile, whisper-cli (no Manim) | word timing: Whisper DTW token times (`-dtw large.v3.turbo -nfa -nf`) grouped into words, aligned to the script's words with difflib; caches the raw transcript as `voice/<key>.whisper.json` and the timings as `voice/<key>.words.json` |
 | `explainer/cli.py` | voice core | `explainer collect` and `explainer assemble` for the voice-over style |
 | `explainer/__init__.py` | — | re-exports the voice core; `NarratedScene` loads lazily, so importing `explainer` doesn't require Manim |
 
@@ -164,7 +164,7 @@ Optional per-item fields read by `narrate.py`:
 | `clips/` | WAV, mono, 48 kHz, 24-bit |
 | Combined reference (`generated/refs/`) | clips joined with 0.35 s gaps, 24-bit |
 | Generated narration (F5 and Chatterbox) | WAV, mono, 24 kHz, 16-bit (read with the stdlib `wave` module, so 16-bit is required) |
-| Whisper input | resampled on the fly to 16 kHz mono |
+| Whisper input | narration wavs passed as they are (whisper.cpp decodes and resamples them itself); `process.py`'s clip check (`transcribe_text`) still resamples with ffmpeg to 16 kHz mono |
 | Final video | H.264 1920×1080 at 30 fps, AAC audio (Manim through PyAV) |
 
 ## 5. Pipeline parameters
@@ -217,7 +217,7 @@ Capture is `sounddevice` (PortAudio) → a queue → a writer thread that stream
 | Threads | each onnxruntime session uses exactly 2 intra-op threads (`THREADS`) on every machine. Kokoro's output bytes depend on the thread count, so a fixed count makes the worker count change only the speed, never the audio. Raising the thread count was slower in tests, not faster. Lines made before this setting can differ in the last bits from new ones; cached lines keep their keys and aren't regenerated. Audio can still differ between machines with different CPUs. |
 | Workers | lines are spread over a pool of worker processes, each loading its own model (about 300 MB). Default `clamp(floor(0.8 × cores) // 2, 1, 4)`, so workers × 2 threads stays within 80% of the cores: 1 on 4 cores, 3 on 8, 4 from 10 up. `KOKORO_JOBS` (environment or `config.env`) overrides the worker count; empty or invalid means automatic, `1` runs in one process. On WSL2 the core count is the VM's share. |
 | Progress | prints `PROGRESS generate i n` in the order lines finish, counting lines whose wav already exists; `narrate.sh` draws it as a bar |
-| Output | 24 kHz, 16-bit WAV; then the same leak trim (a no-op here) and Whisper verification as other engines |
+| Output | 24 kHz, 16-bit WAV; then the same transcription, leak trim (a no-op here) and verification as other engines |
 
 ### F5-TTS narration (`narrate.py`)
 
@@ -263,7 +263,7 @@ When lines fail, `narrate.sh` gives them a new take (`explainer retake-failed`, 
 
 Each batch generates into an empty raw folder, `voice_kit/generated/<n>_raw/` (and `generated/<n>_raw/` in the GPU host's `GPU_DIR`), so an earlier batch's audio is never reused and only the current batch is copied back. The host's raw folder, checked folder and pending file are removed once the checked lines are copied home, and the local raw folder when `narrate.sh` exits; `scripts/cleanup.sh` removes any left over from older versions. An engine that exits with an error stops narration with its last 20 lines of output.
 
-It runs where the line was generated: on the GPU host for F5 and Chatterbox (through `check_pending.sh`, after the leak trim and word timing), and locally for Kokoro. The host builds whisper.cpp in `~/voice_kit/whisper.cpp` and downloads the model to `~/voice_kit/models/` during `make deploy-gpu`; `EXPLAINER_WHISPER_MODEL` points `explainer/words.py` at it. The heard text is the joined segment texts of the line's cached transcript (`-nf`, no temperature fallback), compared with its text (same normalisation and similarity as `process.py`). Threshold: **0.93**. It prints `OK` or `BAD` per line, with what was heard for failures, then a JSON list of failed keys, which must be `[]` before rendering.
+It runs where the line was generated: on the GPU host for F5 and Chatterbox (through `check_pending.sh`, after transcription, the leak trim and word timing), and locally for Kokoro. The host builds whisper.cpp in `~/voice_kit/whisper.cpp` and downloads the model to `~/voice_kit/models/` during `make deploy-gpu`; `EXPLAINER_WHISPER_MODEL` points `explainer/words.py` at it. The heard text is the joined segment texts of the line's cached transcript (`-nf`, no temperature fallback), compared with its text (same normalisation and similarity as `process.py`). Threshold: **0.93**. It prints `OK` or `BAD` per line, with what was heard for failures, then a JSON list of failed keys, which must be `[]` before rendering.
 
 ## 6. Fine-tuning
 
