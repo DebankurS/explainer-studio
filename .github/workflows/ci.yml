@@ -23,15 +23,6 @@ jobs:
         run: uv run ruff format --check .
       - name: Imports
         run: uv run python -c "import explainer, explainer.cli, explainer.manim_style"
-      - name: Script parsing
-        run: |
-          uv run python - <<'EOF'
-          from explainer.voice import parse_script
-          entries = parse_script("examples/hello_voiceover/script.md")
-          assert sum("text" in e for e in entries) == 3, entries
-          assert any("pause" in e for e in entries), entries
-          print("script parsing ok:", entries)
-          EOF
       - name: Tests
         run: uv run pytest -q tests
       - name: Shell syntax

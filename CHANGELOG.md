@@ -8,6 +8,10 @@
 - A narration engine that exits with an error now stops `make narrate` with the engine's last 20 lines of output, instead of being hidden and showing up only as `MISSING` lines.
 - `COMPUTE=local` with `GPU_RUNTIME=docker` no longer copies the generated folder onto itself.
 
+### Voice core tests
+- Added unit tests for the voice core (`tests/test_voice.py`, `tests/test_words.py`, `tests/test_loudness.py`): script parsing, pinned `line_key` hashes (so an accidental cache-key change fails CI), pronunciation swaps per engine, pending items, takes and cached lines in `tts`/`collect`, `assemble` timing, subtitles and captions, word alignment, and loudness correction and limiting on synthetic audio. They need no models, ffmpeg or Whisper, and run in about two seconds.
+- CI's inline script-parsing step moved into the test suite.
+
 ## 0.15.0 (2026-12-08)
 
 ### Voice tone validation
