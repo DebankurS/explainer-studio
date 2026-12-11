@@ -17,7 +17,7 @@ else
 fi
 [[ -s "$REPO/$RESULT" ]] || { echo "kept .work/$NAME/: $RESULT is missing or empty" >&2; exit 1; }
 
-rm -rf -- "$DIR"
+rm -rf -- "$DIR" "$REPO/voice_kit/generated/${NAME}_raw"
 rmdir "$WORK" 2> /dev/null || true
 echo "removed .work/$NAME/ (sources, narration, drafts); the result is $SHOWN"
 echo "add keep=1 to keep the working files for further changes"
