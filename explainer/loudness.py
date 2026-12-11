@@ -72,17 +72,16 @@ def on_target(loudness, peak, target, ceiling):
     return abs(loudness - target) < TOLERANCE_LU and peak <= ceiling
 
 
-def needs_level(wav, target=TARGET_LUFS, ceiling=CEILING_DBFS):
-    loudness, peak = measure(wav)
-    return loudness is not None and not on_target(loudness, peak, target, ceiling)
-
-
-def level_line(wav, target=TARGET_LUFS, ceiling=CEILING_DBFS):
-    if not needs_level(wav, target, ceiling):
+def level_measured(wav, loudness, peak, target=TARGET_LUFS, ceiling=CEILING_DBFS):
+    if loudness is None or on_target(loudness, peak, target, ceiling):
         return None
     audio, sr = sf.read(str(wav))
     sf.write(str(wav), correct(audio, sr, target, ceiling), sr, subtype="PCM_16")
-    return measure(wav)[0]
+    return loudness_of(*sf.read(str(wav)))
+
+
+def level_line(wav, target=TARGET_LUFS, ceiling=CEILING_DBFS):
+    return level_measured(wav, *measure(wav), target, ceiling)
 
 
 def workers(count):
@@ -94,12 +93,16 @@ def workers(count):
 def level_dir(voice_dir):
     index_path = Path(voice_dir) / "index.json"
     index = json.loads(index_path.read_text()) if index_path.exists() else {}
-    todo = [(key, wav) for key in index if (wav := Path(voice_dir) / f"{key}.wav").exists() and needs_level(wav)]
+    measured = [(key, wav, *measure(wav)) for key in index if (wav := Path(voice_dir) / f"{key}.wav").exists()]
+    todo = [
+        (key, wav, loud, peak)
+        for key, wav, loud, peak in measured
+        if loud is not None and not on_target(loud, peak, TARGET_LUFS, CEILING_DBFS)
+    ]
     count = workers(len(todo))
-    wavs = [wav for _, wav in todo]
     if count == 1:
-        results = [level_line(wav) for wav in wavs]
+        results = [level_measured(wav, loud, peak) for _, wav, loud, peak in todo]
     else:
         with ThreadPoolExecutor(count) as pool:
-            results = list(pool.map(level_line, wavs))
-    return [(key, result) for (key, _), result in zip(todo, results) if result is not None]
+            results = list(pool.map(lambda line: level_measured(*line[1:]), todo))
+    return [(line[0], result) for line, result in zip(todo, results) if result is not None]
