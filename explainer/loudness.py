@@ -1,6 +1,6 @@
 import json
 import os
-from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import numpy as np
@@ -100,6 +100,6 @@ def level_dir(voice_dir):
     if count == 1:
         results = [level_line(wav) for wav in wavs]
     else:
-        with ProcessPoolExecutor(count) as pool:
+        with ThreadPoolExecutor(count) as pool:
             results = list(pool.map(level_line, wavs))
     return [(key, result) for (key, _), result in zip(todo, results) if result is not None]
