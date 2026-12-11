@@ -56,5 +56,10 @@
  "EAGLE": "EAGLE",
  "Medusa": "Medusa",
  "n-gram": "n-gram",
- "TensorRT": "Tensor RT"
+ "TensorRT": "Tensor RT",
+ "KS": "KS",
+ "KL": "KL",
+ "PSI": "PSI",
+ "Wasserstein": "vasser stine",
+ "chi": "kai"
 }

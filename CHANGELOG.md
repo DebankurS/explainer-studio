@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## 0.17.2 (2026-12-11)
+
+### Pronunciations
+- 5 new entries in `explainer/pronunciations.json` for drift-monitoring terms: KS, KL and PSI, read as written, and respellings for Wasserstein ("vasser stine") and chi ("kai").
+
+### Docs
+- `docs/TECH_NOTES.md` gives the measured Manim draft time for `examples/attention` (about 25 s, not 2 min) and the reason drafts use `--disable_caching`: a warm partial-movie cache made the draft slower (31 s), not faster.
+
 ## 0.17.1 (2026-12-11)
 
 ### Building whisper-cli on Linux and WSL2
