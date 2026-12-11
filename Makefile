@@ -103,13 +103,13 @@ render:
 	$(NEED_WORK)
 	@[ -n "$(IS_REMOTION)" ] || [ ! -f $(WORK)/script.md ] || { echo "$(WORK) is a voice-over: use make voiceover video=$(video)"; exit 1; }
 ifeq ($(where),remote)
-	$(COMPUTE_SH) render $(video) $(SCENE_CLASS)
+	scripts/timed.sh $(video) render -- $(COMPUTE_SH) render $(video) $(SCENE_CLASS)
 else ifneq ($(IS_REMOTION),)
 	@mkdir -p output
-	npx remotion render $(REMOTION_ENTRY) Video output/$(video).mp4 $(REMOTION_FLAGS) --log=error
+	scripts/timed.sh $(video) render -- npx remotion render $(REMOTION_ENTRY) Video output/$(video).mp4 $(REMOTION_FLAGS) --log=error
 	@echo "video: output/$(video).mp4"
 else
-	cd $(WORK) && $(TEX) uv run manim -r 1920,1080 --frame_rate 30 $(MEDIA_DIR) $(video).py $(SCENE_CLASS)
+	scripts/timed.sh $(video) render -- bash -c 'cd $(WORK) && $(TEX) uv run manim -r 1920,1080 --frame_rate 30 $(MEDIA_DIR) $(video).py $(SCENE_CLASS)'
 	@mkdir -p output && mv $(WORK)/media/videos/$(video)/1080p30/$(SCENE_CLASS).mp4 output/$(video).mp4
 	@echo "video: output/$(video).mp4"
 endif

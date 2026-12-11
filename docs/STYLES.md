@@ -16,7 +16,7 @@ The voice pipeline doesn't care how the visuals are made. Every style produces n
 
 | Folder | Holds | In git |
 |---|---|---|
-| `.work/<name>/` | hidden working files while you make a video: what you write (`script.md`, the Manim scene `.py`, Remotion's `src/`, `package.json` and config) and what's generated along the way (narration in `voice/`, word timings, Manim's `media/`, drafts, contact sheets in `sheets/`, `finish.log`, Remotion's `public/`) | no |
+| `.work/<name>/` | hidden working files while you make a video: what you write (`script.md`, the Manim scene `.py`, Remotion's `src/`, `package.json` and config) and what's generated along the way (narration in `voice/`, word timings, Manim's `media/`, drafts, contact sheets in `sheets/`, `finish.log`, `timings.jsonl`, Remotion's `public/`) | no |
 | `output/` | finished results only: `<name>.mp4`, or `<name>/` for a voice-over | no |
 
 A video's working files are temporary. When its final render succeeds (`make render`, `make voiceover` for a voice-over video, or `make finish`), `.work/<name>/` is deleted and only the result in `output/` remains, so changing a finished video means making it again. Add `keep=1` to keep the working files while you're still iterating; a failed render deletes nothing. Drafts, `make narrate`, `make studio` and a Remotion video's `make voiceover` never delete anything.

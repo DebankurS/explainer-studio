@@ -1,7 +1,7 @@
 {
   "name": "explainer-studio",
   "description": "Make narrated explainer videos with any coding agent: plan a script, build Manim animations, Remotion scenes or a voice-over track, generate Whisper-verified narration, and render.",
-  "version": "0.15.1",
+  "version": "0.16.0",
   "author": {
     "name": "Debankur Saha",
     "url": "https://github.com/DebankurS"

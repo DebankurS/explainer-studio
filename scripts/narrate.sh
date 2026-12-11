@@ -12,6 +12,7 @@ EOF
 
 [[ $# -ge 1 ]] || usage
 source "$(dirname "$0")/config.sh"
+source "$(dirname "$0")/timings.sh"
 export PATH="/Library/TeX/texbin:$PATH"
 
 TARGET="$1"
@@ -24,12 +25,22 @@ RAW="$REPO/voice_kit/generated/${NAME}_raw"
 RETRIES="${NARRATE_RETRIES:-2}"
 PUBLISH=""
 [[ "$TARGET" == *.md && "${2:-}" == "--publish" ]] && PUBLISH="--publish"
-trap 'rm -rf "$RAW"' EXIT
+finish() {
+  local rc=$?
+  rm -rf "$RAW"
+  local compute=""
+  [[ -z "${ENGINE:-}" || "$ENGINE" == kokoro ]] || compute="${COMPUTE:-none}"
+  [[ -n "${NAMES_ONLY:-}" ]] || timings_end "$NAME" narrate "$rc" "${ENGINE:-}" "$compute"
+}
+trap finish EXIT
+timings_begin
 json() { uv run --project "$REPO" python -c "import json,sys; d=json.load(open(sys.argv[1])); print($1)" "$PENDING"; }
 
 attempt=0
 while :; do
+  export TIMINGS_ATTEMPT=$attempt
   rm -f "$PENDING"
+  t=$(now)
   case "$TARGET" in
     *.py)
       SCENE_CLASS="${2:-}"; [[ -n "$SCENE_CLASS" ]] || usage
@@ -38,6 +49,7 @@ while :; do
     *.md) uv run --project "$REPO" explainer collect "$TARGET" $PUBLISH ;;
     *) usage ;;
   esac
+  stage_done collect "$t"
   if [[ $attempt -eq 0 ]] && ! uv run --project "$REPO" explainer terms "$VOICE"; then
     rm -f "$PENDING"
     exit 1
@@ -53,12 +65,20 @@ while :; do
   fi
   ENGINE="$(json "d[0]['engine']")"
   COUNT="$(json "len(d)")"
+  export TIMINGS_LINES=$COUNT
   rm -rf "$RAW"
   mkdir -p "$RAW"
   if [[ "$ENGINE" == "kokoro" ]]; then
     echo "$COUNT lines to generate locally with Kokoro"
+    t=$(now)
     uv run --project "$REPO" python "$REPO/voice_kit/engines/kokoro_gen.py" "$PENDING" "$RAW"
-    FAILED="$(cd "$REPO/voice_kit" && { uv run --project "$REPO" python -u trim_leak.py "$PENDING" "$RAW" "$VOICE" | progress_bars >&2; } && uv run --project "$REPO" python -u verify.py "$PENDING" "$VOICE" | progress_bars | tee /dev/stderr | tail -1)"
+    stage_done generate "$t" "$COUNT"
+    t=$(now)
+    (cd "$REPO/voice_kit" && uv run --project "$REPO" python -u trim_leak.py "$PENDING" "$RAW" "$VOICE" | progress_bars)
+    stage_done trim "$t" "$COUNT"
+    t=$(now)
+    FAILED="$(cd "$REPO/voice_kit" && uv run --project "$REPO" python -u verify.py "$PENDING" "$VOICE" | progress_bars | tee /dev/stderr | tail -1)"
+    stage_done verify "$t" "$COUNT"
   else
     echo "$COUNT lines to generate with $ENGINE"
     "$REPO/scripts/compute.sh" run-pending "$PENDING" "$RAW"
@@ -79,15 +99,21 @@ while :; do
   echo "retrying the lines that failed with a new take (retry $attempt of $RETRIES)"
   uv run --project "$REPO" explainer retake-failed "$VOICE" "$PENDING" "$FAILED"
 done
+t=$(now)
 uv run --project "$REPO" explainer level "$VOICE"
+stage_done level "$t"
+t=$(now)
 uv run --project "$REPO" explainer words "$VOICE"
+stage_done words "$t"
 
 case "$TARGET" in
   *.py)
     echo "render with: make render video=$NAME (add where=remote to render on the GPU host)"
     ;;
   *.md)
+    t=$(now)
     uv run --project "$REPO" explainer assemble "$TARGET" $PUBLISH
+    stage_done assemble "$t"
     if [[ -f "$VIDEO_DIR/package.json" ]]; then
       mkdir -p "$BUILD/public/fonts"
       cp "$REPO"/explainer/fonts/*.{otf,ttf} "$BUILD/public/fonts/"
