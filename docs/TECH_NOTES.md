@@ -211,6 +211,9 @@ Capture is `sounddevice` (PortAudio) → a queue → a writer thread that stream
 | Voice string | `kokoro:<voice>[:<speed>]`, e.g. `kokoro:af_heart`. A voice prefix `a` means US English and `b` means UK English. |
 | Where it runs | locally, in the main uv project. `narrate.sh` never contacts the GPU host for Kokoro. |
 | Speed | about 0.3–1 s per line on Apple Silicon |
+| Threads | each onnxruntime session uses exactly 2 intra-op threads (`THREADS`) on every machine. Kokoro's output bytes depend on the thread count, so a fixed count makes the worker count change only the speed, never the audio. Raising the thread count was slower in tests, not faster. Lines made before this setting can differ in the last bits from new ones; cached lines keep their keys and aren't regenerated. Audio can still differ between machines with different CPUs. |
+| Workers | lines are spread over a pool of worker processes, each loading its own model (about 300 MB). Default `clamp(floor(0.8 × cores) // 2, 1, 4)`, so workers × 2 threads stays within 80% of the cores: 1 on 4 cores, 3 on 8, 4 from 10 up. `KOKORO_JOBS` (environment or `config.env`) overrides the worker count; empty or invalid means automatic, `1` runs in one process. On WSL2 the core count is the VM's share. |
+| Progress | prints `PROGRESS generate i n` in the order lines finish, counting lines whose wav already exists; `narrate.sh` draws it as a bar |
 | Output | 24 kHz, 16-bit WAV; then the same leak trim (a no-op here) and Whisper verification as other engines |
 
 ### F5-TTS narration (`narrate.py`)
