@@ -24,6 +24,7 @@ RAW="$REPO/voice_kit/generated/${NAME}_raw"
 RETRIES="${NARRATE_RETRIES:-2}"
 PUBLISH=""
 [[ "$TARGET" == *.md && "${2:-}" == "--publish" ]] && PUBLISH="--publish"
+trap 'rm -rf "$RAW"' EXIT
 json() { uv run --project "$REPO" python -c "import json,sys; d=json.load(open(sys.argv[1])); print($1)" "$PENDING"; }
 
 attempt=0
@@ -52,6 +53,7 @@ while :; do
   fi
   ENGINE="$(json "d[0]['engine']")"
   COUNT="$(json "len(d)")"
+  rm -rf "$RAW"
   mkdir -p "$RAW"
   if [[ "$ENGINE" == "kokoro" ]]; then
     echo "$COUNT lines to generate locally with Kokoro"

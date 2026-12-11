@@ -253,7 +253,9 @@ The starting entries were picked by generating each name several ways with a Cha
 
 ### `verify.py`
 
-When lines fail, `narrate.sh` gives them a new take (`explainer retake-failed`, which bumps the take in `retakes.json`, so the key and seed change) and generates them again, up to `NARRATE_RETRIES` times (default 2). Kokoro is deterministic, so its failures stop at once: reword the line.
+When lines fail, `narrate.sh` gives them a new take (`explainer retake-failed`, which bumps the take in `retakes.json`, so the key and seed change) and generates them again, up to `NARRATE_RETRIES` times (default 2). Kokoro is deterministic, so its failures stop at once: reword the line. Lines still failing after the last retry are removed from `voice/`, so the next `make narrate` generates them again.
+
+Each batch generates into an empty raw folder, `voice_kit/generated/<n>_raw/` (and `generated/<n>_raw/` in the GPU host's `GPU_DIR`), so an earlier batch's audio is never reused and only the current batch is copied back. The host's raw folder, checked folder and pending file are removed once the checked lines are copied home, and the local raw folder when `narrate.sh` exits; `scripts/cleanup.sh` removes any left over from older versions. An engine that exits with an error stops narration with its last 20 lines of output.
 
 It runs where the line was generated: on the GPU host for F5 and Chatterbox (through `check_pending.sh`, after the leak trim and word timing), and locally for Kokoro. The host builds whisper.cpp in `~/voice_kit/whisper.cpp` and downloads the model to `~/voice_kit/models/` during `make deploy-gpu`; `EXPLAINER_WHISPER_MODEL` points `explainer/words.py` at it. Each line is transcribed with Whisper and compared with its text (same normalisation and similarity as `process.py`). Threshold: **0.93**. It prints `OK` or `BAD` per line, with what was heard for failures, then a JSON list of failed keys, which must be `[]` before rendering.
 
