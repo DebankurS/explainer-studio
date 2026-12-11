@@ -37,13 +37,16 @@ def trim(wav_path, start, fade=0.01):
 
 def main(items_path, voice_dir):
     items = json.loads(Path(items_path).read_text())
+    trimmed = []
     for i, item in enumerate(items, 1):
         wav = Path(voice_dir) / f"{item['key']}.wav"
         start = leak_start(word_list(wav), {item["text"], item.get("line", item["text"])})
         if start is not None:
             trim(wav, start)
-            transcribe_to_cache([wav])
+            trimmed.append(wav)
         print(f"PROGRESS trim {i} {len(items)}", flush=True)
+    if trimmed:
+        transcribe_to_cache(trimmed)
 
 
 if __name__ == "__main__":
