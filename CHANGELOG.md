@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Building whisper-cli on Linux and WSL2
+- `README.md` now lists `cmake` and `build-essential` for Linux and WSL2, gives the commands to build `whisper-cli` from whisper.cpp, and says how to build it with CUDA (`-DGGML_CUDA=ON`) for faster transcription.
+
 ## 0.17.0 (2026-12-11)
 
 ### Faster narration checks

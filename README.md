@@ -85,7 +85,7 @@ Install the tools for your system:
 | System | Command |
 |---|---|
 | macOS | `brew install uv ffmpeg whisper.cpp node && brew install --cask mactex` |
-| Linux (Debian, Ubuntu) | `sudo apt install ffmpeg texlive-latex-extra texlive-fonts-extra libcairo2-dev libpango1.0-dev pkg-config`, install [uv](https://docs.astral.sh/uv/getting-started/installation/), and build [whisper.cpp](https://github.com/ggml-org/whisper.cpp) so `whisper-cli` is on your `PATH` |
+| Linux (Debian, Ubuntu) | `sudo apt install ffmpeg texlive-latex-extra texlive-fonts-extra libcairo2-dev libpango1.0-dev pkg-config cmake build-essential`, install [uv](https://docs.astral.sh/uv/getting-started/installation/), and build [whisper.cpp](https://github.com/ggml-org/whisper.cpp) so `whisper-cli` is on your `PATH`: `git clone https://github.com/ggml-org/whisper.cpp && cmake -S whisper.cpp -B whisper.cpp/build -DCMAKE_BUILD_TYPE=Release && cmake --build whisper.cpp/build -j --target whisper-cli`, then add `whisper.cpp/build/bin` to your `PATH`. With an NVIDIA GPU and the CUDA toolkit (`nvcc`), add `-DGGML_CUDA=ON` to the first `cmake`; transcription is much faster than on the CPU |
 | Windows (WSL2 Ubuntu) | Same packages inside WSL2 Ubuntu (TeX Live, Node.js 20.19+, `uv`, `whisper-cli`). Install the NVIDIA driver **on Windows only**, never inside WSL, and clone the repo in the WSL filesystem (`~/explainer-studio`), not `/mnt/c` |
 
 The Remotion style also needs Node.js 20.19 or later (Homebrew's `node` on macOS; on Linux, use [nodejs.org](https://nodejs.org/) or nvm, since distribution packages are often older).
