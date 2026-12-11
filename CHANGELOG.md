@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Per-stage timings
+- `make narrate`, `make voiceover` and `make render` end with a per-stage timing line (for example `narrate timings: collect 0.8s · generate 2.5s (2 lines) · trim 6.1s (2 lines) · verify 4.8s (2 lines) · level 1.0s · words 5.4s · assemble 0.9s · total 22.3s`), so `make finish` logs the split for each video too. On the GPU host, `transfer` (rsync and ssh) is timed apart from the work there (`generate`, `check`, and `upload`, `render` and `download` for remote renders).
+- Each run appends one JSON record (stages, seconds, line counts, engine, compute backend, retry attempt, exit status) to `.work/<n>/timings.jsonl`, for comparing runs; `CONTRIBUTING.md` describes how to benchmark a change with it.
+- Added `explainer timings`, `scripts/timings.sh` and `scripts/timed.sh`.
+
 ### Failed narration lines are really regenerated
 - Each narration batch now generates into an empty raw folder (`voice_kit/generated/<name>_raw/` locally, `$GPU_DIR/generated/<name>_raw/` on the GPU host), so a line whose audio was removed after failing verification gets a new generation on the next run instead of re-checking the same cached audio. The raw folder only holds the current batch, so only that batch is copied back from the host.
 - The GPU host's raw folder, checked folder and pending file are removed once checked lines are copied back, and the local raw folder when narration ends; `scripts/cleanup.sh` also removes any left over from older runs. An interrupted narration no longer resumes from lines generated but not yet verified.

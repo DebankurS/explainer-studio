@@ -2,6 +2,7 @@
 set -euo pipefail
 
 source "$(dirname "$0")/config.sh"
+source "$(dirname "$0")/timings.sh"
 VK="$REPO/voice_kit"
 
 usage() {
@@ -153,26 +154,40 @@ ssh_run_pending() {
   name="$(basename "$out")"
   echo "generating on $GPU_HOST"
   mkdir -p "$out"
+  local t
+  t=$(now)
   rsync -a "$pending" "$GPU_HOST:$GPU_DIR/generated/${name}.pending.json"
+  stage_done transfer "$t"
+  t=$(now)
   if [[ "$GPU_RUNTIME" == docker ]]; then
     run_engine ssh_remote "rm -rf generated/${name} && $(ssh_docker) $GPU_IMAGE ./run_pending.sh generated/${name}.pending.json generated/${name}"
   else
     run_engine ssh "$GPU_HOST" "$(ssh_env) rm -rf $GPU_DIR/generated/${name} && $GPU_DIR/run_pending.sh $GPU_DIR/generated/${name}.pending.json $GPU_DIR/generated/${name}"
   fi
+  stage_done generate "$t" "${TIMINGS_LINES:-}"
+  t=$(now)
   rsync -a "$GPU_HOST:$GPU_DIR/generated/${name}/" "$out/"
+  stage_done transfer "$t"
 }
 
 ssh_check() {
   local pending="$1" name out="$3"
   name="$(basename "$2")"
+  local t
+  t=$(now)
   rsync -a "$pending" "$GPU_HOST:$GPU_DIR/generated/${name}.pending.json"
+  stage_done transfer "$t"
+  t=$(now)
   if [[ "$GPU_RUNTIME" == docker ]]; then
     ssh_remote "$(ssh_docker) $GPU_IMAGE ./check_pending.sh generated/${name}.pending.json generated/${name} generated/${name}_checked" | progress_bars
   else
     ssh "$GPU_HOST" "$(ssh_env) $GPU_DIR/check_pending.sh $GPU_DIR/generated/${name}.pending.json $GPU_DIR/generated/${name} $GPU_DIR/generated/${name}_checked" | progress_bars
   fi
+  stage_done check "$t" "${TIMINGS_LINES:-}"
+  t=$(now)
   rsync -a "$GPU_HOST:$GPU_DIR/generated/${name}_checked/" "$out/"
   ssh "$GPU_HOST" "rm -rf $GPU_DIR/generated/${name} $GPU_DIR/generated/${name}_checked $GPU_DIR/generated/${name}.pending.json"
+  stage_done transfer "$t"
 }
 
 ssh_train() {
@@ -211,6 +226,8 @@ ssh_render() {
   dir="${RENDER_DIR:-explainer-render}/$video-$(date +%Y%m%d-%H%M%S)-$$"
   trap "ssh $GPU_HOST 'rm -rf $dir' || true" EXIT
   echo "rendering on $GPU_HOST in a fresh folder, $dir (removed afterwards)"
+  local t
+  t=$(now)
   ssh "$GPU_HOST" "mkdir -p $dir/.work/$video $dir/output"
   rsync -a "$REPO"/{pyproject.toml,uv.lock,README.md} "$GPU_HOST:$dir/"
   rsync -a --exclude __pycache__ "$REPO/explainer/" "$GPU_HOST:$dir/explainer/"
@@ -231,8 +248,13 @@ command -v npx > /dev/null || { echo "Node.js 20.19+ is not installed on this ho
 npm install --loglevel=error --no-audit --no-fund --prefer-offline || npm install --loglevel=error --no-audit --no-fund
 npx remotion render ".work/$2/src/index.ts" Video "output/$2.mp4" --config=".work/$2/remotion.config.ts" --public-dir=".work/$2/public"
 REMOTE
+    stage_done upload "$t"
+    t=$(now)
     ssh ${tty[@]+"${tty[@]}"} "$GPU_HOST" "bash $dir/render.sh $dir $video"
+    stage_done render "$t"
+    t=$(now)
     rsync -a "$GPU_HOST:$dir/output/$video.mp4" "$REPO/output/"
+    stage_done download "$t"
   else
     [[ -n "$scene" ]] || { echo "no NarratedScene class found in .work/$video/$video.py" >&2; exit 1; }
     ssh "$GPU_HOST" "cat > $dir/render.sh" <<'REMOTE'
@@ -248,8 +270,13 @@ uv run manim -r 1920,1080 --frame_rate 30 --media_dir media "$2.py" "$3"
 if [[ -s voice/pending.json ]]; then echo "warning: some lines had no narration; run make narrate video=$2 first" >&2; fi
 mv "media/videos/$2/1080p30/$3.mp4" "../../output/$2.mp4"
 REMOTE
+    stage_done upload "$t"
+    t=$(now)
     ssh ${tty[@]+"${tty[@]}"} "$GPU_HOST" "$(ssh_env)${EXPLAINER_VOICE:+ export EXPLAINER_VOICE='$EXPLAINER_VOICE';}${EXPLAINER_PUBLISH_VOICE:+ export EXPLAINER_PUBLISH_VOICE='$EXPLAINER_PUBLISH_VOICE';} bash $dir/render.sh $dir $video $scene"
+    stage_done render "$t"
+    t=$(now)
     rsync -a "$GPU_HOST:$dir/output/$video.mp4" "$REPO/output/"
+    stage_done download "$t"
   fi
   echo "video: output/$video.mp4"
 }
@@ -290,32 +317,38 @@ local_run_pending() {
   name="$(basename "$out")"
   echo "generating locally"
   mkdir -p "$out"
+  local t
+  t=$(now)
   if [[ "$GPU_RUNTIME" == docker ]]; then
     cp "$pending" "$VK/generated/${name}.pending.json"
     [[ "$(realpath -m "$out")" == "$(realpath -m "$VK/generated/${name}")" ]] || rm -rf "$VK/generated/${name}"
     run_engine local_docker "$GPU_IMAGE" ./run_pending.sh "generated/${name}.pending.json" "generated/${name}"
     rm -f "$VK/generated/${name}.pending.json"
     [[ "$(realpath -m "$out")" == "$(realpath -m "$VK/generated/${name}")" ]] || { cp -a "$VK/generated/${name}/." "$out"/ && rm -rf "$VK/generated/${name}"; }
-    return
+  else
+    run_engine "$VK/run_pending.sh" "$pending" "$out"
   fi
-  run_engine "$VK/run_pending.sh" "$pending" "$out"
+  stage_done generate "$t" "${TIMINGS_LINES:-}"
 }
 
 local_check() {
   local pending="$1" raw="$2" out="$3" name checked="${2}_checked"
   name="$(basename "$raw")"
+  local t
+  t=$(now)
   if [[ "$GPU_RUNTIME" == docker ]]; then
     cp "$pending" "$VK/generated/${name}.pending.json"
     local_docker "$GPU_IMAGE" ./check_pending.sh "generated/${name}.pending.json" "generated/${name}" "generated/${name}_checked" | progress_bars
     mkdir -p "$out"
     cp -a "$VK/generated/${name}_checked/." "$out"/
     rm -rf "$VK/generated/${name}_checked"
-    return
+  else
+    "$VK/check_pending.sh" "$pending" "$raw" "$checked" | progress_bars
+    mkdir -p "$out"
+    cp -a "$checked"/. "$out"/
+    rm -rf "$checked"
   fi
-  "$VK/check_pending.sh" "$pending" "$raw" "$checked" | progress_bars
-  mkdir -p "$out"
-  cp -a "$checked"/. "$out"/
-  rm -rf "$checked"
+  stage_done check "$t" "${TIMINGS_LINES:-}"
 }
 
 local_train() {

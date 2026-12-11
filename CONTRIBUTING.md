@@ -59,6 +59,16 @@ The skills in `skills/` ship to each agent through its own manifest:
 
 Releases are part of the PR. A PR with user-facing changes runs `make bump part=patch` (fixes) or `part=minor` (features, changed defaults); `part=major` is for breaking changes. It raises `version` in all four places that hold it and turns the changelog's `Unreleased` entries into a dated `## X.Y.Z` section. On `main`, after the checks pass, CI tags `vX.Y.Z` and creates a GitHub release when that tag doesn't exist yet; merges without a version change (docs, CI) release nothing. The Gemini extension gallery indexes tagged repos, and Claude Code and Codex fetch updates when the version changes. `make check` fails when the versions differ.
 
+## Benchmarking a speed change
+
+Every `make narrate`, `make voiceover` and `make render` prints a per-stage timing line and appends a record to `.work/<n>/timings.jsonl` (format in `docs/TECH_NOTES.md`). To measure a change, pick a video, keep its working files (`keep=1`), and time the stages your change touches on both branches:
+
+1. On the base branch, run the step with `fresh=1` (for narration) so every line is generated, two or three times. Kokoro is deterministic, and a GPU engine with the same takes regenerates the same lines, so runs are comparable.
+2. Switch to your branch and run it the same way.
+3. Compare the records: `tail -n 6 .work/<n>/timings.jsonl | jq -c '{total, stages: [.stages[] | {stage, seconds}]}'`.
+
+Quote the before and after stage times in the PR. The first run after a reboot or a `make deploy-gpu` loads models from disk, so drop it or warm up first.
+
 ## Pull requests
 
 - Keep changes focused, and describe what you changed and why.

@@ -6,12 +6,14 @@ from pathlib import Path
 import soundfile as sf
 
 from explainer.loudness import TARGET_LUFS, level_dir
+from explainer.timings import report
 from explainer.voice import (
     OUTPUT,
     PRONUNCIATIONS_FILE,
     ROOT,
     VOICE_MINE,
     VOICE_PUBLISH,
+    WORK,
     assemble,
     collect,
     parse_script,
@@ -106,7 +108,18 @@ def main(argv=None):
     p.add_argument("voice_dir", type=Path, help=".work/<name>/voice")
     p = sub.add_parser("terms", help="stop narration when acronyms or mixed-case names have no pronunciation entry")
     p.add_argument("voice_dir", type=Path, help=".work/<name>/voice")
+    p = sub.add_parser("timings", help="print a run's per-stage timings and append them to .work/<name>/timings.jsonl")
+    p.add_argument("stages", type=Path, help="tab-separated stage, seconds, lines, attempt (written by scripts/timings.sh)")
+    p.add_argument("--video", required=True)
+    p.add_argument("--kind", default="narrate", help="narrate or render")
+    p.add_argument("--status", type=int, default=0, help="the run's exit status")
+    p.add_argument("--total", type=float, required=True, help="wall time of the whole run, in seconds")
+    p.add_argument("--engine", default="", help="narration engine of the batch, if any")
+    p.add_argument("--compute", default="", help="compute backend the run used, if any (COMPUTE in config.env)")
     args = parser.parse_args(argv)
+    if args.command == "timings":
+        report(args.stages, WORK, args.video, args.kind, args.status, args.total, args.engine, args.compute)
+        return 0
     if args.command == "terms":
         return terms(args.voice_dir)
     if args.command == "level":
