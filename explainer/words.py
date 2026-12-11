@@ -4,7 +4,6 @@ import os
 import re
 import shutil
 import subprocess
-import tempfile
 from pathlib import Path
 
 import numpy as np
@@ -46,16 +45,49 @@ def whisper_path(wav):
     return wav.with_name(wav.stem + ".whisper.json")
 
 
-def run_whisper(wavs):
-    out = []
-    for wav in wavs:
-        with tempfile.TemporaryDirectory() as d:
-            mono = Path(d) / "a.wav"
-            subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(wav), "-ar", "16000", "-ac", "1", str(mono)], check=True)
-            cmd = ["whisper-cli", "-m", str(WHISPER_MODEL), "-f", str(mono), "-l", "en", "-nf", "-ojf", "-of", str(Path(d) / "o"), "-np"]
-            subprocess.run(cmd + ["-nfa", "-dtw", DTW_PRESET], check=True, capture_output=True)
-            out.append(json.loads((Path(d) / "o.json").read_text()))
-    return out
+def whisper_call(wavs, saved):
+    outs = [Path(f"{wav}.json") for wav in wavs]
+    for out in outs:
+        out.unlink(missing_ok=True)
+    cmd = ["whisper-cli", "-m", str(WHISPER_MODEL), *(a for wav in wavs for a in ("-f", str(wav)))]
+    cmd += ["-l", "en", "-nf", "-ojf", "-np", "-nfa", "-dtw", DTW_PRESET]
+    log = []
+    with subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True) as proc:
+        for line in proc.stderr:
+            log = [*log[-19:], line]
+            if "output_json: saving output to" in line:
+                saved()
+    results = []
+    for out in outs:
+        try:
+            results.append(json.loads(out.read_text()))
+        except (OSError, ValueError):
+            results.append(None)
+        out.unlink(missing_ok=True)
+    return results, proc.returncode, cmd, "".join(log)
+
+
+def run_whisper(wavs, progress=None):
+    wavs = [Path(w) for w in wavs]
+    missing = [str(w) for w in wavs if not w.is_file()]
+    if missing:
+        raise FileNotFoundError(f"no audio to transcribe: {', '.join(missing)}")
+    done = 0
+
+    def report(count):
+        nonlocal done
+        done = max(done, min(count, len(wavs)))
+        if progress:
+            progress(done, len(wavs))
+
+    results = whisper_call(wavs, lambda: report(done + 1))[0] if wavs else []
+    for i, wav in enumerate(wavs):
+        if results[i] is None:
+            (results[i],), code, cmd, log = whisper_call([wav], lambda: None)
+            if results[i] is None or code:
+                raise subprocess.CalledProcessError(code or 1, cmd, stderr=log)
+            report(sum(r is not None for r in results))
+    return results
 
 
 def parse_words(data):
@@ -91,9 +123,9 @@ def transcribe(wav):
     return heard_words(run_whisper([wav])[0], wav)
 
 
-def transcribe_to_cache(wavs):
+def transcribe_to_cache(wavs, progress=None):
     wavs = [Path(w) for w in wavs]
-    results = run_whisper(wavs)
+    results = run_whisper(wavs, progress)
     for wav, data in zip(wavs, results):
         whisper_path(wav).write_text(json.dumps(data, ensure_ascii=False))
         words_path(wav).unlink(missing_ok=True)
@@ -107,12 +139,11 @@ def cached_whisper(wav):
     return transcribe_to_cache([wav])[0]
 
 
-def transcribe_new(items, raw_dir, voice_dir):
-    for i, item in enumerate(items, 1):
-        wav = Path(voice_dir) / f"{item['key']}.wav"
-        shutil.copyfile(Path(raw_dir) / f"{item['key']}.wav", wav)
-        transcribe_to_cache([wav])
-        yield i, len(items)
+def transcribe_new(items, raw_dir, voice_dir, progress=None):
+    wavs = [Path(voice_dir) / f"{item['key']}.wav" for item in items]
+    for wav in wavs:
+        shutil.copyfile(Path(raw_dir) / wav.name, wav)
+    transcribe_to_cache(wavs, progress)
 
 
 def spread(tokens, start, end):

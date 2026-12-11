@@ -5,10 +5,12 @@ from pathlib import Path
 from explainer.words import transcribe_new
 
 
+def progress(i, n):
+    print(f"PROGRESS transcribe {i} {n}", flush=True)
+
+
 def main(items_path, raw_dir, voice_dir):
-    items = json.loads(Path(items_path).read_text())
-    for i, n in transcribe_new(items, raw_dir, voice_dir):
-        print(f"PROGRESS transcribe {i} {n}", flush=True)
+    transcribe_new(json.loads(Path(items_path).read_text()), raw_dir, voice_dir, progress)
 
 
 if __name__ == "__main__":

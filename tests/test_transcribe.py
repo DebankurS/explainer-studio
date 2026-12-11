@@ -8,7 +8,15 @@ import numpy as np
 import pytest
 import soundfile as sf
 
-from explainer.words import ensure_words, parse_text, parse_words, whisper_available, whisper_path, words_path
+from explainer.words import (
+    ensure_words,
+    parse_text,
+    parse_words,
+    transcribe_to_cache,
+    whisper_available,
+    whisper_path,
+    words_path,
+)
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "voice_kit"))
 
@@ -108,26 +116,55 @@ LEAKED = {
 CLEAN = {"transcription": [segment((" hello", 0.5), (" world", 1.0), (" again", 1.5))]}
 
 
+class FakeWhisper:
+    def __init__(self):
+        self.calls, self.skip, self.broken, self.exit = [], set(), set(), 0
+
+    def __call__(self, cmd, **kwargs):
+        if cmd[0] != "whisper-cli":
+            raise AssertionError(cmd)
+        self.calls.append(cmd)
+        wavs = [cmd[i + 1] for i, a in enumerate(cmd) if a == "-f"]
+        batch = len(wavs) > 1
+        lines, code = [], self.exit if batch else 0
+        for wav in wavs:
+            if Path(wav).stem in self.broken:
+                code = 1
+                continue
+            if batch and Path(wav).stem in self.skip:
+                continue
+            data = LEAKED if sf.info(wav).duration > 2.9 else CLEAN
+            Path(wav + ".json").write_text(json.dumps(data))
+            lines.append(f"output_json: saving output to '{wav}.json'\n")
+        return FakeProcess(cmd, lines, code)
+
+
+class FakeProcess:
+    def __init__(self, args, lines, returncode):
+        self.args, self.stderr, self.returncode = args, iter(lines), None
+        self.code = returncode
+
+    def wait(self, timeout=None):
+        self.returncode = self.code
+        return self.code
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.wait()
+
+
 @pytest.fixture
 def fake_whisper(monkeypatch):
-    calls = []
+    fake = FakeWhisper()
 
-    def run(cmd, **kwargs):
-        if cmd[0] == "ffmpeg":
-            shutil.copyfile(cmd[cmd.index("-i") + 1], cmd[-1])
-        elif cmd[0] == "whisper-cli":
-            calls.append(cmd)
-            wavs = [cmd[i + 1] for i, a in enumerate(cmd) if a == "-f"]
-            outs = [cmd[i + 1] for i, a in enumerate(cmd) if a == "-of"]
-            for wav, of in zip(wavs, outs):
-                data = LEAKED if sf.info(wav).duration > 2.9 else CLEAN
-                Path(of + ".json").write_text(json.dumps(data))
-        else:
-            raise AssertionError(cmd)
-        return subprocess.CompletedProcess(cmd, 0, "", "")
+    def run(*args, **kwargs):
+        raise AssertionError(f"subprocess.run: {args}")
 
+    monkeypatch.setattr(subprocess, "Popen", fake)
     monkeypatch.setattr(subprocess, "run", run)
-    return calls
+    return fake
 
 
 def narrate(tmp_path, items):
@@ -147,20 +184,74 @@ def narrate(tmp_path, items):
     return voice
 
 
-def test_one_whisper_call_per_new_line(tmp_path, fake_whisper, capsys):
+def test_one_whisper_call_for_all_new_lines(tmp_path, fake_whisper, capsys):
     voice = narrate(
-        tmp_path, [{"key": "a", "text": "Hello world again.", "seconds": 1.6}, {"key": "b", "text": "Hello world again.", "seconds": 2.0}]
+        tmp_path,
+        [
+            {"key": "a", "text": "Hello world again.", "seconds": 1.6},
+            {"key": "b", "text": "Hello world again.", "seconds": 2.0},
+            {"key": "c", "text": "Hello world again.", "seconds": 1.8},
+        ],
     )
-    assert len(fake_whisper) == 2
-    assert json.loads(capsys.readouterr().out.strip().splitlines()[-1]) == []
+    assert len(fake_whisper.calls) == 1
+    cmd = fake_whisper.calls[0]
+    assert "-of" not in cmd
+    assert [cmd[i + 1] for i, x in enumerate(cmd) if x == "-f"] == [str(voice / f"{k}.wav") for k in "abc"]
+    out = capsys.readouterr().out.strip().splitlines()
+    assert [line for line in out if line.startswith("PROGRESS transcribe")] == [f"PROGRESS transcribe {i} 3" for i in (1, 2, 3)]
+    assert json.loads(out[-1]) == []
     assert [w["text"] for w in json.loads(words_path(voice / "a.wav").read_text())] == ["Hello", "world", "again."]
+    assert [p.name for p in voice.iterdir() if p.name.endswith(".wav.json")] == []
 
 
-def test_two_whisper_calls_for_a_trimmed_line(tmp_path, fake_whisper):
-    voice = narrate(tmp_path, [{"key": "a", "text": "Hello world again.", "seconds": 3.0}])
-    assert len(fake_whisper) == 2
+def test_one_more_call_for_the_trimmed_lines(tmp_path, fake_whisper):
+    voice = narrate(
+        tmp_path,
+        [
+            {"key": "a", "text": "Hello world again.", "seconds": 3.0},
+            {"key": "b", "text": "Hello world again.", "seconds": 1.6},
+            {"key": "c", "text": "Hello world again.", "seconds": 3.0},
+        ],
+    )
+    assert len(fake_whisper.calls) == 2
+    second = fake_whisper.calls[1]
+    assert [second[i + 1] for i, x in enumerate(second) if x == "-f"] == [str(voice / "a.wav"), str(voice / "c.wav")]
     assert sf.info(str(voice / "a.wav")).duration == pytest.approx(2.08, abs=0.01)
     assert json.loads(whisper_path(voice / "a.wav").read_text()) == CLEAN
+
+
+def test_a_missing_output_is_transcribed_again_on_its_own(tmp_path, fake_whisper):
+    fake_whisper.skip = {"b"}
+    voice = narrate(tmp_path, [{"key": k, "text": "Hello world again.", "seconds": 1.6} for k in "abc"])
+    assert len(fake_whisper.calls) == 2
+    single = fake_whisper.calls[1]
+    assert [single[i + 1] for i, x in enumerate(single) if x == "-f"] == [str(voice / "b.wav")]
+    assert all(json.loads(whisper_path(voice / f"{k}.wav").read_text()) == CLEAN for k in "abc")
+
+
+def test_a_failed_batch_retries_only_the_lines_without_output(tmp_path, fake_whisper, capsys):
+    fake_whisper.skip, fake_whisper.exit = {"b", "c"}, 11
+    voice = narrate(tmp_path, [{"key": k, "text": "Hello world again.", "seconds": 1.6} for k in "abc"])
+    singles = [[c[i + 1] for i, x in enumerate(c) if x == "-f"] for c in fake_whisper.calls[1:]]
+    assert singles == [[str(voice / "b.wav")], [str(voice / "c.wav")]]
+    assert all(json.loads(whisper_path(voice / f"{k}.wav").read_text()) == CLEAN for k in "abc")
+    progress = [line for line in capsys.readouterr().out.splitlines() if line.startswith("PROGRESS transcribe")]
+    assert progress[-1] == "PROGRESS transcribe 3 3"
+
+
+def test_a_line_that_fails_on_its_own_stops_the_batch(tmp_path, fake_whisper):
+    for k in "ab":
+        tone(tmp_path / f"{k}.wav", 1.6)
+    fake_whisper.broken = {"b"}
+    with pytest.raises(subprocess.CalledProcessError):
+        transcribe_to_cache([tmp_path / "a.wav", tmp_path / "b.wav"])
+    assert len(fake_whisper.calls) == 2
+
+
+def test_missing_inputs_are_reported_before_whisper_runs(tmp_path, fake_whisper):
+    with pytest.raises(FileNotFoundError):
+        transcribe_to_cache([tmp_path / "nope.wav"])
+    assert fake_whisper.calls == []
 
 
 def test_transcribe_replaces_stale_cache_and_word_timings(tmp_path, fake_whisper):
@@ -178,13 +269,19 @@ def test_transcribe_replaces_stale_cache_and_word_timings(tmp_path, fake_whisper
 
 
 @pytest.mark.skipif(not whisper_available() or shutil.which("say") is None, reason="needs whisper-cli, its model and macOS say")
-def test_real_whisper_on_speech(tmp_path):
-    aiff = tmp_path / "a.aiff"
-    subprocess.run(["say", "-o", str(aiff), "Hello world, this is a test."], check=True)
-    wav = tmp_path / "a.wav"
-    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(aiff), str(wav)], check=True)
-    ensure_words(wav, "Hello world, this is a test.", sf.info(str(wav)).duration)
-    data = json.loads(whisper_path(wav).read_text())
-    assert verify.score({"Hello world, this is a test."}, parse_text(data)) >= verify.THRESHOLD
-    times = [w["end"] for w in json.loads(words_path(wav).read_text())]
-    assert times == sorted(times) and times[-1] > 0.5
+def test_real_whisper_on_two_clips(tmp_path):
+    texts = {"a": ("Hello world, this is a test.", "24000"), "b": ("The second clip is shorter.", "16000")}
+    wavs = []
+    for key, (text, rate) in texts.items():
+        aiff = tmp_path / f"{key}.aiff"
+        subprocess.run(["say", "-o", str(aiff), text], check=True)
+        wav = tmp_path / f"{key}.wav"
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(aiff), "-ar", rate, "-ac", "1", str(wav)], check=True)
+        wavs.append(wav)
+    transcribe_to_cache(wavs)
+    for wav, (text, _) in zip(wavs, texts.values()):
+        assert verify.score({text}, parse_text(json.loads(whisper_path(wav).read_text()))) >= verify.THRESHOLD
+        ensure_words(wav, text, sf.info(str(wav)).duration)
+        times = [w["end"] for w in json.loads(words_path(wav).read_text())]
+        assert times == sorted(times) and times[-1] > 0.5
+    assert sorted(p.name for p in tmp_path.glob("*.wav.json")) == []
