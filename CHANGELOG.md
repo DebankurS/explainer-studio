@@ -7,11 +7,17 @@
 - Each run appends one JSON record (stages, seconds, line counts, engine, compute backend, retry attempt, exit status) to `.work/<n>/timings.jsonl`, for comparing runs; `CONTRIBUTING.md` describes how to benchmark a change with it.
 - Added `explainer timings`, `scripts/timings.sh` and `scripts/timed.sh`.
 
+## 0.15.1 (2026-12-11)
+
 ### Failed narration lines are really regenerated
 - Each narration batch now generates into an empty raw folder (`voice_kit/generated/<name>_raw/` locally, `$GPU_DIR/generated/<name>_raw/` on the GPU host), so a line whose audio was removed after failing verification gets a new generation on the next run instead of re-checking the same cached audio. The raw folder only holds the current batch, so only that batch is copied back from the host.
 - The GPU host's raw folder, checked folder and pending file are removed once checked lines are copied back, and the local raw folder when narration ends; `scripts/cleanup.sh` also removes any left over from older runs. An interrupted narration no longer resumes from lines generated but not yet verified.
 - A narration engine that exits with an error now stops `make narrate` with the engine's last 20 lines of output, instead of being hidden and showing up only as `MISSING` lines.
 - `COMPUTE=local` with `GPU_RUNTIME=docker` no longer copies the generated folder onto itself.
+
+### Voice core tests
+- Added unit tests for the voice core (`tests/test_voice.py`, `tests/test_words.py`, `tests/test_loudness.py`): script parsing, pinned `line_key` hashes (so an accidental cache-key change fails CI), pronunciation swaps per engine, pending items, takes and cached lines in `tts`/`collect`, `assemble` timing, subtitles and captions, word alignment, and loudness correction and limiting on synthetic audio. They need no models, ffmpeg or Whisper, and run in about two seconds.
+- CI's inline script-parsing step moved into the test suite.
 
 ## 0.15.0 (2026-12-08)
 
