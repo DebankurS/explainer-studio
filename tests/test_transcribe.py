@@ -1,4 +1,5 @@
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -59,9 +60,13 @@ def segment(*tokens):
 @pytest.fixture
 def no_whisper(monkeypatch):
     def fail(*args, **kwargs):
-        raise AssertionError(f"subprocess ran: {args}")
+        raise AssertionError(f"a process was launched: {args}")
 
-    monkeypatch.setattr(subprocess, "run", fail)
+    for name in ["Popen", "run", "call", "check_call", "check_output"]:
+        monkeypatch.setattr(subprocess, name, fail)
+    for name in ["system", "posix_spawn", "posix_spawnp", "execv", "execvp", "execvpe"]:
+        if hasattr(os, name):
+            monkeypatch.setattr(os, name, fail)
 
 
 def test_ensure_words_reads_the_cache(tmp_path, no_whisper):
