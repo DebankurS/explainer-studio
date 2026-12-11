@@ -25,7 +25,7 @@ def words_path(wav):
 
 
 def whisper_available():
-    return shutil.which("whisper-cli") is not None and shutil.which("ffmpeg") is not None and WHISPER_MODEL.exists()
+    return shutil.which("whisper-cli") is not None and WHISPER_MODEL.exists()
 
 
 def speech_onset(wav, floor_db=-50.0, hop=0.01):
@@ -45,7 +45,7 @@ def whisper_path(wav):
     return wav.with_name(wav.stem + ".whisper.json")
 
 
-def whisper_call(wavs, saved):
+def whisper_call(wavs, saved, check=False):
     outs = [Path(f"{wav}.json") for wav in wavs]
     for out in outs:
         out.unlink(missing_ok=True)
@@ -64,7 +64,9 @@ def whisper_call(wavs, saved):
         except (OSError, ValueError):
             results.append(None)
         out.unlink(missing_ok=True)
-    return results, proc.returncode, cmd, "".join(log)
+    if check and (proc.returncode or None in results):
+        raise subprocess.CalledProcessError(proc.returncode or 1, cmd, stderr="".join(log))
+    return results
 
 
 def run_whisper(wavs, progress=None):
@@ -80,12 +82,10 @@ def run_whisper(wavs, progress=None):
         if progress:
             progress(done, len(wavs))
 
-    results = whisper_call(wavs, lambda: report(done + 1))[0] if wavs else []
+    results = whisper_call(wavs, lambda: report(done + 1)) if wavs else []
     for i, wav in enumerate(wavs):
         if results[i] is None:
-            (results[i],), code, cmd, log = whisper_call([wav], lambda: None)
-            if results[i] is None or code:
-                raise subprocess.CalledProcessError(code or 1, cmd, stderr=log)
+            results[i] = whisper_call([wav], lambda: None, check=True)[0]
             report(sum(r is not None for r in results))
     return results
 

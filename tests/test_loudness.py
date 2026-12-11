@@ -162,6 +162,19 @@ def test_level_dir_pool_matches_serial(tmp_path, no_ffmpeg, monkeypatch):
         assert (pooled / f"line{i}.wav").read_bytes() == (serial / f"line{i}.wav").read_bytes()
 
 
+@pytest.mark.parametrize("serial", [False, True])
+def test_level_dir_measures_each_line_once(tmp_path, monkeypatch, serial):
+    voice = make_voice_dir(tmp_path / "voice", 5)
+    write(voice / "line0.wav", bursts(TARGET_LUFS - 0.3))
+    if serial:
+        monkeypatch.setattr(loudness, "workers", lambda count: 1)
+    measured, original = [], loudness.measure
+    monkeypatch.setattr(loudness, "measure", lambda wav: measured.append(wav) or original(wav))
+    levelled = level_dir(voice)
+    assert sorted(key for key, _ in levelled) == [f"line{i}" for i in range(1, 5)]
+    assert sorted(measured) == sorted(voice / f"line{i}.wav" for i in range(5))
+
+
 @pytest.mark.parametrize(
     ("cpus", "count", "expected"),
     [(8, 10, 6), (16, 10, 8), (32, 10, 8), (1, 10, 1), (None, 10, 1), (8, 3, 1), (8, 4, 6)],

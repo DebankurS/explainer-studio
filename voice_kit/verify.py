@@ -23,9 +23,9 @@ def main(pending_path, audio_dir):
             bad.append(item["key"])
             continue
         text = parse_text(cached_whisper(wav))
-        value = score({item["text"], item.get("line", item["text"])}, text)
-        if value < THRESHOLD:
-            print(f"BAD {i:>2} {value:.3f}  {item['text'][:60]}\n      heard: {text}", flush=True)
+        similarity = score({item["text"], item.get("line", item["text"])}, text)
+        if similarity < THRESHOLD:
+            print(f"BAD {i:>2} {similarity:.3f}  {item['text'][:60]}\n      heard: {text}", flush=True)
             bad.append(item["key"])
         print(f"PROGRESS verify {i} {len(items)}", flush=True)
     print(json.dumps(bad))

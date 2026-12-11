@@ -1,4 +1,5 @@
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -8,6 +9,7 @@ import numpy as np
 import pytest
 import soundfile as sf
 
+from explainer import words
 from explainer.words import (
     ensure_words,
     parse_text,
@@ -59,9 +61,13 @@ def segment(*tokens):
 @pytest.fixture
 def no_whisper(monkeypatch):
     def fail(*args, **kwargs):
-        raise AssertionError(f"subprocess ran: {args}")
+        raise AssertionError(f"a process was launched: {args}")
 
-    monkeypatch.setattr(subprocess, "run", fail)
+    for name in ["Popen", "run", "call", "check_call", "check_output"]:
+        monkeypatch.setattr(subprocess, name, fail)
+    for name in ["system", "posix_spawn", "posix_spawnp", "execv", "execvp", "execvpe"]:
+        if hasattr(os, name):
+            monkeypatch.setattr(os, name, fail)
 
 
 def test_ensure_words_reads_the_cache(tmp_path, no_whisper):
@@ -268,7 +274,20 @@ def test_transcribe_replaces_stale_cache_and_word_timings(tmp_path, fake_whisper
     assert (voice / "a.wav").read_bytes() == (raw / "a.wav").read_bytes()
 
 
-@pytest.mark.skipif(not whisper_available() or shutil.which("say") is None, reason="needs whisper-cli, its model and macOS say")
+def test_whisper_available_without_ffmpeg(tmp_path, monkeypatch):
+    model = tmp_path / "model.bin"
+    model.write_bytes(b"")
+    monkeypatch.setattr(words, "WHISPER_MODEL", model)
+    monkeypatch.setattr(shutil, "which", lambda name: "/bin/whisper-cli" if name == "whisper-cli" else None)
+    assert whisper_available()
+    model.unlink()
+    assert not whisper_available()
+
+
+@pytest.mark.skipif(
+    not whisper_available() or shutil.which("say") is None or shutil.which("ffmpeg") is None,
+    reason="needs whisper-cli, its model, macOS say and ffmpeg",
+)
 def test_real_whisper_on_two_clips(tmp_path):
     texts = {"a": ("Hello world, this is a test.", "24000"), "b": ("The second clip is shorter.", "16000")}
     wavs = []
