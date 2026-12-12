@@ -4,7 +4,7 @@ import sys
 
 import numpy as np
 import soundfile as sf
-from scipy import signal
+from scipy import integrate, signal
 
 RATE = 48000
 FRAME = 0.05
@@ -166,8 +166,8 @@ def measure_tone(audio, sr, speech_mask=None):
     pr_mask = (freqs >= TONE_PRESENCE[0]) & (freqs <= pr_hi)
     if not np.any(lm_mask) or not np.any(pr_mask):
         return dict(tone="ok", tone_db=None, pitch_hz=None)
-    low_mid = float(np.trapezoid(psd[lm_mask], freqs[lm_mask]))
-    presence = float(np.trapezoid(psd[pr_mask], freqs[pr_mask]))
+    low_mid = float(integrate.trapezoid(psd[lm_mask], freqs[lm_mask]))
+    presence = float(integrate.trapezoid(psd[pr_mask], freqs[pr_mask]))
     tone_db = round(float(10 * np.log10((low_mid + 1e-18) / (presence + 1e-18))), 2)
     pitch_hz = _estimate_pitch_hz(frames[speech_mask], sr)
     ref_pitch = float(np.clip(pitch_hz, 75.0, 300.0)) if pitch_hz else TONE_PITCH_ANCHOR

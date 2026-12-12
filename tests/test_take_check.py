@@ -79,6 +79,14 @@ def test_measure_tone_takes_first_channel():
     assert take_check.measure_tone(stereo, SR) == take_check.measure_tone(mono, SR)
 
 
+@pytest.mark.parametrize("rolloff", [0.0, 1.5])
+def test_measure_tone_without_numpy_trapezoid(monkeypatch, rolloff):
+    audio = harmonic_voice(150.0, rolloff=rolloff)
+    expected = take_check.measure_tone(audio, SR)
+    monkeypatch.delattr(np, "trapezoid", raising=False)
+    assert take_check.measure_tone(audio, SR) == expected
+
+
 def write_manifest(path, rows):
     with open(path, "w", newline="") as f:
         writer = csv.DictWriter(f, fieldnames=["session", "file", "status", "tone"])
