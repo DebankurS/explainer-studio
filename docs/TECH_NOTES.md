@@ -236,7 +236,7 @@ F5 strips leading and trailing silence from references before use, so padding a 
 | Parameter | Value |
 |---|---|
 | Model | `ResembleAI/chatterbox` (`ChatterboxTTS.from_pretrained`), sample rate `model.sr` |
-| Reference | the same `s02+s05` file from `refs.py` |
+| Reference | the same `s02+s05` file from `refs.py`, prepared once (`prepare_conditionals`) and again only when an item's `ref` differs from the one before it |
 | `exaggeration` / `cfg_weight` | 0.5 / 0.5 (defaults). Raise exaggeration for more expressive delivery. |
 | Watermark | Perth implicit watermark on every output (inaudible). It needs `pkg_resources`, hence `setuptools<81`. |
 

@@ -20,17 +20,18 @@ def main(items_path, out_dir):
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     model = ChatterboxTTS.from_pretrained(device=pick_device())
-    refs = {}
+    prepared = None
     for i, item in enumerate(items, 1):
         target = out / f"{item['key']}.wav"
         if target.exists():
             continue
         spec = item["ref"]
-        if spec not in refs:
-            refs[spec] = build_ref(spec)[0]
+        if spec != prepared:
+            model.prepare_conditionals(build_ref(spec)[0], exaggeration=EXAGGERATION)
+            prepared = spec
         torch.manual_seed(item.get("seed", 42))
         start = time.time()
-        wav = model.generate(item["text"], audio_prompt_path=refs[spec], exaggeration=EXAGGERATION, cfg_weight=CFG_WEIGHT)
+        wav = model.generate(item["text"], exaggeration=EXAGGERATION, cfg_weight=CFG_WEIGHT)
         sf.write(target, wav.squeeze(0).cpu().numpy(), model.sr, subtype="PCM_16")
         print(f"[{i}/{len(items)}] {time.time() - start:.1f}s {item['text'][:70]}", flush=True)
 

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## 0.17.4 (2026-12-16)
+
+### Chatterbox reference prepared once per batch
+- `voice_kit/engines/chatterbox_gen.py` loads, resamples and embeds the reference once for a batch instead of once per line (#86), and again only when an item uses a different reference. Audio is byte-identical for the same seed, reference and settings, so cached lines stay valid. It saves up to about 0.1 s per line on a desktop GPU, where the reference was already quick to prepare; the rest of a batch's time is loading the model and generating speech. Run `make deploy-gpu` to update the GPU host.
+
 ## 0.17.3 (2026-12-12)
 
 ### Chatterbox narration with untagged reference clips
