@@ -51,12 +51,13 @@ class Line(float):
 class NarratedScene(Scene):
     VOICE = VOICE_MINE
     CHECK_LAYOUT = True
-    _drafted = None
-    _skipping = False
 
     def __init__(self, *args, **kwargs):
         config.frame_width, config.frame_height = frame_size(config.pixel_width, config.pixel_height)
         self._narration_log, self._chapter_log = [], []
+        self._drafted = drafted_lines()
+        self._skipping = bool(self._drafted)
+        self._skip_started = False
         super().__init__(*args, **kwargs)
 
     @property
@@ -66,12 +67,11 @@ class NarratedScene(Scene):
     def chapter(self, title):
         self._chapter_log.append({"title": title, "start": round(self.renderer.time, 3)})
 
-    def setup(self):
-        super().setup()
-        self._drafted = drafted_lines()
-        if self._drafted:
-            self._skipping = True
+    def play(self, *args, **kwargs):
+        if self._skipping and not self._skip_started:
+            self._skip_started = True
             self.next_section()
+        super().play(*args, **kwargs)
 
     def next_section(self, name="unnamed", section_type=DefaultSectionType.NORMAL, skip_animations=False):
         super().next_section(name, section_type, skip_animations or self._skipping)

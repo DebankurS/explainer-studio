@@ -3,12 +3,16 @@ import pytest
 pytest.importorskip("manim")
 
 from manim import RIGHT, Circle, Create, FadeOut, Text, tempconfig
+from manim.manager import Manager
 
 from explainer.manim_style import NarratedScene
 
 
 class Four(NarratedScene):
     VOICE = "kokoro:af_heart"
+
+    def setup(self):
+        self.wait(0.2)
 
     def construct(self):
         self.wait(1)
@@ -31,25 +35,25 @@ def draft(tmp_path, monkeypatch):
             {"dry_run": True, "frame_rate": 15, "media_dir": str(tmp_path / "media"), "progress_bar": "none", "disable_caching": True}
         ):
             scene = Four()
-            scene.render()
+            Manager(scene).render()
         return [i for i, animation in enumerate(scene.renderer.animations_hashes) if animation]
 
     return run
 
 
 def test_only_the_lines_animations_are_rendered(draft, tmp_path, capsys):
-    assert draft("2-3") == [4, 5, 6, 7, 8]
+    assert draft("2-3") == [5, 6, 7, 8, 9]
     assert not (tmp_path / "tests" / "timeline.json").exists()
     warnings = capsys.readouterr().err
     assert "far 3" in warnings and "far 4" not in warnings
 
 
 def test_one_line(draft):
-    assert draft("4-4") == [10, 11]
+    assert draft("4-4") == [11, 12]
 
 
 def test_without_a_range_everything_is_rendered(draft, tmp_path):
-    assert draft(None) == list(range(13))
+    assert draft(None) == list(range(14))
     assert (tmp_path / "tests" / "timeline.json").exists()
 
 
