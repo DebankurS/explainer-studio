@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.20.0 (2026-12-16)
+
 ### Faster `make voice-process`
 - Unchanged sessions are skipped (#62): each session's manifest rows are cached in `voice_kit/cleaned/<session>/rows.json` and reused until its script, recordings, cleaned audio or clips change, or the source of `process.py`, `take_check.py` or `explainer/words.py` does. `make voice-process fresh=1` rebuilds every session. The first run after this update rebuilds them all.
 - Within a session, all recordings are transcribed in one `whisper-cli` call, and clips are verified in one call per round of takes, instead of one call (and one ffmpeg resample) per clip. The same takes are chosen; `heard` can differ in punctuation, capitals or an occasional word, because clips are now decoded with timestamps, as narration is.
