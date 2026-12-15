@@ -70,7 +70,7 @@ def make(tmp_path):
     (work / "x.py").write_text("class X(NarratedScene):\n    pass\n")
 
     def run(*args):
-        command = ["make", "-n", *args, "video=x"]
+        command = ["make", "-n", "video=x", *args]
         env = {"PATH": f"{tmp_path / 'bin'}:/usr/bin:/bin:/usr/local/bin", "HOME": str(tmp_path)}
         return subprocess.run(command, cwd=tmp_path, env=env, capture_output=True, text=True)
 
@@ -112,6 +112,14 @@ def test_make_stops_on_other_values(make, args):
     assert "vertical" in result.stderr or "4k" in result.stderr
 
 
+@needs_make
+@pytest.mark.parametrize("target", ["draft", "render"])
+def test_make_without_a_video_shows_the_usage(make, target):
+    result = make(target, "video=")
+    assert result.returncode == 0, result.stderr
+    assert f"usage: make {target} video=<name>" in result.stdout
+
+
 @needs_ffmpeg
 @pytest.mark.parametrize("remotion", [False, True])
 def test_finalize_rejects_the_wrong_size(tmp_path, monkeypatch, capsys, remotion):
@@ -125,6 +133,8 @@ def test_finalize_rejects_the_wrong_size(tmp_path, monkeypatch, capsys, remotion
     err = capsys.readouterr().err
     assert "1920x1080" in err and "1080x1920" in err
     assert ("src/Root.tsx" in err) == remotion
+    assert "wrong-size.mp4" in err
+    assert not mp4.exists() and (tmp_path / "x" / "wrong-size.mp4").exists()
     assert not (tmp_path / "x.vertical.srt").exists()
 
 

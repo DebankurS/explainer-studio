@@ -25,6 +25,6 @@ class SceneName(NarratedScene):
 
     def outro(self):
         self.chapter("Outro")
-        summary = Text("The takeaway, in a few words.", font_size=44, disable_ligatures=True)
+        summary = Text("The takeaway,\nin a few words.", font_size=44, disable_ligatures=True)
         with self.vo("End with the single thing you want the viewer to remember."):
             self.play(FadeIn(summary, shift=0.3 * UP), run_time=1.5)

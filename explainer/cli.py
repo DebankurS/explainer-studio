@@ -1,5 +1,6 @@
 import argparse
 import json
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -91,7 +92,9 @@ def finalize(video, mp4, fmt, quality, hint):
         width, height, fps, duration = probe(mp4)
         problem = size_problem((width, height, fps), fmt, quality, remotion=(work / "package.json").exists())
         if problem:
-            raise ValueError(problem)
+            rejected = work / "wrong-size.mp4"
+            shutil.move(mp4, rejected)
+            raise ValueError(f"{problem}. The render is now .work/{video}/{rejected.name}")
         written = publish_video(work, mp4, duration)
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         print(f"couldn't finish {mp4}: {error}", file=sys.stderr)

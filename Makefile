@@ -13,7 +13,7 @@ REMOTION_ENTRY = $(WORK)/src/index.ts
 REMOTION_FLAGS = --config=$(WORK)/remotion.config.ts --public-dir=$(WORK)/public
 NEED_WORK = @[ -d "$(WORK)" ] || { if [ -d videos/$(video) ]; then echo "videos/$(video) is in the old layout: run make migrate"; else echo "no such video: $(WORK)/ (a finished video keeps only its output; make it again, and render with keep=1 to keep the working files)"; fi; exit 1; }
 CHECK_FORMAT = $(if $(fps),$(error fps=$(fps): every video is 30 fps; the choices are format=landscape|vertical and quality=1080|4k))
-FORMAT_ARGS = $(CHECK_FORMAT)$(eval FORMAT_ARGS := $$(shell uv run explainer format-args $(video) --format "$(or $(format),landscape)" --quality "$(or $(quality),1080)"))$(or $(FORMAT_ARGS),$(error stopped before rendering))
+FORMAT_ARGS = $(CHECK_FORMAT)$(eval FORMAT_ARGS := $$(shell uv run explainer format-args "$(video)" --format "$(or $(format),landscape)" --quality "$(or $(quality),1080)"))$(or $(FORMAT_ARGS),$(error stopped before rendering))
 format_arg = $(patsubst $(1)=%,%,$(filter $(1)=%,$(FORMAT_ARGS)))
 RESULT = output/$(call format_arg,name).mp4
 MANIM_SIZE = -r $(call format_arg,size) --frame_rate $(call format_arg,fps)
@@ -191,7 +191,7 @@ train-eval:
 	@echo "samples: voice_kit/generated/eval/mine_$(version)/ (listen, then set EXPLAINER_VOICE=mine:ft$(version)-<N>:$(or $(refs),s02+s05):tuned)"
 
 finish:
-	@[ -n "$(video)" ] || { echo "usage: make finish video=\"<name> <name> ...\" [where=remote] [fresh=1] [keep=1]"; exit 1; }
+	@[ -n "$(video)" ] || { echo "usage: make finish video=\"<name> <name> ...\" [format=landscape|vertical] [quality=1080|4k] [where=remote] [fresh=1] [keep=1]"; exit 1; }
 	@$(CHECK_FORMAT)WHERE=$(where) FORMAT=$(format) QUALITY=$(quality) FRESH=$(fresh) KEEP=$(keep) scripts/finish.sh $(video)
 
 migrate:

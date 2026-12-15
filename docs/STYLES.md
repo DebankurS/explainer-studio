@@ -120,7 +120,7 @@ For a vertical or 4K video the mp4's whole base name is kept, such as `output/my
 - A vertical video isn't a cropped landscape one: lay it out for a narrow column. Its safe area is smaller on the right and at the bottom, where phone apps draw their buttons and captions.
 - Manim's frame is 14.22×8 units in landscape and 8×14.22 in vertical. The vertical safe area is 0.5 units from the left, 1.1 from the right, 1.5 from the top and 3.0 from the bottom (1 unit is 135 px at 1080×1920).
 - Remotion scenes get their margins from `useSafeArea()` in `src/timeline.ts`: 100 px on every side in landscape; 60 left, 150 right, 200 top and 400 bottom in vertical. 4K renders the same layout at twice the scale, so scene code doesn't change. A project made before version 0.18.0 needs `src/Root.tsx`, `src/Video.tsx` and `src/timeline.ts` from `templates/remotion/`.
-- After a render, the mp4's size and frame rate are checked. A mismatch fails the render and keeps `.work/my_topic/`.
+- After a render, the mp4's size and frame rate are checked. A mismatch fails the render, keeps `.work/my_topic/` and moves the mp4 there as `wrong-size.mp4`.
 
 ## Adding a new style
 

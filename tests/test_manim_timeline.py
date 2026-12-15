@@ -24,6 +24,23 @@ class Demo(NarratedScene):
             pass
 
 
+class OwnNames(NarratedScene):
+    VOICE = "kokoro:af_heart"
+
+    def construct(self):
+        self.chapters = self.narration = "a scene's own attributes"
+        self.chapter("Intro")
+        with self.vo("Bye."):
+            pass
+
+
+def test_a_scene_can_use_its_own_chapters_and_narration(tmp_path, monkeypatch):
+    monkeypatch.setattr("explainer.voice.WORK", tmp_path)
+    with tempconfig({"dry_run": True, "media_dir": str(tmp_path / "media"), "progress_bar": "none"}):
+        OwnNames().render()
+    assert json.loads((tmp_path / "tests" / "chapters.json").read_text()) == [{"title": "Intro", "start": 0}]
+
+
 @pytest.fixture
 def work(tmp_path, monkeypatch):
     monkeypatch.setattr("explainer.voice.WORK", tmp_path)

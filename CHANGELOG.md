@@ -15,7 +15,7 @@
 - `make draft`, `make render` and `make finish` take `format=landscape|vertical`, and `make render` and `make finish` take `quality=1080|4k`, for Manim and Remotion, locally and with `where=remote` (#67; the remote path is untested). Vertical is 1080×1920, 4K is 3840×2160 or 2160×3840, always at 30 fps. Outputs sit side by side: `<n>.mp4`, `<n>.vertical.mp4`, `<n>.4k.mp4`, `<n>.vertical.4k.mp4`. Other values stop the run before anything renders.
 - Manim's frame follows the format (8×14.22 units in vertical), so nothing is stretched. The layout check has a vertical safe area with room for the buttons and captions phone apps draw, and its warnings name the area.
 - The Remotion template sizes itself from `format` and gets its margins from `useSafeArea()`; its titles now use 100 px side margins instead of 160. **Remotion projects made before this version** need `src/Root.tsx`, `src/Video.tsx` and `src/timeline.ts` from `templates/remotion/` to render vertically.
-- Each render's size and frame rate are checked. A mismatch fails the render and keeps `.work/<n>/`, so a Remotion project with its own size or frame rate in `src/Root.tsx` no longer renders through `make render`.
+- Each render's size and frame rate are checked. A mismatch fails the render, keeps `.work/<n>/` and moves the mp4 there as `wrong-size.mp4`, so a Remotion project with its own size or frame rate in `src/Root.tsx` no longer renders through `make render`.
 - `make sheet` without `file=` picks the newest of all a video's outputs and drafts.
 
 ## 0.17.4 (2026-12-16)

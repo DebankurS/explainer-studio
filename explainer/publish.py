@@ -33,7 +33,7 @@ def script_chapters(entries, timeline):
             line += 1
     silent = [title for title, lines in sections if not lines]
     if silent:
-        print(f"chapters: left out headings with no narration under them: {quoted(silent)}", file=sys.stderr)
+        print(f"chapters: left out headings with no narrated lines under them: {quoted(silent)}", file=sys.stderr)
     return from_zero([{"title": title, "start": timeline[lines[0]]["start"]} for title, lines in sections if lines])
 
 

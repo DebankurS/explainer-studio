@@ -349,7 +349,7 @@ Videos use only the fonts in `explainer/fonts/`: TeX Gyre Heros (Manim's sans; a
 - **Manim:** `-r` alone changes the pixels and leaves the frame at 14.22×8 units, which stretches a vertical picture. `NarratedScene.__init__` therefore sets `config.frame_width` and `config.frame_height` from the pixel size, before the camera is created: the short side is always 8 units, so 4K changes only the pixels. A frame size set elsewhere, such as in a `manim.cfg`, is overridden. Manim names its media folders after the pixel height, so a vertical render lands in `1920p30/` and a vertical draft (480×854) in `854p15/`.
 - **Safe areas:** landscape keeps 0.5 units (Manim) or 100 px (Remotion) on every side. Vertical leaves room for what phone apps draw: 0.5 left, 1.1 right, 1.5 top and 3.0 bottom in Manim units (1 unit is 135 px), and 60, 150, 200 and 400 px in Remotion. Only Manim checks the layout automatically.
 - **Remotion:** the render passes `--props='{"format":"vertical"}'`, and `calculateMetadata` returns the composition's size from it. 4K adds `--scale=2` instead of a bigger composition, so fonts and margins written in pixels keep their proportions.
-- `explainer finalize` compares the mp4's width, height and frame rate with the options, using `ffprobe`. It catches Remotion projects made before formats existed, which ignore the props.
+- `explainer finalize` compares the mp4's width, height and frame rate with the options, using `ffprobe`. It catches Remotion projects made before formats existed, which ignore the props. A wrong-size mp4 moves to `.work/<n>/wrong-size.mp4`, so it can't pass for a finished output.
 
 ### Stage timings
 
