@@ -1,10 +1,12 @@
+import json
 import sys
 from contextlib import contextmanager
 from pathlib import Path
 
 from manim import FadeOut, MarkupText, MathTex, Scene, SingleStringMathTex, Tex, Text, config
 
-from explainer.voice import VOICE_MINE, tts, voice_dir_of
+from explainer.formats import SAFE_AREAS, format_of, frame_size
+from explainer.voice import VOICE_MINE, timeline_entry, tts, voice_dir_of
 from explainer.words import estimate_words, load_words, norm
 
 FONTS_DIR = Path(__file__).resolve().parent / "fonts"
@@ -23,7 +25,6 @@ def register_fonts():
 register_fonts()
 Text.set_default(font=SANS)
 MarkupText.set_default(font=SANS)
-SAFE_MARGIN = 0.5
 MIN_FONT_SIZE = 24
 
 
@@ -49,9 +50,24 @@ class NarratedScene(Scene):
     VOICE = VOICE_MINE
     CHECK_LAYOUT = True
 
+    def __init__(self, *args, **kwargs):
+        config.frame_width, config.frame_height = frame_size(config.pixel_width, config.pixel_height)
+        self._narration_log, self._chapter_log = [], []
+        super().__init__(*args, **kwargs)
+
     @property
     def voice_dir(self):
         return voice_dir_of(Path(sys.modules[type(self).__module__].__file__).resolve().parent)
+
+    def chapter(self, title):
+        self._chapter_log.append({"title": title, "start": round(self.renderer.time, 3)})
+
+    def tear_down(self):
+        super().tear_down()
+        work = self.voice_dir.parent
+        work.mkdir(parents=True, exist_ok=True)
+        (work / "timeline.json").write_text(json.dumps(self._narration_log, indent=1))
+        (work / "chapters.json").write_text(json.dumps(self._chapter_log, indent=1))
 
     @contextmanager
     def vo(self, text, pad=0.45):
@@ -60,6 +76,7 @@ class NarratedScene(Scene):
             self.add_sound(path)
         words = (load_words(path) if path else None) or estimate_words(text, duration)
         start = self.renderer.time
+        self._narration_log.append(timeline_entry(len(self._narration_log) + 1, start, duration, text, path, words))
         yield Line(duration, self, start, words)
         if self.CHECK_LAYOUT:
             self.check_layout(text)
@@ -75,18 +92,19 @@ class NarratedScene(Scene):
 
     def check_layout(self, line):
         reported = self.__dict__.setdefault("_layout_reported", set())
-        half_w, half_h = config.frame_width / 2 - SAFE_MARGIN, config.frame_height / 2 - SAFE_MARGIN
+        fmt = format_of(config.pixel_width, config.pixel_height)
+        area = SAFE_AREAS[fmt]
+        right, top = config.frame_width / 2 - area["right"], config.frame_height / 2 - area["top"]
+        left, bottom = area["left"] - config.frame_width / 2, area["bottom"] - config.frame_height / 2
         outside, small = [], []
-        for top in self.mobjects:
-            for mob in top.get_family():
+        for item in self.mobjects:
+            for mob in item.get_family():
                 if not isinstance(mob, Text | MathTex | Tex | SingleStringMathTex) or id(mob) in reported:
                     continue
                 if not any(m.has_points() and (m.get_fill_opacity() > 0 or m.get_stroke_opacity() > 0) for m in mob.get_family()):
                     continue
                 label = repr(str(getattr(mob, "original_text", None) or getattr(mob, "tex_string", None) or type(mob).__name__)[:30])
-                over = max(
-                    mob.get_right()[0] - half_w, -half_w - mob.get_left()[0], mob.get_top()[1] - half_h, -half_h - mob.get_bottom()[1]
-                )
+                over = max(mob.get_right()[0] - right, left - mob.get_left()[0], mob.get_top()[1] - top, bottom - mob.get_bottom()[1])
                 if over > 0.01:
                     outside.append(f"{label} by {over:.2f}")
                 if mob.font_size < MIN_FONT_SIZE - 0.5:
@@ -96,7 +114,7 @@ class NarratedScene(Scene):
         problems = []
         if outside:
             problems.append(
-                f"outside the safe area: {', '.join(outside[:3])}" + (f" (+{len(outside) - 3} more)" if len(outside) > 3 else "")
+                f"outside the {fmt} safe area: {', '.join(outside[:3])}" + (f" (+{len(outside) - 3} more)" if len(outside) > 3 else "")
             )
         if small:
             size, label = min(small)

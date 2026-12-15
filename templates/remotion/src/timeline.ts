@@ -1,4 +1,4 @@
-import { staticFile } from "remotion";
+import { staticFile, useVideoConfig } from "remotion";
 
 export type Word = {
   readonly text: string;
@@ -17,6 +17,29 @@ export type Line = {
 
 export const FPS = 30;
 export const TAIL_SECONDS = 1;
+
+export type Format = "landscape" | "vertical";
+
+export const SIZES: Record<Format, { readonly width: number; readonly height: number }> = {
+  landscape: { width: 1920, height: 1080 },
+  vertical: { width: 1080, height: 1920 },
+};
+
+export type SafeArea = { readonly left: number; readonly right: number; readonly top: number; readonly bottom: number };
+
+const SAFE_AREAS: Record<Format, SafeArea> = {
+  landscape: { left: 100, right: 100, top: 100, bottom: 100 },
+  vertical: { left: 60, right: 150, top: 200, bottom: 400 },
+};
+
+export const safeArea = (format: Format): SafeArea => SAFE_AREAS[format];
+
+export const useSafeArea = (): SafeArea => {
+  const { width, height } = useVideoConfig();
+  return safeArea(height > width ? "vertical" : "landscape");
+};
+
+export const padding = ({ top, right, bottom, left }: SafeArea): string => `${top}px ${right}px ${bottom}px ${left}px`;
 
 export const localize = (line: Line, offset: number): Line => ({
   ...line,

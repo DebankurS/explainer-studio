@@ -2,7 +2,7 @@
 set -euo pipefail
 
 NAME="${1:-}"
-[[ "$NAME" =~ ^[A-Za-z0-9_-]+$ ]] || { echo "usage: scripts/cleanup.sh <video> (a plain folder name under .work/)" >&2; exit 1; }
+[[ "$NAME" =~ ^[A-Za-z0-9_-]+$ ]] || { echo "usage: scripts/cleanup.sh <video> [result] (a plain folder name under .work/, and its render, output/<video>.mp4 by default)" >&2; exit 1; }
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 WORK="$REPO/.work"
 DIR="$WORK/$NAME"
@@ -12,7 +12,7 @@ if [[ -f "$DIR/script.md" && ! -f "$DIR/package.json" ]]; then
   RESULT="output/$NAME/voiceover.wav"
   SHOWN="output/$NAME/"
 else
-  RESULT="output/$NAME.mp4"
+  RESULT="${2:-output/$NAME.mp4}"
   SHOWN="$RESULT"
 fi
 [[ -s "$REPO/$RESULT" ]] || { echo "kept .work/$NAME/: $RESULT is missing or empty" >&2; exit 1; }

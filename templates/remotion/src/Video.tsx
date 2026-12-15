@@ -2,9 +2,10 @@ import { Audio } from "@remotion/media";
 import { AbsoluteFill, CalculateMetadataFunction, Sequence, staticFile, useVideoConfig } from "remotion";
 import { Captions } from "./Captions";
 import { sceneFor } from "./scenes";
-import { FPS, Line, TAIL_SECONDS, loadTimeline, localize } from "./timeline";
+import { FPS, Format, Line, SIZES, TAIL_SECONDS, loadTimeline, localize } from "./timeline";
 
 export type VideoProps = {
+  readonly format: Format;
   readonly timeline: Line[];
   readonly showCaptions: boolean;
 };
@@ -13,6 +14,7 @@ export const calculateMetadata: CalculateMetadataFunction<VideoProps> = async ({
   const timeline = await loadTimeline(abortSignal);
   const last = timeline[timeline.length - 1];
   return {
+    ...SIZES[props.format],
     durationInFrames: Math.ceil(((last?.end ?? 0) + TAIL_SECONDS) * FPS),
     props: { ...props, timeline },
   };

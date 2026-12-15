@@ -17,7 +17,7 @@ The voice pipeline doesn't care how the visuals are made. Every style produces n
 | Folder | Holds | In git |
 |---|---|---|
 | `.work/<name>/` | hidden working files while you make a video: what you write (`script.md`, the Manim scene `.py`, Remotion's `src/`, `package.json` and config) and what's generated along the way (narration in `voice/`, word timings, Manim's `media/`, drafts, contact sheets in `sheets/`, `finish.log`, `timings.jsonl`, Remotion's `public/`) | no |
-| `output/` | finished results only: `<name>.mp4`, or `<name>/` for a voice-over | no |
+| `output/` | finished results only: `<name>.mp4` (or `.vertical.mp4`, `.4k.mp4`, `.vertical.4k.mp4`) with its `.chapters.txt`, `.transcript.txt` and `.srt`, or `<name>/` for a voice-over | no |
 
 A video's working files are temporary. When its final render succeeds (`make render`, `make voiceover` for a voice-over video, or `make finish`), `.work/<name>/` is deleted and only the result in `output/` remains, so changing a finished video means making it again. Add `keep=1` to keep the working files while you're still iterating; a failed render deletes nothing. Drafts, `make narrate`, `make studio` and a Remotion video's `make voiceover` never delete anything.
 
@@ -35,13 +35,15 @@ make render video=my_topic
 - `make new` scaffolds `.work/my_topic/my_topic.py`, a `NarratedScene` subclass.
 - `make draft` renders a silent 480p preview using estimated line lengths, into `.work/my_topic/media/`.
 - `make narrate` generates, trims, and verifies your voice for every `self.vo()` line.
-- `make render` produces the final 1080p video with the narration in `output/my_topic.mp4`, then deletes `.work/my_topic/` (`keep=1` keeps it); add `where=remote` to render on the GPU host (see the README).
+- `make render` produces the final 1080p video with the narration in `output/my_topic.mp4`, writes its [chapters, transcript and subtitles](#chapters-transcript-and-subtitles) next to it, then deletes `.work/my_topic/` (`keep=1` keeps it); add `where=remote` to render on the GPU host (see the README).
 
 `with self.vo("…"):` plays the line while the animations inside the block run, then waits until the line ends. See `examples/attention/attention.py` for a complete example.
 
 `vo()` yields the line (a float of its duration in seconds). `line.cue("word")` waits until that word is spoken, and `line.at("word")` returns its time within the line; pass `2` for the second occurrence. Word times come from Whisper after `make narrate`, and are estimated before that.
 
-Each `vo()` block also checks the layout: text outside a 0.5-unit safe margin, or with an effective `font_size` below 24, prints one `layout [...]` warning per line. Set `CHECK_LAYOUT = False` on the scene to silence it.
+`self.chapter("Title")` starts a chapter at the current time; call it at the start of each chapter method.
+
+Each `vo()` block also checks the layout: text outside the safe area (0.5 units from each edge; a vertical video's is [smaller](#vertical-and-4k)), or with an effective `font_size` below 24, prints one `layout [...]` warning per line. Set `CHECK_LAYOUT = False` on the scene to silence it.
 
 ## Remotion style
 
@@ -56,7 +58,7 @@ make render video=my_topic
 - `make new` copies `templates/remotion/` into `.work/my_topic/`, adds a `script.md`, and runs `npm install` at the repo root, which installs every Remotion video's packages into one shared `node_modules/`. It needs Node.js 20.19+.
 - `make voiceover` narrates `script.md` as in the voice-over style and writes `voiceover.wav`, `timeline.json`, `subtitles.srt` and `captions.json`, plus the bundled fonts, into `.work/my_topic/public/`, the project's public folder (`--public-dir`). Put your own images in `src/` and import them.
 - The `Video` composition loads `timeline.json` in `calculateMetadata`, sets its length from the narration, and places one `<Sequence>` per line. `src/scenes.tsx` maps a phrase from a line to the component that draws it; other lines get a word-by-word title. Scene props carry the line with times relative to the scene, and `cue(line, "word", fps)` returns a word's frame.
-- `make studio` runs Remotion Studio; `make draft` renders at quarter size to `.work/my_topic/draft.mp4`; `make render` writes `output/my_topic.mp4`, then deletes `.work/my_topic/` (`keep=1` keeps it; add `where=remote` to render on the GPU host).
+- `make studio` runs Remotion Studio; `make draft` renders at quarter size to `.work/my_topic/draft.mp4`; `make render` writes `output/my_topic.mp4` with its [chapters, transcript and subtitles](#chapters-transcript-and-subtitles), then deletes `.work/my_topic/` (`keep=1` keeps it; add `where=remote` to render on the GPU host).
 - Remotion's licence: free for individuals and companies of up to 3 people; bigger companies need a paid licence.
 
 ## Voice-over style
@@ -70,7 +72,7 @@ make voiceover video=my_topic
 
 Script format (`script.md`):
 - Each paragraph is one narration line, and each line is one generated audio clip.
-- `# Headings` and `<!-- comments -->` aren't spoken.
+- Headings and `<!-- comments -->` aren't spoken. `#` is the video's title, and each `##` heading starts a chapter; deeper headings are ignored.
 - `[pause 1.5]` on its own line inserts 1.5 s of silence.
 
 Output (`output/my_topic/`):
@@ -81,8 +83,44 @@ Output (`output/my_topic/`):
 | `timeline.json` | `[{index, start, end, text, file, words}]`, times in seconds; `words` is `[{text, start, end}]` |
 | `subtitles.srt` | standard subtitles, one cue per line, ready for YouTube or any editor |
 | `captions.json` | word-level captions in Remotion's `Caption` format (`text`, `startMs`, `endMs`, `timestampMs`, `confidence`) |
+| `chapters.txt` | chapters from the `##` headings; not written when there are none |
+| `transcript.txt` | the narration as plain text, grouped by chapter |
 
 Use `make voiceover video=my_topic publish=1` to narrate with `EXPLAINER_PUBLISH_VOICE` (Kokoro by default, or Chatterbox for your own voice) for published work. See `examples/hello_voiceover/` for a working example.
+
+## Chapters, transcript and subtitles
+
+Every finished video comes with text files made from its script:
+
+| File | Manim and Remotion | Voice-over |
+|---|---|---|
+| Chapters | `output/my_topic.chapters.txt` | `output/my_topic/chapters.txt` |
+| Transcript | `output/my_topic.transcript.txt` | `output/my_topic/transcript.txt` |
+| Subtitles | `output/my_topic.srt` | `output/my_topic/subtitles.srt` |
+
+For a vertical or 4K video the mp4's whole base name is kept, such as `output/my_topic.vertical.srt`.
+
+- **Chapters** are lines such as `0:00 Intro`, ready to paste into a YouTube description. They come from `##` headings in `script.md`, or from `self.chapter("Title")` calls in a Manim scene. The first always starts at 0:00. A heading with no narration under it is left out, with a warning.
+- YouTube shows chapters only when there are at least 3, each at least 10 s long. If yours break a rule, a warning names it; the file is still written. A script with no chapters gets no chapters file and no warning.
+- **The transcript** has each chapter's title followed by its lines, in normal spelling (not the respellings the voice reads).
+- **Subtitles** have one cue per narration line.
+
+## Vertical and 4K
+
+`make draft`, `make render` and `make finish` take `format=landscape|vertical`, and `make render` and `make finish` also take `quality=1080|4k`, for Manim and Remotion, locally and with `where=remote`. Every video is 30 fps.
+
+| Options | Size | Output |
+|---|---|---|
+| none | 1920×1080 | `output/my_topic.mp4` |
+| `quality=4k` | 3840×2160 | `output/my_topic.4k.mp4` |
+| `format=vertical` | 1080×1920 | `output/my_topic.vertical.mp4` |
+| `format=vertical quality=4k` | 2160×3840 | `output/my_topic.vertical.4k.mp4` |
+
+- Each `make render` makes one output. To make several, use `keep=1` on every render but the last; the render lists the others.
+- A vertical video isn't a cropped landscape one: lay it out for a narrow column. Its safe area is smaller on the right and at the bottom, where phone apps draw their buttons and captions.
+- Manim's frame is 14.22×8 units in landscape and 8×14.22 in vertical. The vertical safe area is 0.5 units from the left, 1.1 from the right, 1.5 from the top and 3.0 from the bottom (1 unit is 135 px at 1080×1920).
+- Remotion scenes get their margins from `useSafeArea()` in `src/timeline.ts`: 100 px on every side in landscape; 60 left, 150 right, 200 top and 400 bottom in vertical. 4K renders the same layout at twice the scale, so scene code doesn't change. A project made before version 0.18.0 needs `src/Root.tsx`, `src/Video.tsx` and `src/timeline.ts` from `templates/remotion/`.
+- After a render, the mp4's size and frame rate are checked. A mismatch fails the render, keeps `.work/my_topic/` and moves the mp4 there as `wrong-size.mp4`.
 
 ## Adding a new style
 

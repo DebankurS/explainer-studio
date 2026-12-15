@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 set -uo pipefail
 
-[[ $# -ge 1 ]] || { echo "usage: scripts/finish.sh <video>... (WHERE=remote, FRESH=1, KEEP=1 from the environment)" >&2; exit 1; }
+[[ $# -ge 1 ]] || { echo "usage: scripts/finish.sh <video>... (FORMAT=vertical, QUALITY=4k, WHERE=remote, FRESH=1, KEEP=1 from the environment)" >&2; exit 1; }
 cd "$(dirname "$0")/.."
+uv run explainer format-args "$1" --format "${FORMAT:-landscape}" --quality "${QUALITY:-1080}" > /dev/null || exit 1
 T0=$SECONDS
 elapsed() { printf '%dm%02ds' $(((SECONDS - $1) / 60)) $(((SECONDS - $1) % 60)); }
 failed=()
@@ -37,7 +38,7 @@ for n in "$@"; do
     continue
   fi
   echo "=== $tag: narration done in $(elapsed $V0); rendering${WHERE:+ ($WHERE)} ==="
-  if make render video="$n" ${KEEP:+keep=1} ${WHERE:+where=$WHERE} 2>&1 | tee -a "$log"; then
+  if make render video="$n" ${FORMAT:+format=$FORMAT} ${QUALITY:+quality=$QUALITY} ${KEEP:+keep=1} ${WHERE:+where=$WHERE} 2>&1 | tee -a "$log"; then
     echo "=== $tag: done in $(elapsed $V0) (total $(elapsed $T0)) ==="
   else
     echo "=== $tag: RENDER FAILED (log: $log) ==="

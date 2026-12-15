@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+## 0.18.0 (2026-12-16)
+
+### Chapters, transcripts and subtitles with every video
+- Every finished video now comes with a YouTube-ready chapter list, a transcript and subtitles made from its script (#66). `make render` writes `output/<n>.chapters.txt`, `output/<n>.transcript.txt` and `output/<n>.srt` next to the mp4 (Manim and Remotion); `make voiceover` adds `chapters.txt` and `transcript.txt` to `output/<n>/`.
+- Chapters come from `##` headings in `script.md`, or from the new `self.chapter("Title")` in a Manim scene. A single warning says which of YouTube's rules they break (at least 3 chapters, each at least 10 s); it never fails the render. A script without chapters gets no chapter file and no warning.
+- Manim runs write `timeline.json` (the voice-over format) and `chapters.json` to `.work/<n>/`.
+- New command `explainer finalize <video> <mp4>`, the last step of `make render` before the cleanup. If it fails, the render fails and `.work/<n>/` is kept.
+- `explainer.voice.parse_script` now also returns `{"heading": title}` entries for `##` headings; code that reads its entries should skip those without `text` or `pause`.
+
+### Vertical and 4K output
+- `make draft`, `make render` and `make finish` take `format=landscape|vertical`, and `make render` and `make finish` take `quality=1080|4k`, for Manim and Remotion, locally and with `where=remote` (#67; the remote path is untested). Vertical is 1080×1920, 4K is 3840×2160 or 2160×3840, always at 30 fps. Outputs sit side by side: `<n>.mp4`, `<n>.vertical.mp4`, `<n>.4k.mp4`, `<n>.vertical.4k.mp4`. Other values stop the run before anything renders.
+- Manim's frame follows the format (8×14.22 units in vertical), so nothing is stretched. The layout check has a vertical safe area with room for the buttons and captions phone apps draw, and its warnings name the area.
+- The Remotion template sizes itself from `format` and gets its margins from `useSafeArea()`; its titles now use 100 px side margins instead of 160. **Remotion projects made before this version** need `src/Root.tsx`, `src/Video.tsx` and `src/timeline.ts` from `templates/remotion/` to render vertically.
+- Each render's size and frame rate are checked. A mismatch fails the render, keeps `.work/<n>/` and moves the mp4 there as `wrong-size.mp4`, so a Remotion project with its own size or frame rate in `src/Root.tsx` no longer renders through `make render`.
+- `make sheet` without `file=` picks the newest of all a video's outputs and drafts.
+
 ## 0.17.4 (2026-12-16)
 
 ### Chatterbox reference prepared once per batch

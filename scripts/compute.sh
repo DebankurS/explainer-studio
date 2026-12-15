@@ -16,7 +16,8 @@ usage: scripts/compute.sh <verb> [args]
   status <version>                     GPU usage, latest update, saved checkpoints
   eval <version> <ckpt>...             export and score checkpoints
   fetch <version>                      copy evaluation samples back
-  render <video> [scene_class]         render a narrated video at 1080p on the host, copy the mp4 back to output/
+  render <video> <scene_class or ""> [format] [quality]
+                                       render a narrated video on the host, copy the mp4 back to output/
 USAGE
   exit 1
 }
@@ -221,8 +222,18 @@ ssh_fetch() {
 }
 
 ssh_render() {
-  local video="$1" scene="${2:-}" src="$REPO/.work/$1" dir
+  local video="$1" scene="${2:-}" src="$REPO/.work/$1" dir args word name size fps media scale
   [[ -d "$src" ]] || { echo "no such video: .work/$video" >&2; exit 1; }
+  args="$(cd "$REPO" && uv run explainer format-args "$video" --format "${3:-landscape}" --quality "${4:-1080}")" || exit 1
+  for word in $args; do
+    case "$word" in
+      name=*) name="${word#*=}" ;;
+      size=*) size="${word#*=}" ;;
+      fps=*) fps="${word#*=}" ;;
+      media=*) media="${word#*=}" ;;
+      scale=*) scale="${word#*=}" ;;
+    esac
+  done
   dir="${RENDER_DIR:-explainer-render}/$video-$(date +%Y%m%d-%H%M%S)-$$"
   trap "ssh $GPU_HOST 'rm -rf $dir' || true" EXIT
   echo "rendering on $GPU_HOST in a fresh folder, $dir (removed afterwards)"
@@ -246,14 +257,14 @@ set -euo pipefail
 cd "${1/#\~/$HOME}"
 command -v npx > /dev/null || { echo "Node.js 20.19+ is not installed on this host" >&2; exit 1; }
 npm install --loglevel=error --no-audit --no-fund --prefer-offline || npm install --loglevel=error --no-audit --no-fund
-npx remotion render ".work/$2/src/index.ts" Video "output/$2.mp4" --config=".work/$2/remotion.config.ts" --public-dir=".work/$2/public"
+npx remotion render ".work/$2/src/index.ts" Video "output/$3.mp4" --config=".work/$2/remotion.config.ts" --public-dir=".work/$2/public" --props="{\"format\":\"$4\"}" --scale="$5"
 REMOTE
     stage_done upload "$t"
     t=$(now)
-    ssh ${tty[@]+"${tty[@]}"} "$GPU_HOST" "bash $dir/render.sh $dir $video"
+    ssh ${tty[@]+"${tty[@]}"} "$GPU_HOST" "bash $dir/render.sh $dir $video $name ${3:-landscape} $scale"
     stage_done render "$t"
     t=$(now)
-    rsync -a "$GPU_HOST:$dir/output/$video.mp4" "$REPO/output/"
+    rsync -a "$GPU_HOST:$dir/output/$name.mp4" "$REPO/output/"
     stage_done download "$t"
   else
     [[ -n "$scene" ]] || { echo "no NarratedScene class found in .work/$video/$video.py" >&2; exit 1; }
@@ -266,19 +277,19 @@ pkg-config --exists pangocairo 2> /dev/null || { echo "Pango and Cairo headers a
 uv sync --quiet
 export PYTHONWARNINGS="ignore::SyntaxWarning" PYTHONDONTWRITEBYTECODE=1
 cd ".work/$2"
-uv run manim -r 1920,1080 --frame_rate 30 --media_dir media "$2.py" "$3"
+uv run manim -r "$5" --frame_rate "$6" --media_dir media "$2.py" "$3"
 if [[ -s voice/pending.json ]]; then echo "warning: some lines had no narration; run make narrate video=$2 first" >&2; fi
-mv "media/videos/$2/1080p30/$3.mp4" "../../output/$2.mp4"
+mv "media/videos/$2/$7/$3.mp4" "../../output/$4.mp4"
 REMOTE
     stage_done upload "$t"
     t=$(now)
-    ssh ${tty[@]+"${tty[@]}"} "$GPU_HOST" "$(ssh_env)${EXPLAINER_VOICE:+ export EXPLAINER_VOICE='$EXPLAINER_VOICE';}${EXPLAINER_PUBLISH_VOICE:+ export EXPLAINER_PUBLISH_VOICE='$EXPLAINER_PUBLISH_VOICE';} bash $dir/render.sh $dir $video $scene"
+    ssh ${tty[@]+"${tty[@]}"} "$GPU_HOST" "$(ssh_env)${EXPLAINER_VOICE:+ export EXPLAINER_VOICE='$EXPLAINER_VOICE';}${EXPLAINER_PUBLISH_VOICE:+ export EXPLAINER_PUBLISH_VOICE='$EXPLAINER_PUBLISH_VOICE';} bash $dir/render.sh $dir $video $scene $name $size $fps $media"
     stage_done render "$t"
     t=$(now)
-    rsync -a "$GPU_HOST:$dir/output/$video.mp4" "$REPO/output/"
+    rsync -a "$GPU_HOST:$dir/output/$name.mp4" "$REPO/output/"
     stage_done download "$t"
   fi
-  echo "video: output/$video.mp4"
+  echo "video: output/$name.mp4"
 }
 
 local_info() {
