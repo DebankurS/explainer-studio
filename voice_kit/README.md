@@ -128,9 +128,9 @@ For every new or changed session, `process.py`:
 4. Cuts each clip in the longest silence near the word boundary, so a short pause between sentences doesn't leak the next sentence into the clip. Free talk is cut by sentence into 2–12 s clips.
 5. **Verifies every clip:** transcribes the cut clip again and compares it with its sentence, then checks its spectral tone balance (200–500 Hz vs 2–8 kHz). Numbers, symbols and abbreviations are spelled out the same way on both sides ("$19.99", "3rd", "2.0", "-12", "3:1", "400m", "Dr"), "the", "of", "and", "a" are ignored, the first and last words must match, and numbers must match exactly. If the best take fails, the next take is tried.
 
-A session is skipped, and its earlier results reused, while its script, recordings and clips are unchanged. Updating `process.py`, `take_check.py` or `explainer/words.py` rebuilds every session. After upgrading `whisper-cli`, run `make voice-process fresh=1` to rebuild them yourself. Cleaned audio is still reused; to clean a recording again, delete it from `cleaned/<session>/`. Clips a session no longer produces (a sentence removed from its script, for example) move to `cleaned/<session>/retired/`.
+A session is skipped, and its earlier results reused, while its script, recordings and clips are unchanged. Updating `process.py`, `take_check.py` or `explainer/words.py` rebuilds every session. After upgrading `whisper-cli`, run `make voice-process fresh=1` to rebuild them yourself (if you interrupt it, use `fresh=1` again). Cleaned audio is still reused; to clean a recording again, delete it from `cleaned/<session>/`. Clips a session no longer produces (a sentence removed from its script, for example) move to `cleaned/<session>/retired/`.
 
-Give each session its own number: two sessions with the same number write the same clip names, and the later one wins.
+Give each session its own number: two sessions with the same number write the same clip names. The later one wins, and the earlier one's manifest rows then point at the wrong audio, so don't train until you've renamed one and run `make voice-process` again.
 
 Clip ids:
 - Session 01: `s01`…, `f02`…

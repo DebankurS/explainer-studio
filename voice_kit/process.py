@@ -378,6 +378,43 @@ def job_row(session, job):
     )
 
 
+def write_manifest(rows, columns=COLUMNS):
+    out = io.StringIO()
+    writer = csv.DictWriter(out, fieldnames=columns)
+    writer.writeheader()
+    writer.writerows(rows)
+    write_atomic(CLIPS / "manifest.csv", out.getvalue())
+
+
+def drop_from_manifest(names):
+    path = CLIPS / "manifest.csv"
+    if not path.exists():
+        return
+    with open(path, encoding="utf-8", newline="") as f:
+        reader = csv.DictReader(f)
+        rows, columns = list(reader), reader.fieldnames
+    kept = [row for row in rows if row.get("file") not in names]
+    if len(kept) < len(rows):
+        write_manifest(kept, columns)
+
+
+def retire_clip(session, name):
+    retired = CLEANED / session.name / "retired"
+    retired.mkdir(exist_ok=True)
+    path = Path(name)
+    names = itertools.chain([name], (f"{path.stem}_{n}{path.suffix}" for n in itertools.count(2)))
+    shutil.move(CLIPS / name, next(retired / n for n in names if not (retired / n).exists()))
+
+
+def replace_clips(session, cache, clips):
+    old = {name for name, stat in (cache["clips"] if cache else {}).items() if name not in clips and file_stat(CLIPS / name) == stat}
+    drop_from_manifest(old | set(clips))
+    for name in sorted(old):
+        retire_clip(session, name)
+    for name, clip in clips.items():
+        shutil.move(clip, CLIPS / name)
+
+
 def build_session(session, key, cache):
     folder = CLEANED / session.name
     known = cache["key"]["recordings"] if cache else key["recordings"]
@@ -397,9 +434,7 @@ def build_session(session, key, cache):
             jobs += free_jobs(session, dst, audio, sr, heard) if sentences is None else scripted_jobs(session, dst, sentences, heard)
         verify_takes(jobs, takes)
         rows = [{column: row[column] for column in COLUMNS} for row in (job_row(session, job) for job in jobs)]
-        for job, row in zip(jobs, rows):
-            if row["file"]:
-                shutil.move(job["clip"], CLIPS / row["file"])
+        replace_clips(session, cache, {row["file"]: job["clip"] for job, row in zip(jobs, rows) if row["file"]})
     finally:
         shutil.rmtree(takes, ignore_errors=True)
     result = dict(
@@ -409,30 +444,16 @@ def build_session(session, key, cache):
         rows=rows,
     )
     write_atomic(folder / "rows.json", json.dumps(result, indent=1, ensure_ascii=False))
-    return result
-
-
-def retire_clips(session, old, new):
-    for name, stat in old["clips"].items():
-        if name not in new["clips"] and file_stat(CLIPS / name) == stat:
-            retired = CLEANED / session.name / "retired"
-            retired.mkdir(exist_ok=True)
-            shutil.move(CLIPS / name, retired / name)
-
-
-def write_manifest(rows):
-    out = io.StringIO()
-    writer = csv.DictWriter(out, fieldnames=COLUMNS)
-    writer.writeheader()
-    writer.writerows(rows)
-    write_atomic(CLIPS / "manifest.csv", out.getvalue())
+    return rows
 
 
 def warn_shared_prefixes(sessions):
     for prefix, group in itertools.groupby(sorted(sessions, key=clip_prefix), key=clip_prefix):
         names = [session.name for session in group]
         if len(names) > 1:
-            print(f"warning: {' and '.join(names)} write the same clip names ({prefix}s01.wav, ...); give each session its own number")
+            print(
+                f"warning: {' and '.join(names)} write the same clip names ({prefix}s01.wav, ...), so manifest rows of the earlier one point at the later one's audio; give each session its own number"
+            )
 
 
 def main(argv=None):
@@ -443,7 +464,7 @@ def main(argv=None):
     sessions = sorted(p for p in SESSIONS.iterdir() if p.is_dir())
     warn_shared_prefixes(sessions)
     code = code_hash()
-    rows, rebuilt = [], []
+    rows = []
     for session in sessions:
         for src, _ in scripted_parts(session):
             if not src.exists():
@@ -454,16 +475,11 @@ def main(argv=None):
             print(f"{session.name}: unchanged, {len(cache['rows'])} clips reused (fresh=1 rebuilds them)")
             rows += cache["rows"]
             continue
-        result = build_session(session, key, cache)
-        rows += result["rows"]
-        if cache:
-            rebuilt.append((session, cache, result))
+        rows += build_session(session, key, cache)
     if not rows:
         print("no clips found")
         return 0
     write_manifest(rows)
-    for session, old, new in rebuilt:
-        retire_clips(session, old, new)
     for r in rows:
         tone_note = f"tone={r['tone']}" + (f"({r['tone_db']:+}dB)" if r["tone_db"] != "" else "") if r["tone"] else ""
         print(

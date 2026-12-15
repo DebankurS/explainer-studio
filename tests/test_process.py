@@ -286,6 +286,38 @@ def test_interrupted_rebuild_leaves_the_old_clips_and_is_rebuilt_next_time(kit, 
     assert kit.run()[0]["takes"] == "2"
 
 
+def test_interruption_in_a_later_session_never_pairs_old_text_with_new_audio(kit, monkeypatch):
+    first = kit.session("02_a", ["red green blue", "one two three"], "red green blue. one two three.")
+    second = kit.session("03_b", ["gold grey plum"], "gold grey plum.")
+    kit.run()
+    (first / "script.md").write_text("## Part 1\n1. one two three\n2. red green blue")
+    (second / "script.md").write_text("## Part 1\n2. gold grey plum")
+
+    def interrupted(wavs):
+        if any("03_b" in str(w) for w in wavs):
+            raise KeyboardInterrupt
+        return kit.run_whisper(wavs)
+
+    with monkeypatch.context() as m:
+        m.setattr(process, "run_whisper", interrupted)
+        with pytest.raises(KeyboardInterrupt):
+            process.main([])
+    assert kit.heard("02_s01.wav") == ["one", "two", "three."]
+    assert [r["id"] for r in kit.rows()] == ["03_s01"]
+    rows = kit.run()
+    assert [(r["id"], r["text"]) for r in rows] == [("02_s01", "one two three"), ("02_s02", "red green blue"), ("03_s02", "gold grey plum")]
+
+
+def test_manifest_from_before_the_tone_columns_survives_an_interruption(kit, monkeypatch):
+    kit.session("02_a", ["red green blue"], "red green blue.")
+    (kit.root / "clips" / "manifest.csv").write_text("id,file,text\n02_s01,02_s01.wav,old\n09_s01,09_s01.wav,other\n")
+    with monkeypatch.context() as m:
+        m.setattr(process.shutil, "move", lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))
+        with pytest.raises(KeyboardInterrupt):
+            process.main([])
+    assert kit.rows() == [{"id": "09_s01", "file": "09_s01.wav", "text": "other"}]
+
+
 def test_interruption_while_clips_are_replaced_is_rebuilt_next_time(kit, monkeypatch):
     kit.session("02_a", ["red green blue", "one two three"], "red green blue. one two three.")
     before = kit.run()
@@ -330,6 +362,27 @@ def test_clips_a_session_no_longer_makes_are_retired(kit):
     kit.run()
     assert kit.clips() == {"02_s01.wav", "03_s01.wav", "mine.wav"}
     assert [p.name for p in (kit.root / "cleaned" / "02_a" / "retired").iterdir()] == ["02_s02.wav"]
+
+
+def test_retiring_the_same_name_again_keeps_both_clips(kit):
+    folder = kit.session("02_a", ["red green blue"], "red green blue. one two three. gold grey plum.")
+    for dropped in ("one two three", "gold grey plum"):
+        (folder / "script.md").write_text(f"## Part 1\n1. red green blue\n2. {dropped}")
+        kit.run()
+        (folder / "script.md").write_text("## Part 1\n1. red green blue")
+        kit.run()
+    retired = kit.root / "cleaned" / "02_a" / "retired"
+    heard = {p.name: heard_in(p)["transcription"][0]["text"].split() for p in retired.iterdir()}
+    assert heard == {"02_s02.wav": ["one", "two", "three."], "02_s02_2.wav": ["gold", "grey", "plum."]}
+
+
+def test_clips_are_retired_when_no_session_has_rows_left(kit):
+    folder = kit.session("02_a", ["red green blue"], "red green blue.")
+    kit.run()
+    (folder / "script.md").write_text("")
+    assert kit.run() == []
+    assert kit.clips() == set()
+    assert (kit.root / "cleaned" / "02_a" / "retired" / "02_s01.wav").exists()
 
 
 def test_removed_recording_drops_its_rows(kit):
