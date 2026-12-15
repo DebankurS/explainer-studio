@@ -3,9 +3,11 @@ import sys
 from contextlib import contextmanager
 from pathlib import Path
 
-from manim import FadeOut, MarkupText, MathTex, Scene, SingleStringMathTex, Tex, Text, config
+from manim import DefaultSectionType, FadeOut, MarkupText, MathTex, Scene, SingleStringMathTex, Tex, Text, config
+from manim.utils.exceptions import EndSceneEarlyException
 
 from explainer.formats import SAFE_AREAS, format_of, frame_size
+from explainer.ranges import drafted_lines, past_the_end
 from explainer.voice import VOICE_MINE, timeline_entry, tts, voice_dir_of
 from explainer.words import estimate_words, load_words, norm
 
@@ -53,6 +55,9 @@ class NarratedScene(Scene):
     def __init__(self, *args, **kwargs):
         config.frame_width, config.frame_height = frame_size(config.pixel_width, config.pixel_height)
         self._narration_log, self._chapter_log = [], []
+        self._drafted = drafted_lines()
+        self._skipping = bool(self._drafted)
+        self._skip_started = False
         super().__init__(*args, **kwargs)
 
     @property
@@ -62,8 +67,22 @@ class NarratedScene(Scene):
     def chapter(self, title):
         self._chapter_log.append({"title": title, "start": round(self.renderer.time, 3)})
 
+    def play(self, *args, **kwargs):
+        if self._skipping and not self._skip_started:
+            self._skip_started = True
+            self.next_section()
+        super().play(*args, **kwargs)
+
+    def next_section(self, name="unnamed", section_type=DefaultSectionType.NORMAL, skip_animations=False):
+        super().next_section(name, section_type, skip_animations or self._skipping)
+
     def tear_down(self):
         super().tear_down()
+        if self._drafted:
+            if self._drafted[1] > len(self._narration_log):
+                print(past_the_end(*self._drafted, len(self._narration_log)), file=sys.stderr)
+                sys.exit(1)
+            return
         work = self.voice_dir.parent
         work.mkdir(parents=True, exist_ok=True)
         (work / "timeline.json").write_text(json.dumps(self._narration_log, indent=1))
@@ -71,18 +90,24 @@ class NarratedScene(Scene):
 
     @contextmanager
     def vo(self, text, pad=0.45):
+        number = len(self._narration_log) + 1
+        if self._drafted and number == self._drafted[0]:
+            self._skipping = False
+            self.next_section()
         path, duration = tts(text, self.VOICE, self.voice_dir)
-        if path:
+        if path and not self._drafted:
             self.add_sound(path)
         words = (load_words(path) if path else None) or estimate_words(text, duration)
         start = self.renderer.time
-        self._narration_log.append(timeline_entry(len(self._narration_log) + 1, start, duration, text, path, words))
+        self._narration_log.append(timeline_entry(number, start, duration, text, path, words))
         yield Line(duration, self, start, words)
-        if self.CHECK_LAYOUT:
+        if self.CHECK_LAYOUT and not self._skipping:
             self.check_layout(text)
         left = duration + pad - (self.renderer.time - start)
         if left > 0.05:
             self.wait(left)
+        if self._drafted and number == self._drafted[1]:
+            raise EndSceneEarlyException
 
     def clear_scene(self, run_time=0.8):
         mobs = list(self.mobjects)

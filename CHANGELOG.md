@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.19.0 (2026-12-16)
+
+### Draft only the lines you changed
+- `make draft video=<n> from=12 to=15` drafts only those narration lines, in Manim and Remotion (#54). Lines count from 1 and `to=` defaults to `from=`. For `examples/attention`, lines 30–34 take about 10 s instead of 26 s for the whole video. A range past the end is an error that names the number of lines.
+- Manim counts `self.vo()` calls, so repeated and looped lines each have their own number. A partial Manim draft is silent; a partial Remotion draft keeps its narration in sync.
+
 ## 0.18.0 (2026-12-16)
 
 ### Chapters, transcripts and subtitles with every video

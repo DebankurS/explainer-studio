@@ -228,7 +228,7 @@ Two more engines, **Orpheus 3B** (LoRA fine-tuning) and **Dia 1.6B** (zero-shot 
 | `make models [training=1]` | download Whisper and the Kokoro starter voice (plus the denoiser for training) |
 | `make deploy-gpu` | set up or update the compute backend (`COMPUTE` in `config.env`) |
 | `make new name=<n> style=manim\|remotion\|voiceover` | scaffold a new video (without `style=`, it asks) |
-| `make draft video=<n>` | quick preview (Manim: silent 480p; Remotion: quarter size) |
+| `make draft video=<n> [from=12 to=15] [format=vertical]` | quick preview (Manim: silent 480p; Remotion: quarter size), of the whole video or only those narration lines |
 | `make narrate video=<n>` | generate and verify narration (Manim) |
 | `make render video=<n> [format=vertical] [quality=4k] [where=remote] [keep=1]` | final render (Manim or Remotion) to `output/<n>.mp4`, 1920×1080 at 30 fps unless you ask for [vertical or 4K](docs/STYLES.md#vertical-and-4k), with its chapters, transcript and subtitles next to it, here or on the GPU host; then deletes `.work/<n>/` unless `keep=1` |
 | `make finish video="<n> <n>" [format=vertical] [quality=4k] [where=remote] [fresh=1] [keep=1]` | narrate, verify and render several videos in one go, with progress, timings and a log per video (`.work/<n>/finish.log`, kept when a video fails) |

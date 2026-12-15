@@ -242,7 +242,7 @@ ssh_render() {
   ssh "$GPU_HOST" "mkdir -p $dir/.work/$video $dir/output"
   rsync -a "$REPO"/{pyproject.toml,uv.lock,README.md} "$GPU_HOST:$dir/"
   rsync -a --exclude __pycache__ "$REPO/explainer/" "$GPU_HOST:$dir/explainer/"
-  local skip=(--exclude /node_modules --exclude /out --exclude /media --exclude /sheets --exclude /draft.mp4 --exclude '/*.log' --exclude __pycache__ --exclude pending.json)
+  local skip=(--exclude /node_modules --exclude /out --exclude /media --exclude /sheets --exclude /draft.mp4 --exclude /wrong-size.mp4 --exclude '/*.log' --exclude __pycache__ --exclude pending.json)
   [[ -f "$src/package.json" ]] && skip+=(--exclude /voice)
   rsync -a "${skip[@]}" "$src/" "$GPU_HOST:$dir/.work/$video/"
   mkdir -p "$REPO/output"

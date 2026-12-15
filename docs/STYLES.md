@@ -34,6 +34,7 @@ make render video=my_topic
 
 - `make new` scaffolds `.work/my_topic/my_topic.py`, a `NarratedScene` subclass.
 - `make draft` renders a silent 480p preview using estimated line lengths, into `.work/my_topic/media/`.
+- `make draft video=my_topic from=12 to=15` drafts only those narration lines, counting `self.vo()` calls from 1 (`to=` defaults to `from=`). The draft is silent.
 - `make narrate` generates, trims, and verifies your voice for every `self.vo()` line.
 - `make render` produces the final 1080p video with the narration in `output/my_topic.mp4`, writes its [chapters, transcript and subtitles](#chapters-transcript-and-subtitles) next to it, then deletes `.work/my_topic/` (`keep=1` keeps it); add `where=remote` to render on the GPU host (see the README).
 
@@ -58,7 +59,7 @@ make render video=my_topic
 - `make new` copies `templates/remotion/` into `.work/my_topic/`, adds a `script.md`, and runs `npm install` at the repo root, which installs every Remotion video's packages into one shared `node_modules/`. It needs Node.js 20.19+.
 - `make voiceover` narrates `script.md` as in the voice-over style and writes `voiceover.wav`, `timeline.json`, `subtitles.srt` and `captions.json`, plus the bundled fonts, into `.work/my_topic/public/`, the project's public folder (`--public-dir`). Put your own images in `src/` and import them.
 - The `Video` composition loads `timeline.json` in `calculateMetadata`, sets its length from the narration, and places one `<Sequence>` per line. `src/scenes.tsx` maps a phrase from a line to the component that draws it; other lines get a word-by-word title. Scene props carry the line with times relative to the scene, and `cue(line, "word", fps)` returns a word's frame.
-- `make studio` runs Remotion Studio; `make draft` renders at quarter size to `.work/my_topic/draft.mp4`; `make render` writes `output/my_topic.mp4` with its [chapters, transcript and subtitles](#chapters-transcript-and-subtitles), then deletes `.work/my_topic/` (`keep=1` keeps it; add `where=remote` to render on the GPU host).
+- `make studio` runs Remotion Studio; `make draft` renders at quarter size to `.work/my_topic/draft.mp4` (`from=12 to=15` drafts only those narration lines, with their audio); `make render` writes `output/my_topic.mp4` with its [chapters, transcript and subtitles](#chapters-transcript-and-subtitles), then deletes `.work/my_topic/` (`keep=1` keeps it; add `where=remote` to render on the GPU host).
 - Remotion's licence: free for individuals and companies of up to 3 people; bigger companies need a paid licence.
 
 ## Voice-over style
