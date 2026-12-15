@@ -30,7 +30,7 @@ For a vertical video, design for it from the start; a landscape layout doesn't f
 
 ## Gates
 
-1. `make draft video=<topic>` renders a silent 480p draft. 🔍 `make sheet video=<topic>` and view the sheets; fix overlaps, off-screen labels, small text, empty frames and every `layout` warning, then re-draft.
+1. `make draft video=<topic>` renders a silent 480p draft. 🔍 `make sheet video=<topic>` and view the sheets; fix overlaps, off-screen labels, small text, empty frames and every `layout` warning, then draft again only the lines you changed: `make draft video=<topic> from=12 to=15` (`to=` defaults to `from=`; add `every=1` to `make sheet` for a short range). Line numbers are the `index` values in `.work/<topic>/timeline.json`, written by each full draft. A partial draft is silent. Finish with one full draft before the final render.
 2. `make narrate video=<topic>`. 🔍 It must end with `[]` (no failed lines); reword a line that still fails and rerun.
 3. `make render video=<topic>` writes `output/<topic>.mp4` (`format=vertical` and `quality=4k` change the size and name; add `where=remote` for the GPU host; if `GPU_HOST` is set and the user hasn't said where, ask first; with `COMPUTE=local`, `where=remote` is refused because the GPU host is this machine, so render without it), then deletes `.work/<topic>/`, scene code included. Add `keep=1` if the user may still want changes. 🔍 Sheet it again, confirm the duration and audio track, and fix any `chapters:` warning that matters for where the video will be published.
 

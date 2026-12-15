@@ -78,6 +78,7 @@ The package is installed editable through `[build-system]` hatchling in `pyproje
 | `explainer/manim_style.py` | manim | `NarratedScene`, the Manim adapter: `vo()` yields a `Line` with word cues, and checks the layout |
 | `explainer/words.py` | numpy, soundfile, whisper-cli (no Manim) | word timing: Whisper DTW token times (`-dtw large.v3.turbo -nfa -nf`) grouped into words, aligned to the script's words with difflib; caches the raw transcript as `voice/<key>.whisper.json` and the timings as `voice/<key>.words.json` |
 | `explainer/formats.py` | ffprobe | output sizes, flags, file names and safe areas |
+| `explainer/ranges.py` | formats | the lines or frames a partial draft renders |
 | `explainer/publish.py` | voice core | a finished video's chapters, transcript and subtitles |
 | `explainer/cli.py` | voice core | `explainer collect` and `explainer assemble` for the voice-over style |
 | `explainer/__init__.py` | — | re-exports the voice core; `NarratedScene` loads lazily, so importing `explainer` doesn't require Manim |
@@ -334,6 +335,9 @@ Chosen by ear: **v1 trained_3000** for personal videos and **Chatterbox** for pu
 - Every Manim run, from `.work/<n>/`, gets `--media_dir media`, so LaTeX and text SVGs, partial movies and drafts land there. It's safe to delete; it regenerates. `make render` then moves the finished file to `output/`.
 - `PYTHONDONTWRITEBYTECODE=1` (set by the Makefile and `scripts/config.sh`) stops Python writing `__pycache__/` next to the scene in `.work/<n>/`.
 - **Contact-sheet check:** `ffmpeg -i video.mp4 -vf "fps=1/5,scale=640:-1,tile=3x3" sheet_%02d.png`.
+- **Drafting a range of lines** (`make draft from= to=`, `explainer/ranges.py`): `explainer draft-range` checks the numbers and prints lines for Manim or frames for Remotion.
+  - **Manim** gets the range in `EXPLAINER_DRAFT_LINES`. `NarratedScene` counts `vo()` calls as they run, because `lines.json` drops repeated lines and appends edited ones at the end. Until the first line it skips animations through `next_section(skip_animations=True)`, and it ends the scene after the last line. Skipped animations still run, one frame each, so a range near the end is slower than one near the start: for `examples/attention`, lines 30–34 take about 10 s and line 2 about 3 s, against 26 s in full. The number of lines is known only once the scene has run, so a range past the end fails at the end of the run. A partial draft has no audio, reports layout problems only for its own lines, and doesn't write `timeline.json` or `chapters.json`.
+  - **Remotion** gets `--frames=<first>-<last>`, from `floor(start × 30)` to `ceil(end × 30)` of those lines in `public/timeline.json`.
 - `--disable_caching` costs drafts nothing: with Manim's partial-movie cache warm, a draft of `examples/attention` took 31 s, against 25 s without it. Drafts skip the cache, so they can't reuse a stale partial movie.
 
 ### Fonts

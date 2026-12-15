@@ -16,6 +16,8 @@ CHECK_FORMAT = $(if $(fps),$(error fps=$(fps): every video is 30 fps; the choice
 FORMAT_ARGS = $(CHECK_FORMAT)$(eval FORMAT_ARGS := $$(shell uv run explainer format-args "$(video)" --format "$(or $(format),landscape)" --quality "$(or $(quality),1080)"))$(or $(FORMAT_ARGS),$(error stopped before rendering))
 format_arg = $(patsubst $(1)=%,%,$(filter $(1)=%,$(FORMAT_ARGS)))
 RESULT = output/$(call format_arg,name).mp4
+DRAFT_RANGE = $(eval DRAFT_RANGE := $$(shell uv run explainer draft-range $(video) --from "$(from)" --to "$(to)"))$(or $(DRAFT_RANGE),$(error stopped before drafting))
+RANGED = $(strip $(from)$(to))
 MANIM_SIZE = -r $(call format_arg,size) --frame_rate $(call format_arg,fps)
 REMOTION_PROPS = --props='$(call format_arg,props)'
 CLEANUP = $(if $(keep),@echo "kept $(WORK)/ (keep=1)",@scripts/cleanup.sh $(video) $(1))
@@ -32,6 +34,7 @@ help:
 	@echo "Videos (Manim style)"
 	@echo "  make new name=<name> [style=manim]  scaffold .work/<name>/<name>.py (without style=, asks which style)"
 	@echo "  make draft video=<name>            quick 480p preview (format=vertical: a vertical one)"
+	@echo "  make draft video=<name> from=12 to=15   only those narration lines, counting from 1 (to= defaults to from=); works for both styles"
 	@echo "  make narrate video=<name>          generate + verify narration with your configured voice"
 	@echo "  make render video=<name> [format=vertical] [quality=4k] [where=remote] [keep=1]   final render to output/<name>.mp4, 1920x1080 at 30 fps,"
 	@echo "                                     or to <name>.vertical.mp4, <name>.4k.mp4 or <name>.vertical.4k.mp4, here or on GPU_HOST (copied back),"
@@ -84,14 +87,15 @@ new:
 	scripts/new_video.sh $(name) $(style)
 
 draft:
-	@[ -n "$(video)" ] || { echo "usage: make draft video=<name> [format=landscape|vertical]"; exit 1; }
+	@[ -n "$(video)" ] || { echo "usage: make draft video=<name> [format=landscape|vertical] [from=<line>] [to=<line>]"; exit 1; }
 	$(NEED_WORK)
+	$(if $(RANGED),$(if $(DRAFT_RANGE),))
 	$(if $(FORMAT_ARGS),$(if $(quality),@echo "note: quality=$(quality) only changes make render; drafts are always small",))
 ifneq ($(IS_REMOTION),)
-	npx remotion render $(REMOTION_ENTRY) Video $(WORK)/draft.mp4 $(REMOTION_FLAGS) $(REMOTION_PROPS) --scale=0.25 --jpeg-quality=60 --log=error
+	npx remotion render $(REMOTION_ENTRY) Video $(WORK)/draft.mp4 $(REMOTION_FLAGS) $(REMOTION_PROPS) $(if $(RANGED),--frames=$(DRAFT_RANGE),) --scale=0.25 --jpeg-quality=60 --log=error
 	@echo "draft: $(WORK)/draft.mp4"
 else
-	cd $(WORK) && $(TEX) uv run manim -ql $(if $(filter vertical,$(format)),-r $(call format_arg,draft_size),) --disable_caching $(MEDIA_DIR) $(video).py $(SCENE_CLASS)
+	cd $(WORK) && $(if $(RANGED),EXPLAINER_DRAFT_LINES=$(DRAFT_RANGE),) $(TEX) uv run manim -ql $(if $(filter vertical,$(format)),-r $(call format_arg,draft_size),) --disable_caching $(MEDIA_DIR) $(video).py $(SCENE_CLASS)
 	@echo "draft: $(WORK)/media/videos/$(video)/$(call format_arg,draft_media)/$(SCENE_CLASS).mp4"
 endif
 

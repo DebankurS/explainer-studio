@@ -10,6 +10,7 @@ import soundfile as sf
 from explainer.formats import format_args, other_outputs, probe, size_problem
 from explainer.loudness import TARGET_LUFS, level_dir
 from explainer.publish import publish_video, publish_voiceover
+from explainer.ranges import draft_range
 from explainer.timings import report
 from explainer.voice import (
     OUTPUT,
@@ -152,7 +153,18 @@ def main(argv=None):
     p.add_argument("video", help="the video's name")
     p.add_argument("--format", default="landscape")
     p.add_argument("--quality", default="1080")
+    p = sub.add_parser("draft-range", help="print the lines (Manim) or frames (Remotion) that a partial draft renders")
+    p.add_argument("video", help="the video's name")
+    p.add_argument("--from", dest="first", default="", help="first narration line, counting from 1")
+    p.add_argument("--to", dest="last", default="", help="last narration line (default: the same line)")
     args = parser.parse_args(argv)
+    if args.command == "draft-range":
+        try:
+            print(draft_range(WORK / args.video, args.first, args.last))
+        except ValueError as error:
+            print(error, file=sys.stderr)
+            return 1
+        return 0
     if args.command == "format-args":
         try:
             print(" ".join(f"{key}={value}" for key, value in format_args(args.video, args.format, args.quality).items()))
