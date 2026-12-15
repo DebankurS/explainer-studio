@@ -28,13 +28,15 @@ help:
 	@echo "  make draft video=<name>            quick 480p preview"
 	@echo "  make narrate video=<name>          generate + verify narration with your configured voice"
 	@echo "  make render video=<name> [where=remote] [keep=1]   final 1080p render to output/<name>.mp4, here or on GPU_HOST (copied back),"
+	@echo "                                     with <name>.chapters.txt, <name>.transcript.txt and <name>.srt next to it,"
 	@echo "                                     then deletes the working files in .work/<name>/ (keep=1 keeps them)"
 	@echo "  make narrate video=<name> fresh=1  regenerate every line"
 	@echo "  make names video=<name>            list names with no pronunciation entry (any style; narrates nothing)"
 	@echo "  make redo video=<name> match=\"<phrase>\"   new take of the lines containing <phrase> (works for both styles)"
 	@echo "Videos (voice-over only, any visual style)"
 	@echo "  make new name=<name> style=voiceover"
-	@echo "  make voiceover video=<name> [keep=1]   output/<name>/: voiceover.wav + timeline.json (with word times) + subtitles.srt + captions.json,"
+	@echo "  make voiceover video=<name> [keep=1]   output/<name>/: voiceover.wav + timeline.json (with word times) + subtitles.srt + captions.json"
+	@echo "                                     + chapters.txt (from ## headings) + transcript.txt,"
 	@echo "                                     then deletes the working files in .work/<name>/ (keep=1 keeps them)"
 	@echo "Videos (Remotion style: React visuals timed to the voice-over)"
 	@echo "  make new name=<name> style=remotion   Remotion project + script.md"
@@ -104,6 +106,9 @@ render:
 	@[ -n "$(IS_REMOTION)" ] || [ ! -f $(WORK)/script.md ] || { echo "$(WORK) is a voice-over: use make voiceover video=$(video)"; exit 1; }
 ifeq ($(where),remote)
 	scripts/timed.sh $(video) render -- $(COMPUTE_SH) render $(video) $(SCENE_CLASS)
+ifeq ($(IS_REMOTION),)
+	cd $(WORK) && $(TEX) uv run manim --dry_run --progress_bar none -r 1920,1080 --frame_rate 30 $(MEDIA_DIR) $(video).py $(SCENE_CLASS) > /dev/null
+endif
 else ifneq ($(IS_REMOTION),)
 	@mkdir -p output
 	scripts/timed.sh $(video) render -- npx remotion render $(REMOTION_ENTRY) Video output/$(video).mp4 $(REMOTION_FLAGS) --log=error
@@ -113,6 +118,7 @@ else
 	@mkdir -p output && mv $(WORK)/media/videos/$(video)/1080p30/$(SCENE_CLASS).mp4 output/$(video).mp4
 	@echo "video: output/$(video).mp4"
 endif
+	uv run explainer finalize $(video) output/$(video).mp4
 	$(CLEANUP)
 
 studio:

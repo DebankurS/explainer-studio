@@ -145,6 +145,7 @@ class AttentionExplained(NarratedScene):
         self.ch_bigger_picture()
 
     def ch_title(self):
+        self.chapter("What attention does")
         title = txt("Attention", 84)
         sub = VGroup(
             txt("queries", 40, Q_COL), txt("·", 40, GREY), txt("keys", 40, K_COL), txt("·", 40, GREY), txt("values", 40, V_COL)
@@ -159,6 +160,7 @@ class AttentionExplained(NarratedScene):
         self.play(FadeOut(group))
 
     def ch_embeddings(self):
+        self.chapter("Words become vectors")
         xs, words, boxes = token_row()
         emb = VGroup(*[vec_mob(emb_vals(i), E_COL).move_to([x, 0.2, 0]) for i, x in enumerate(xs)])
         arrows = VGroup(*[down_arrow(b, e) for b, e in zip(boxes, emb)])
@@ -224,6 +226,7 @@ class AttentionExplained(NarratedScene):
         self.play(*[FadeOut(m) for m in rest], run_time=0.8)
 
     def ch_query(self):
+        self.chapter("Queries")
         emb = self.creature_emb
         word = self.creature
         mat = matrix_mob(4, 8, cell=0.28, seed=7).move_to([-2.4, -0.3, 0])
@@ -275,6 +278,7 @@ class AttentionExplained(NarratedScene):
         self.row = dict(xs=xs, words=words, boxes=boxes, qs=qs, q_arrows=q_arrows)
 
     def ch_key(self):
+        self.chapter("Keys")
         xs, boxes, qs = self.row["xs"], self.row["boxes"], self.row["qs"]
         ks = VGroup(*[vec_mob(k_vals(i), K_COL, cell=0.22).move_to([x + 0.3, 0.9, 0]) for i, x in enumerate(xs)])
         k_arrows = VGroup(*[down_arrow(b, kv, GREY_B) for b, kv in zip(boxes, ks)])
@@ -314,6 +318,7 @@ class AttentionExplained(NarratedScene):
         self.clear_scene()
 
     def ch_dot(self):
+        self.chapter("The dot product")
         plane = NumberPlane(
             x_range=[-3, 3, 1],
             y_range=[-3, 3, 1],
@@ -388,6 +393,7 @@ class AttentionExplained(NarratedScene):
         self.clear_scene()
 
     def ch_grid(self):
+        self.chapter("Scores and softmax")
         n = len(WORDS)
         cw, chh = 1.0, 0.78
         cx, cy = 2.5, -1.05
@@ -534,6 +540,7 @@ class AttentionExplained(NarratedScene):
         self.clear_scene()
 
     def ch_values(self):
+        self.chapter("Values")
         idx = [0, 1, 2, 3]
         xs = [-4.5, -1.5, 1.5, 4.5]
         weights = [WEIGHTS[i, 3] for i in idx]
@@ -644,6 +651,7 @@ class AttentionExplained(NarratedScene):
         self.clear_scene()
 
     def ch_formula(self):
+        self.chapter("The formula")
         f = MathTex(
             r"\text{Attention}(",
             "Q",
@@ -747,6 +755,7 @@ class AttentionExplained(NarratedScene):
         self.clear_scene()
 
     def ch_bigger_picture(self):
+        self.chapter("The bigger picture")
         heads = VGroup()
         for i in range(8):
             card = RoundedRectangle(width=1.35, height=1.8, corner_radius=0.12).set_stroke(GREY_B, 1.5).set_fill(BLACK, 1)

@@ -31,7 +31,7 @@ Work through these steps in order. Each 🔍 is a quality gate: a step is done o
    - **Mispronounced word:** change or add its entry in `explainer/pronunciations.json` (try a different spoken form, e.g. split a compound: "paged attention"), then narrate again. Only lines containing the word are regenerated, and every later video gets the fix.
    - **Everything:** add `fresh=1`.
    - Kokoro (the default voice) is deterministic: reword instead of redoing.
-4. **Hand over.** Tell the user the output path (`output/<topic>.mp4`, or `output/<topic>/` for a voice-over), the duration, whether `.work/<topic>/` was kept, and anything you weren't sure about. Open or play files only when asked.
+4. **Hand over.** Tell the user the output path (`output/<topic>.mp4`, or `output/<topic>/` for a voice-over), the files that came with it (`.chapters.txt`, `.transcript.txt` and `.srt` next to an mp4), the duration, whether `.work/<topic>/` was kept, and anything you weren't sure about. Open or play files only when asked.
 
 ## Voice model work (GPU host)
 

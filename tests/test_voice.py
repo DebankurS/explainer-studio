@@ -64,6 +64,7 @@ def test_parse_paragraphs_pauses_headings_comments(tmp_path):
         {"text": "Second line."},
         {"pause": 1.5},
         {"pause": 2.0},
+        {"heading": "Heading"},
         {"text": "Third line."},
     ]
 

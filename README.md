@@ -197,7 +197,7 @@ make new name=product_demo style=voiceover
 make voiceover video=product_demo
 ```
 
-Edit `.work/product_demo/script.md` (one paragraph per line), then `make voiceover` writes `voiceover.wav`, `timeline.json`, `subtitles.srt` and `captions.json` to `output/product_demo/` and deletes `.work/product_demo/` (`keep=1` keeps it).
+Edit `.work/product_demo/script.md` (one paragraph per line), then `make voiceover` writes `voiceover.wav`, `timeline.json`, `subtitles.srt`, `captions.json`, `transcript.txt` and, if the script has `##` headings, `chapters.txt` to `output/product_demo/` and deletes `.work/product_demo/` (`keep=1` keeps it).
 
 More on both, and on adding new styles: [`docs/STYLES.md`](docs/STYLES.md).
 
@@ -230,7 +230,7 @@ Two more engines, **Orpheus 3B** (LoRA fine-tuning) and **Dia 1.6B** (zero-shot 
 | `make new name=<n> style=manim\|remotion\|voiceover` | scaffold a new video (without `style=`, it asks) |
 | `make draft video=<n>` | quick preview (Manim: silent 480p; Remotion: quarter size) |
 | `make narrate video=<n>` | generate and verify narration (Manim) |
-| `make render video=<n> [where=remote] [keep=1]` | final 1080p render (Manim or Remotion) to `output/<n>.mp4`, here or on the GPU host; then deletes `.work/<n>/` unless `keep=1` |
+| `make render video=<n> [where=remote] [keep=1]` | final 1080p render (Manim or Remotion) to `output/<n>.mp4`, with its chapters, transcript and subtitles next to it, here or on the GPU host; then deletes `.work/<n>/` unless `keep=1` |
 | `make finish video="<n> <n>" [where=remote] [fresh=1] [keep=1]` | narrate, verify and render several videos in one go, with progress, timings and a log per video (`.work/<n>/finish.log`, kept when a video fails) |
 | `make studio video=<n>` | live Remotion Studio preview |
 | `make sheet video=<n> [every=5]` | contact sheets of the newest render or draft (in `.work/<n>/sheets/`, or a temporary folder once the working files are gone), plus its duration and audio |

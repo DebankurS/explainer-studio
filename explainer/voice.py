@@ -19,6 +19,7 @@ LOCAL_ENGINES = ("kokoro",)
 STARTER_VOICE = "kokoro:af_heart"
 WORDS_PER_SECOND = 2.6
 PAUSE = re.compile(r"^\[pause\s+([0-9.]+)\s*s?\]$", re.IGNORECASE)
+CHAPTER = re.compile(r"^##\s+(.+?)(?:\s+#+)?$")
 PRONUNCIATIONS_FILE = Path(__file__).resolve().with_name("pronunciations.json")
 
 
@@ -190,6 +191,9 @@ def parse_script(path):
             continue
         if not line or line.startswith("#"):
             flush()
+            chapter = CHAPTER.match(line)
+            if chapter:
+                entries.append({"heading": chapter.group(1)})
             continue
         pause = PAUSE.match(line)
         if pause:
@@ -218,6 +222,21 @@ def srt_time(t):
     return f"{h:02d}:{m:02d}:{s:02d},{ms:03d}"
 
 
+def srt_text(timeline):
+    return "\n".join(f"{e['index']}\n{srt_time(e['start'])} --> {srt_time(e['end'])}\n{e['text']}\n" for e in timeline)
+
+
+def timeline_entry(index, start, duration, text, path, words):
+    return {
+        "index": index,
+        "start": round(start, 3),
+        "end": round(start + duration, 3),
+        "text": text,
+        "file": Path(path).name if path else None,
+        "words": [{**w, "start": round(start + w["start"], 3), "end": round(start + w["end"], 3)} for w in words],
+    }
+
+
 def assemble(script, voice, voice_dir, out_dir, gap=0.6, lead=0.5):
     entries = parse_script(script)
     out_dir = Path(out_dir)
@@ -228,6 +247,7 @@ def assemble(script, voice, voice_dir, out_dir, gap=0.6, lead=0.5):
         if "pause" in entry:
             t += entry["pause"]
             chunks.append(("pause", entry["pause"]))
+        if "text" not in entry:
             continue
         path = Path(voice_dir) / f"{line_key(spoken_text(entry['text'], voice), voice, takes.get(entry['text'], 0))}.wav"
         if not path.exists():
@@ -239,16 +259,7 @@ def assemble(script, voice, voice_dir, out_dir, gap=0.6, lead=0.5):
             raise ValueError(f"mixed sample rates ({rate} vs {sr}); use one voice per script")
         duration = len(audio) / sr
         words = load_words(path) or estimate_words(entry["text"], duration)
-        timeline.append(
-            {
-                "index": len(timeline) + 1,
-                "start": round(t, 3),
-                "end": round(t + duration, 3),
-                "text": entry["text"],
-                "file": path.name,
-                "words": [{**w, "start": round(t + w["start"], 3), "end": round(t + w["end"], 3)} for w in words],
-            }
-        )
+        timeline.append(timeline_entry(len(timeline) + 1, t, duration, entry["text"], path, words))
         chunks.append(("audio", audio))
         t += duration + gap
     if sr is None:
@@ -262,8 +273,7 @@ def assemble(script, voice, voice_dir, out_dir, gap=0.6, lead=0.5):
     track = np.concatenate(parts)
     sf.write(out_dir / "voiceover.wav", track, sr, subtype="PCM_16")
     (out_dir / "timeline.json").write_text(json.dumps(timeline, indent=1))
-    srt = [f"{e['index']}\n{srt_time(e['start'])} --> {srt_time(e['end'])}\n{e['text']}\n" for e in timeline]
-    (out_dir / "subtitles.srt").write_text("\n".join(srt))
+    (out_dir / "subtitles.srt").write_text(srt_text(timeline))
     (out_dir / "captions.json").write_text(json.dumps(captions(timeline), indent=1, ensure_ascii=False))
     return out_dir, len(timeline), len(track) / sr
 

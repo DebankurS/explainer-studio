@@ -77,17 +77,26 @@ The package is installed editable through `[build-system]` hatchling in `pyproje
 | `explainer/voice.py` | numpy, soundfile (no Manim) | **voice core**, independent of visual style: config, voice strings, `tts()` cache, script parsing, voice-over assembly, and the `.work/` and `output/` paths (`work_dir()`, `voice_dir_of()`) |
 | `explainer/manim_style.py` | manim | `NarratedScene`, the Manim adapter: `vo()` yields a `Line` with word cues, and checks the layout |
 | `explainer/words.py` | numpy, soundfile, whisper-cli (no Manim) | word timing: Whisper DTW token times (`-dtw large.v3.turbo -nfa -nf`) grouped into words, aligned to the script's words with difflib; caches the raw transcript as `voice/<key>.whisper.json` and the timings as `voice/<key>.words.json` |
+| `explainer/publish.py` | voice core, ffprobe | a finished video's chapters, transcript and subtitles |
 | `explainer/cli.py` | voice core | `explainer collect` and `explainer assemble` for the voice-over style |
 | `explainer/__init__.py` | — | re-exports the voice core; `NarratedScene` loads lazily, so importing `explainer` doesn't require Manim |
 
 ### Voice-over style (`voice.parse_script`, `voice.assemble`)
 
-- **Script:** paragraphs become narration lines (consecutive lines join with spaces). `#` headings and `<!-- -->` comments are skipped; `[pause N]` on its own line becomes N seconds of silence.
+- **Script:** paragraphs become narration lines (consecutive lines join with spaces). A `##` heading becomes a `{"heading"}` entry, which starts a chapter and adds no audio; other headings and `<!-- -->` comments are skipped; `[pause N]` on its own line becomes N seconds of silence.
 - **Assembly:** 0.5 s lead-in, each line's audio, then a 0.6 s gap (`--gap`). Pauses add silence. All lines must share one sample rate (one voice per script).
 - **Outputs** (in `output/<n>/`; for a Remotion video, in `.work/<n>/public/`, its public folder):
   - `voiceover.wav` (16-bit);
   - `timeline.json`: `[{index, start, end, text, file}]`, times in seconds from the start of the track;
   - `subtitles.srt`: one cue per line, `HH:MM:SS,mmm`.
+
+### Chapters, transcript and subtitles (`explainer/publish.py`)
+
+`explainer finalize <video> <mp4>` runs at the end of `make render`, before the cleanup, and writes `<base>.chapters.txt`, `<base>.transcript.txt` and `<base>.srt` next to the mp4. If it fails, `make render` fails and `.work/<n>/` stays. `explainer assemble` writes `chapters.txt` and `transcript.txt` into `output/<n>/` for a voice-over, through the same functions, and nothing for a Remotion project, which gets them when it's rendered.
+
+- **Manim** runs (draft, dry run, render) end by writing two files to `.work/<n>/`: `timeline.json`, in the voice-over format (`file` is null for a line with no audio yet), and `chapters.json`, `[{title, start}]`. Times come from `renderer.time`, which also places the audio. After a remote render, `make render` does a local `manim --dry_run` at the same size and frame rate to write them; the frame rate matters because waits round down to whole frames.
+- **Scripts:** a chapter starts with the first narration line under its heading. Titles are read when the video is finished, so renaming a chapter needs no new narration. If lines changed since the narration, the subtitles and transcript keep what is spoken, chapters are placed by the lines that still match, and a warning says to narrate again.
+- **YouTube's rules:** the first chapter at 0:00 (it's always moved there), at least 3 chapters, and at least 10 s each, judged on the whole seconds written to the file. Breaking one prints a single warning.
 
 ### Word timing (`explainer/words.py`)
 
@@ -108,6 +117,7 @@ The package is installed editable through `[build-system]` hatchling in `pyproje
   3. The animations inside the block run.
   4. On exit it waits for `duration + pad - elapsed` if that's positive.
   - If the animations run longer than the narration, the next line simply starts later; nothing is cut.
+- `chapter(title)` records the current time as a chapter's start, inside or outside a `vo()` block.
 - `clear_scene(run_time=0.8)` fades out every mobject, then calls `clear()`.
 
 ### `tts(text, voice, voice_dir)`
@@ -341,7 +351,7 @@ Each run also appends one JSON record to `.work/<n>/timings.jsonl`: `at`, `video
 | Folder | Contents |
 |---|---|
 | `.work/<n>/` | authored sources at the top (`script.md`, the scene `.py`, Remotion's `src/`, `package.json`, `remotion.config.ts`, `tsconfig.json`) and generated files in subfolders: `voice/` (narration, word timings, `index.json`, `lines.json`, `retakes.json`, `pending.json`), `media/` (Manim), `public/` (Remotion), `sheets/`; plus `draft.mp4` (Remotion), `finish.log` and `timings.jsonl` |
-| `output/` | `<n>.mp4` from `make render`; `<n>/` from `make voiceover` on a voice-over video |
+| `output/` | `<n>.mp4` from `make render`, with `<n>.chapters.txt`, `<n>.transcript.txt` and `<n>.srt`; `<n>/` from `make voiceover` on a voice-over video |
 
 - **Cleanup after a final render** (`scripts/cleanup.sh`): `make render` (local or `where=remote`), `make voiceover` on a voice-over video (no `package.json`), and `make finish` through them, delete `.work/<n>/` as their last step, so a failed render stops `make` before it. The script accepts only a plain folder name (letters, digits, `_` and `-`), refuses symlinks, and first checks that `output/<n>.mp4` (or `output/<n>/voiceover.wav`) exists and isn't empty. It then removes the now-empty `.work/`. `keep=1` skips it. `make draft`, `make narrate`, `make studio`, `make redo` and a Remotion video's `make voiceover` never delete. `make finish` writes `.work/<n>/finish.log`, so a successful video's log goes with its folder and a failed one's stays. `make sheet` writes to `.work/<n>/sheets/`, or to `$TMPDIR/explainer-sheets/<n>/` once that folder is gone.
 

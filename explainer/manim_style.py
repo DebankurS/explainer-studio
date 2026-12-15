@@ -1,10 +1,11 @@
+import json
 import sys
 from contextlib import contextmanager
 from pathlib import Path
 
 from manim import FadeOut, MarkupText, MathTex, Scene, SingleStringMathTex, Tex, Text, config
 
-from explainer.voice import VOICE_MINE, tts, voice_dir_of
+from explainer.voice import VOICE_MINE, timeline_entry, tts, voice_dir_of
 from explainer.words import estimate_words, load_words, norm
 
 FONTS_DIR = Path(__file__).resolve().parent / "fonts"
@@ -53,6 +54,24 @@ class NarratedScene(Scene):
     def voice_dir(self):
         return voice_dir_of(Path(sys.modules[type(self).__module__].__file__).resolve().parent)
 
+    @property
+    def narration(self):
+        return self.__dict__.setdefault("_narration", [])
+
+    @property
+    def chapters(self):
+        return self.__dict__.setdefault("_chapters", [])
+
+    def chapter(self, title):
+        self.chapters.append({"title": title, "start": round(self.renderer.time, 3)})
+
+    def tear_down(self):
+        super().tear_down()
+        work = self.voice_dir.parent
+        work.mkdir(parents=True, exist_ok=True)
+        (work / "timeline.json").write_text(json.dumps(self.narration, indent=1))
+        (work / "chapters.json").write_text(json.dumps(self.chapters, indent=1))
+
     @contextmanager
     def vo(self, text, pad=0.45):
         path, duration = tts(text, self.VOICE, self.voice_dir)
@@ -60,6 +79,7 @@ class NarratedScene(Scene):
             self.add_sound(path)
         words = (load_words(path) if path else None) or estimate_words(text, duration)
         start = self.renderer.time
+        self.narration.append(timeline_entry(len(self.narration) + 1, start, duration, text, path, words))
         yield Line(duration, self, start, words)
         if self.CHECK_LAYOUT:
             self.check_layout(text)

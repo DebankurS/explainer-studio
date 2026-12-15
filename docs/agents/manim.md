@@ -6,7 +6,7 @@ Follow this after the outline is approved (`AGENTS.md` → "Make a video"). It's
 
 `make new name=<topic> style=manim` creates `.work/<topic>/<topic>.py`, a `NarratedScene` subclass. Reuse the helpers in `examples/attention/attention.py` (vectors, matrices, bubbles, token rows).
 
-- One method per chapter, called from `construct()`, with `self.clear_scene()` between chapters.
+- One method per chapter, called from `construct()`, with `self.clear_scene()` between chapters. Start each with `self.chapter("Title")`: the titles become `output/<topic>.chapters.txt`. YouTube needs at least 3 chapters of 10 s or more.
 - Each narration line is a `vo()` block: animations inside it play during the line, and the block waits for the line to end. `line.cue("word")` lands an animation on a word (`line.cue("word", 2)` for its second occurrence):
   ```python
   with self.vo("Softmax turns these scores into weights.") as line:
@@ -24,6 +24,6 @@ Follow this after the outline is approved (`AGENTS.md` → "Make a video"). It's
 
 1. `make draft video=<topic>` renders a silent 480p draft. 🔍 `make sheet video=<topic>` and view the sheets; fix overlaps, off-screen labels, small text, empty frames and every `layout` warning, then re-draft.
 2. `make narrate video=<topic>`. 🔍 It must end with `[]` (no failed lines); reword a line that still fails and rerun.
-3. `make render video=<topic>` writes `output/<topic>.mp4` (add `where=remote` for the GPU host; if `GPU_HOST` is set and the user hasn't said where, ask first; with `COMPUTE=local`, `where=remote` is refused because the GPU host is this machine, so render without it), then deletes `.work/<topic>/`, scene code included. Add `keep=1` if the user may still want changes. 🔍 Sheet it again and confirm the duration and audio track.
+3. `make render video=<topic>` writes `output/<topic>.mp4` (add `where=remote` for the GPU host; if `GPU_HOST` is set and the user hasn't said where, ask first; with `COMPUTE=local`, `where=remote` is refused because the GPU host is this machine, so render without it), then deletes `.work/<topic>/`, scene code included. Add `keep=1` if the user may still want changes. 🔍 Sheet it again, confirm the duration and audio track, and fix any `chapters:` warning that matters for where the video will be published.
 
 For published or monetised videos, set `VOICE = VOICE_PUBLISH` in the scene.
