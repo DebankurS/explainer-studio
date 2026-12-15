@@ -17,7 +17,7 @@ The voice pipeline doesn't care how the visuals are made. Every style produces n
 | Folder | Holds | In git |
 |---|---|---|
 | `.work/<name>/` | hidden working files while you make a video: what you write (`script.md`, the Manim scene `.py`, Remotion's `src/`, `package.json` and config) and what's generated along the way (narration in `voice/`, word timings, Manim's `media/`, drafts, contact sheets in `sheets/`, `finish.log`, `timings.jsonl`, Remotion's `public/`) | no |
-| `output/` | finished results only: `<name>.mp4` with its `.chapters.txt`, `.transcript.txt` and `.srt`, or `<name>/` for a voice-over | no |
+| `output/` | finished results only: `<name>.mp4` (or `.vertical.mp4`, `.4k.mp4`, `.vertical.4k.mp4`) with its `.chapters.txt`, `.transcript.txt` and `.srt`, or `<name>/` for a voice-over | no |
 
 A video's working files are temporary. When its final render succeeds (`make render`, `make voiceover` for a voice-over video, or `make finish`), `.work/<name>/` is deleted and only the result in `output/` remains, so changing a finished video means making it again. Add `keep=1` to keep the working files while you're still iterating; a failed render deletes nothing. Drafts, `make narrate`, `make studio` and a Remotion video's `make voiceover` never delete anything.
 
@@ -43,7 +43,7 @@ make render video=my_topic
 
 `self.chapter("Title")` starts a chapter at the current time; call it at the start of each chapter method.
 
-Each `vo()` block also checks the layout: text outside a 0.5-unit safe margin, or with an effective `font_size` below 24, prints one `layout [...]` warning per line. Set `CHECK_LAYOUT = False` on the scene to silence it.
+Each `vo()` block also checks the layout: text outside the safe area (0.5 units from each edge; a vertical video's is [smaller](#vertical-and-4k)), or with an effective `font_size` below 24, prints one `layout [...]` warning per line. Set `CHECK_LAYOUT = False` on the scene to silence it.
 
 ## Remotion style
 
@@ -98,10 +98,29 @@ Every finished video comes with text files made from its script:
 | Transcript | `output/my_topic.transcript.txt` | `output/my_topic/transcript.txt` |
 | Subtitles | `output/my_topic.srt` | `output/my_topic/subtitles.srt` |
 
+For a vertical or 4K video the mp4's whole base name is kept, such as `output/my_topic.vertical.srt`.
+
 - **Chapters** are lines such as `0:00 Intro`, ready to paste into a YouTube description. They come from `##` headings in `script.md`, or from `self.chapter("Title")` calls in a Manim scene. The first always starts at 0:00. A heading with no narration under it is left out, with a warning.
 - YouTube shows chapters only when there are at least 3, each at least 10 s long. If yours break a rule, a warning names it; the file is still written. A script with no chapters gets no chapters file and no warning.
 - **The transcript** has each chapter's title followed by its lines, in normal spelling (not the respellings the voice reads).
 - **Subtitles** have one cue per narration line.
+
+## Vertical and 4K
+
+`make draft`, `make render` and `make finish` take `format=landscape|vertical`, and `make render` and `make finish` also take `quality=1080|4k`, for Manim and Remotion, locally and with `where=remote`. Every video is 30 fps.
+
+| Options | Size | Output |
+|---|---|---|
+| none | 1920×1080 | `output/my_topic.mp4` |
+| `quality=4k` | 3840×2160 | `output/my_topic.4k.mp4` |
+| `format=vertical` | 1080×1920 | `output/my_topic.vertical.mp4` |
+| `format=vertical quality=4k` | 2160×3840 | `output/my_topic.vertical.4k.mp4` |
+
+- Each `make render` makes one output. To make several, use `keep=1` on every render but the last; the render lists the others.
+- A vertical video isn't a cropped landscape one: lay it out for a narrow column. Its safe area is smaller on the right and at the bottom, where phone apps draw their buttons and captions.
+- Manim's frame is 14.22×8 units in landscape and 8×14.22 in vertical. The vertical safe area is 0.5 units from the left, 1.1 from the right, 1.5 from the top and 3.0 from the bottom (1 unit is 135 px at 1080×1920).
+- Remotion scenes get their margins from `useSafeArea()` in `src/timeline.ts`: 100 px on every side in landscape; 60 left, 150 right, 200 top and 400 bottom in vertical. 4K renders the same layout at twice the scale, so scene code doesn't change. A project made before version 0.18.0 needs `src/Root.tsx`, `src/Video.tsx` and `src/timeline.ts` from `templates/remotion/`.
+- After a render, the mp4's size and frame rate are checked. A mismatch fails the render and keeps `.work/my_topic/`.
 
 ## Adding a new style
 

@@ -1,5 +1,5 @@
 import { AbsoluteFill, Easing, interpolate, useCurrentFrame, useVideoConfig } from "remotion";
-import { Line, cue } from "./timeline";
+import { Line, cue, padding, useSafeArea } from "./timeline";
 import { SANS } from "./fonts";
 
 export type SceneProps = { readonly line: Line };
@@ -7,8 +7,9 @@ export type SceneProps = { readonly line: Line };
 const WordByWord: React.FC<SceneProps> = ({ line }) => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
+  const area = useSafeArea();
   return (
-    <AbsoluteFill style={{ justifyContent: "center", alignItems: "center", padding: "100px 160px" }}>
+    <AbsoluteFill style={{ justifyContent: "center", alignItems: "center", padding: padding(area) }}>
       <div style={{ fontFamily: SANS, fontSize: 84, fontWeight: 700, color: "white", textAlign: "center", lineHeight: 1.2 }}>
         {line.words.map((w, i) => {
           const at = Math.round(w.start * fps);
@@ -38,12 +39,13 @@ const WordByWord: React.FC<SceneProps> = ({ line }) => {
 const Example: React.FC<SceneProps> = ({ line }) => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
+  const area = useSafeArea();
   const at = cue(line, "idea", fps);
   return (
-    <AbsoluteFill style={{ justifyContent: "center", alignItems: "center" }}>
+    <AbsoluteFill style={{ justifyContent: "center", alignItems: "center", padding: padding(area) }}>
       <div
         style={{
-          width: 1200,
+          width: "75%",
           height: 24,
           borderRadius: 12,
           background: "#4f8cff",

@@ -230,8 +230,8 @@ Two more engines, **Orpheus 3B** (LoRA fine-tuning) and **Dia 1.6B** (zero-shot 
 | `make new name=<n> style=manim\|remotion\|voiceover` | scaffold a new video (without `style=`, it asks) |
 | `make draft video=<n>` | quick preview (Manim: silent 480p; Remotion: quarter size) |
 | `make narrate video=<n>` | generate and verify narration (Manim) |
-| `make render video=<n> [where=remote] [keep=1]` | final 1080p render (Manim or Remotion) to `output/<n>.mp4`, with its chapters, transcript and subtitles next to it, here or on the GPU host; then deletes `.work/<n>/` unless `keep=1` |
-| `make finish video="<n> <n>" [where=remote] [fresh=1] [keep=1]` | narrate, verify and render several videos in one go, with progress, timings and a log per video (`.work/<n>/finish.log`, kept when a video fails) |
+| `make render video=<n> [format=vertical] [quality=4k] [where=remote] [keep=1]` | final render (Manim or Remotion) to `output/<n>.mp4`, 1920×1080 at 30 fps unless you ask for [vertical or 4K](docs/STYLES.md#vertical-and-4k), with its chapters, transcript and subtitles next to it, here or on the GPU host; then deletes `.work/<n>/` unless `keep=1` |
+| `make finish video="<n> <n>" [format=vertical] [quality=4k] [where=remote] [fresh=1] [keep=1]` | narrate, verify and render several videos in one go, with progress, timings and a log per video (`.work/<n>/finish.log`, kept when a video fails) |
 | `make studio video=<n>` | live Remotion Studio preview |
 | `make sheet video=<n> [every=5]` | contact sheets of the newest render or draft (in `.work/<n>/sheets/`, or a temporary folder once the working files are gone), plus its duration and audio |
 | `make migrate [video=<n>]` | move videos from the older `videos/` and `build/` folders into `.work/` and `output/`, without regenerating narration |

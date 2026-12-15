@@ -77,7 +77,8 @@ The package is installed editable through `[build-system]` hatchling in `pyproje
 | `explainer/voice.py` | numpy, soundfile (no Manim) | **voice core**, independent of visual style: config, voice strings, `tts()` cache, script parsing, voice-over assembly, and the `.work/` and `output/` paths (`work_dir()`, `voice_dir_of()`) |
 | `explainer/manim_style.py` | manim | `NarratedScene`, the Manim adapter: `vo()` yields a `Line` with word cues, and checks the layout |
 | `explainer/words.py` | numpy, soundfile, whisper-cli (no Manim) | word timing: Whisper DTW token times (`-dtw large.v3.turbo -nfa -nf`) grouped into words, aligned to the script's words with difflib; caches the raw transcript as `voice/<key>.whisper.json` and the timings as `voice/<key>.words.json` |
-| `explainer/publish.py` | voice core, ffprobe | a finished video's chapters, transcript and subtitles |
+| `explainer/formats.py` | ffprobe | output sizes, flags, file names and safe areas |
+| `explainer/publish.py` | voice core | a finished video's chapters, transcript and subtitles |
 | `explainer/cli.py` | voice core | `explainer collect` and `explainer assemble` for the voice-over style |
 | `explainer/__init__.py` | — | re-exports the voice core; `NarratedScene` loads lazily, so importing `explainer` doesn't require Manim |
 
@@ -175,7 +176,7 @@ Optional per-item fields read by `narrate.py`:
 | Combined reference (`generated/refs/`) | clips joined with 0.35 s gaps, 24-bit |
 | Generated narration (F5 and Chatterbox) | WAV, mono, 24 kHz, 16-bit (read with the stdlib `wave` module, so 16-bit is required) |
 | Whisper input | narration wavs passed as they are (whisper.cpp decodes and resamples them itself); `process.py`'s clip check (`transcribe_text`) still resamples with ffmpeg to 16 kHz mono |
-| Final video | H.264 1920×1080 at 30 fps, AAC audio (Manim through PyAV) |
+| Final video | H.264 at 30 fps, 1920×1080 by default (see [Formats](#formats-explainerformatspy)), AAC audio (Manim through PyAV) |
 
 ## 5. Pipeline parameters
 
@@ -327,10 +328,10 @@ Chosen by ear: **v1 trained_3000** for personal videos and **Chatterbox** for pu
 | Mode | Command flags | Time (6.5 min video, Apple Silicon) |
 |---|---|---|
 | Draft | `-ql --disable_caching` (480p15) | about 25 s (about 45 s on the first run, while LaTeX compiles) |
-| Final | `-r 1920,1080 --frame_rate 30` | about 8–10 min |
+| Final, 1080p landscape | `-r 1920,1080 --frame_rate 30` | about 8–10 min |
 | Dry run | `--dry_run` (no output; collects pending lines) | about 1 min |
 
-- Every Manim run, from `.work/<n>/`, gets `--media_dir media`, so LaTeX and text SVGs, partial movies and drafts land there. It's safe to delete; it regenerates. `make render` then moves the 1080p file to `output/<n>.mp4`.
+- Every Manim run, from `.work/<n>/`, gets `--media_dir media`, so LaTeX and text SVGs, partial movies and drafts land there. It's safe to delete; it regenerates. `make render` then moves the finished file to `output/`.
 - `PYTHONDONTWRITEBYTECODE=1` (set by the Makefile and `scripts/config.sh`) stops Python writing `__pycache__/` next to the scene in `.work/<n>/`.
 - **Contact-sheet check:** `ffmpeg -i video.mp4 -vf "fps=1/5,scale=640:-1,tile=3x3" sheet_%02d.png`.
 - `--disable_caching` costs drafts nothing: with Manim's partial-movie cache warm, a draft of `examples/attention` took 31 s, against 25 s without it. Drafts skip the cache, so they can't reuse a stale partial movie.
@@ -341,6 +342,14 @@ Videos use only the fonts in `explainer/fonts/`: TeX Gyre Heros (Manim's sans; a
 
 - **Manim:** `explainer.manim_style` registers every file with `manimpango.register_font` on import and sets `Text` and `MarkupText` to Heros by default; `SERIF`, `SANS` and `MONO` hold the family names. Manim matches glyphs to characters one to one and can only disable `liga`, not `calt`, so fonts that draw `->` or `<=` as one glyph (Inter, JetBrains Mono) fail its check; Heros and the NL (no ligatures) mono don't.
 - **Remotion:** `make new` and `make voiceover` copy the files into `.work/<n>/public/fonts/`; `src/fonts.ts` loads them with the `FontFace` API inside `delayRender`, so no frame renders before they're ready, and exports `SANS`, `SERIF`, `MONO` and `MATH`.
+
+### Formats (`explainer/formats.py`)
+
+- The module holds every size, safe area and file name. `explainer format-args <video> --format <f> --quality <q>` prints them as `key=value` words, which the `Makefile` and `scripts/compute.sh` read; `scripts/finish.sh` runs it first to stop on a bad value before narrating. Because the `Makefile` reads it while expanding a recipe, a bad value stops `make` before any command runs.
+- **Manim:** `-r` alone changes the pixels and leaves the frame at 14.22×8 units, which stretches a vertical picture. `NarratedScene.__init__` therefore sets `config.frame_width` and `config.frame_height` from the pixel size, before the camera is created: the short side is always 8 units, so 4K changes only the pixels. A frame size set elsewhere, such as in a `manim.cfg`, is overridden. Manim names its media folders after the pixel height, so a vertical render lands in `1920p30/` and a vertical draft (480×854) in `854p15/`.
+- **Safe areas:** landscape keeps 0.5 units (Manim) or 100 px (Remotion) on every side. Vertical leaves room for what phone apps draw: 0.5 left, 1.1 right, 1.5 top and 3.0 bottom in Manim units (1 unit is 135 px), and 60, 150, 200 and 400 px in Remotion. Only Manim checks the layout automatically.
+- **Remotion:** the render passes `--props='{"format":"vertical"}'`, and `calculateMetadata` returns the composition's size from it. 4K adds `--scale=2` instead of a bigger composition, so fonts and margins written in pixels keep their proportions.
+- `explainer finalize` compares the mp4's width, height and frame rate with the options, using `ffprobe`. It catches Remotion projects made before formats existed, which ignore the props.
 
 ### Stage timings
 
@@ -353,7 +362,7 @@ Each run also appends one JSON record to `.work/<n>/timings.jsonl`: `at`, `video
 | `.work/<n>/` | authored sources at the top (`script.md`, the scene `.py`, Remotion's `src/`, `package.json`, `remotion.config.ts`, `tsconfig.json`) and generated files in subfolders: `voice/` (narration, word timings, `index.json`, `lines.json`, `retakes.json`, `pending.json`), `media/` (Manim), `public/` (Remotion), `sheets/`; plus `draft.mp4` (Remotion), `finish.log` and `timings.jsonl` |
 | `output/` | `<n>.mp4` from `make render`, with `<n>.chapters.txt`, `<n>.transcript.txt` and `<n>.srt`; `<n>/` from `make voiceover` on a voice-over video |
 
-- **Cleanup after a final render** (`scripts/cleanup.sh`): `make render` (local or `where=remote`), `make voiceover` on a voice-over video (no `package.json`), and `make finish` through them, delete `.work/<n>/` as their last step, so a failed render stops `make` before it. The script accepts only a plain folder name (letters, digits, `_` and `-`), refuses symlinks, and first checks that `output/<n>.mp4` (or `output/<n>/voiceover.wav`) exists and isn't empty. It then removes the now-empty `.work/`. `keep=1` skips it. `make draft`, `make narrate`, `make studio`, `make redo` and a Remotion video's `make voiceover` never delete. `make finish` writes `.work/<n>/finish.log`, so a successful video's log goes with its folder and a failed one's stays. `make sheet` writes to `.work/<n>/sheets/`, or to `$TMPDIR/explainer-sheets/<n>/` once that folder is gone.
+- **Cleanup after a final render** (`scripts/cleanup.sh`): `make render` (local or `where=remote`), `make voiceover` on a voice-over video (no `package.json`), and `make finish` through them, delete `.work/<n>/` as their last step, so a failed render stops `make` before it. The script accepts only a plain folder name (letters, digits, `_` and `-`), refuses symlinks, and first checks that the render's own output, such as `output/<n>.vertical.mp4` (or `output/<n>/voiceover.wav`), exists and isn't empty. It then removes the now-empty `.work/`. `keep=1` skips it. `make draft`, `make narrate`, `make studio`, `make redo` and a Remotion video's `make voiceover` never delete. `make finish` writes `.work/<n>/finish.log`, so a successful video's log goes with its folder and a failed one's stays. `make sheet` writes to `.work/<n>/sheets/`, or to `$TMPDIR/explainer-sheets/<n>/` once that folder is gone.
 
 - **Remotion packages:** the root `package.json` is an npm workspace over `.work/*` (npm matches the explicit dot-folder), so `npm install` at the root puts every video's packages in one `node_modules/` (about 260 MB, plus Remotion's headless browser and bundler cache). A video pinned to different versions gets its own nested copies, as npm does for any conflicting workspace. The root `package-lock.json` lists the local videos, so it's git-ignored. After a cleanup, `node_modules/<n>` is a dangling link to the deleted video until the next `npm install` (such as `make new` for a Remotion video) prunes it; nothing reads it.
 - **Running Remotion from the root:** Remotion keeps its headless browser and bundler cache in `node_modules/` beside the nearest `package.json` above the working directory. Run from `.work/<n>/`, that's the video's own folder (about 540 MB per video), so the Makefile runs `npx remotion` from the repo root instead, with the entry point `.work/<n>/src/index.ts`, `--config=.work/<n>/remotion.config.ts` and `--public-dir=.work/<n>/public`. Remotion compiles the config file with the `tsconfig.json` in its root folder, hence the small root `tsconfig.json`.
@@ -364,9 +373,9 @@ Each run also appends one JSON record to `.work/<n>/timings.jsonl`: `at`, `video
 `make render video=<n> where=remote` calls `scripts/compute.sh render`, which uses the same SSH host as narration (`GPU_HOST`; a WSL2 instance works the same way):
 
 1. Copies `pyproject.toml`, `uv.lock`, `README.md`, `explainer/` and `.work/<n>/` into a new folder, `$RENDER_DIR/<n>-<timestamp>-<pid>` (`RENDER_DIR` defaults to `~/explainer-render`), leaving out `node_modules/`, `out/`, `media/`, `sheets/`, `draft.mp4`, logs, `__pycache__/` and `pending.json` (and `voice/` for Remotion, whose narration is in `public/`). For Remotion it adds the root `package.json` and `tsconfig.json`, but not `package-lock.json`: a lockfile written on macOS records only the macOS build of platform-specific packages such as `@rspack/binding` (npm/cli#4828), so a Linux install from it can't find the native binding. `package.json` pins exact versions, so the host resolves the same packages for its own platform. Narration must already be done; nothing is synthesised there.
-2. **Manim:** `uv sync`, then the same `manim -r 1920,1080 --frame_rate 30` command, with `EXPLAINER_VOICE` and `EXPLAINER_PUBLISH_VOICE` passed through so the scene finds the same narration files. It warns when lines had no narration.
+2. **Manim:** `uv sync`, then the same `manim -r <size> --frame_rate 30` command, with `EXPLAINER_VOICE` and `EXPLAINER_PUBLISH_VOICE` passed through so the scene finds the same narration files. It warns when lines had no narration.
 3. **Remotion:** sources `~/.nvm/nvm.sh` if present, runs `npm install --prefer-offline` in the job folder, retrying online when that fails (npm's cached version list can predate a version the lockfile pins) (the workspace root; there is no lockfile there, so `npm ci` can't be used), then the same `npx remotion render` command as a local render. Remotion downloads its own headless browser into the job's `node_modules`.
-4. Copies the mp4 back to `output/<n>.mp4`, where a local render puts it, so `make sheet` works unchanged.
+4. Copies the mp4 back to `output/`, under the same name a local render uses, where a local render puts it, so `make sheet` works unchanged.
 5. Deletes the job folder, whether the render worked or not.
 6. Back in `make render`, deletes the local `.work/<n>/` only after the copy back succeeded (unless `keep=1`).
 

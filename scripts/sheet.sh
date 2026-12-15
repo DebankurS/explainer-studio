@@ -5,12 +5,14 @@ usage() { echo "usage: scripts/sheet.sh <video> [file.mp4] [every_seconds]" >&2;
 NAME="${1:-}"; [[ -n "$NAME" ]] || usage
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 BUILD="$REPO/.work/$NAME"
-[[ -d "$BUILD" || -f "$REPO/output/$NAME.mp4" ]] || { echo "no such video: neither .work/$NAME/ nor output/$NAME.mp4 exists" >&2; exit 1; }
+RENDERS=()
+for f in "$REPO/output/$NAME.mp4" "$REPO/output/$NAME".*.mp4; do [[ -f "$f" ]] && RENDERS+=("$f"); done
+[[ -d "$BUILD" || ${#RENDERS[@]} -gt 0 ]] || { echo "no such video: neither .work/$NAME/ nor output/$NAME.mp4 exists" >&2; exit 1; }
 FILE="${2:-}"
 EVERY="${3:-5}"
 
 if [[ -z "$FILE" ]]; then
-  FILE="$({ [[ -f "$REPO/output/$NAME.mp4" ]] && printf '%s\0' "$REPO/output/$NAME.mp4"; [[ -d "$BUILD" ]] && find "$BUILD" -name '*.mp4' -not -path '*/partial_movie_files/*' -print0; } \
+  FILE="$({ [[ ${#RENDERS[@]} -gt 0 ]] && printf '%s\0' "${RENDERS[@]}"; [[ -d "$BUILD" ]] && find "$BUILD" -name '*.mp4' -not -path '*/partial_movie_files/*' -print0; } \
     | xargs -r -0 ls -t 2>/dev/null | head -1 || true)"
 fi
 [[ -n "$FILE" && -f "$FILE" ]] || { echo "no rendered video found in output/$NAME.mp4 or .work/$NAME/ (run make draft or make render first)" >&2; exit 1; }

@@ -18,12 +18,20 @@ Follow this after the outline is approved (`AGENTS.md` → "Make a video"). It's
 - `Text(..., disable_ligatures=True)` always, and `MathTex` for math (never Unicode subscripts in `Text`).
 - **Fonts:** text defaults to the bundled TeX Gyre Heros (a Helvetica clone). For other faces use `SERIF` (TeX Gyre Pagella, a Palatino clone) or `MONO` (JetBrains Mono NL) from `explainer.manim_style`, never a font name: a font that isn't installed is silently replaced, so the video would look different on another machine.
 - Lay out rows with `VGroup(...).arrange(RIGHT, buff=...)`, never fixed x positions.
-- **Layout minimums:** text inside a 0.5-unit safe margin, `font_size` 24+ (titles 48+, body 32+) after `.scale()`. Drafts print a `layout [...]` warning for each violation.
+- **Layout minimums:** text at least 0.5 units from every edge, `font_size` 24+ (titles 48+, body 32+) after `.scale()`. Drafts print a `layout [...]` warning for each violation.
+
+## Vertical
+
+For a vertical video, design for it from the start; a landscape layout doesn't fit.
+
+- The frame is 8 units wide and 14.22 high. Keep text 0.5 units from the left, 1.1 from the right, 1.5 from the top and 3.0 from the bottom: a column about 6.4 units wide, centred slightly left of and above the middle. Phone apps cover the rest.
+- Stack with `.arrange(DOWN)`, and break long sentences into lines yourself.
+- Add `format=vertical` to every `make draft` and `make render`. For several outputs of one video (landscape, vertical, 4K), use `keep=1` on every render but the last.
 
 ## Gates
 
 1. `make draft video=<topic>` renders a silent 480p draft. 🔍 `make sheet video=<topic>` and view the sheets; fix overlaps, off-screen labels, small text, empty frames and every `layout` warning, then re-draft.
 2. `make narrate video=<topic>`. 🔍 It must end with `[]` (no failed lines); reword a line that still fails and rerun.
-3. `make render video=<topic>` writes `output/<topic>.mp4` (add `where=remote` for the GPU host; if `GPU_HOST` is set and the user hasn't said where, ask first; with `COMPUTE=local`, `where=remote` is refused because the GPU host is this machine, so render without it), then deletes `.work/<topic>/`, scene code included. Add `keep=1` if the user may still want changes. 🔍 Sheet it again, confirm the duration and audio track, and fix any `chapters:` warning that matters for where the video will be published.
+3. `make render video=<topic>` writes `output/<topic>.mp4` (`format=vertical` and `quality=4k` change the size and name; add `where=remote` for the GPU host; if `GPU_HOST` is set and the user hasn't said where, ask first; with `COMPUTE=local`, `where=remote` is refused because the GPU host is this machine, so render without it), then deletes `.work/<topic>/`, scene code included. Add `keep=1` if the user may still want changes. 🔍 Sheet it again, confirm the duration and audio track, and fix any `chapters:` warning that matters for where the video will be published.
 
 For published or monetised videos, set `VOICE = VOICE_PUBLISH` in the scene.

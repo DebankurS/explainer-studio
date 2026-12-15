@@ -1,5 +1,4 @@
 import json
-import subprocess
 import sys
 from difflib import SequenceMatcher
 from pathlib import Path
@@ -91,18 +90,13 @@ def publish_voiceover(script, out_dir, duration):
     return write_text_files(chapters, timeline, duration, out_dir / "chapters.txt", out_dir / "transcript.txt")
 
 
-def video_duration(mp4):
-    command = ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(mp4)]
-    return float(subprocess.run(command, check=True, capture_output=True, text=True).stdout)
-
-
 def read_json(path):
     if not path.exists():
         raise FileNotFoundError(f"{path.parent.name}/{path.name} is missing from the working files")
     return json.loads(path.read_text())
 
 
-def publish_video(work, mp4):
+def publish_video(work, mp4, duration):
     mp4 = Path(mp4)
     if (work / "package.json").exists():
         timeline = read_json(work / "public" / "timeline.json")
@@ -110,9 +104,7 @@ def publish_video(work, mp4):
     else:
         timeline = read_json(work / "timeline.json")
         chapters = from_zero(read_json(work / "chapters.json"))
-    written = write_text_files(
-        chapters, timeline, video_duration(mp4), mp4.with_suffix(".chapters.txt"), mp4.with_suffix(".transcript.txt")
-    )
+    written = write_text_files(chapters, timeline, duration, mp4.with_suffix(".chapters.txt"), mp4.with_suffix(".transcript.txt"))
     subtitles = mp4.with_suffix(".srt")
     subtitles.write_text(srt_text(timeline))
     return [*written, subtitles]
