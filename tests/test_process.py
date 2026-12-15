@@ -1,0 +1,428 @@
+import csv
+import json
+import os
+import shutil
+import sys
+from pathlib import Path
+
+import numpy as np
+import pytest
+import soundfile as sf
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "voice_kit"))
+
+import process  # noqa: E402
+
+SR = 8000
+WORDS = "red green blue pink gold grey plum teal one two three four".split()
+SLURRED = {"red": "bread", "pink": "drink"}
+SPOKEN = [*WORDS, *(f"{w}." for w in WORDS), *(f"{w}~" for w in SLURRED)]
+
+
+def recording(path, text):
+    parts = [np.zeros(SR)]
+    for word in text.split():
+        parts += [np.full(int(0.4 * SR), (SPOKEN.index(word) + 1) / 100), np.zeros(int(0.2 * SR))]
+        if word.endswith((".", "~")):
+            parts.append(np.zeros(SR))
+    sf.write(path, np.concatenate([*parts, np.zeros(SR)]), SR, subtype="PCM_24")
+
+
+def heard_in(path):
+    audio, sr = sf.read(path)
+    is_clip = path.parent.name in (".takes", "clips")
+    edges = np.flatnonzero(np.diff(np.concatenate([[0], audio > 0.005, [0]])))
+    tokens = []
+    for start, end in zip(edges[::2], edges[1::2]):
+        word = SPOKEN[round(audio[start] * 100) - 1]
+        if word.endswith("~"):
+            word = SLURRED[word[:-1]] if is_clip else word[:-1]
+        tokens.append({"text": f" {word}", "t_dtw": int(end / sr * 100)})
+    return {"transcription": [{"text": "".join(t["text"] for t in tokens), "tokens": tokens}]}
+
+
+class Kit:
+    def __init__(self, root, monkeypatch):
+        self.root, self.whisper, self.denoised = root, [], []
+        for name in ("sessions", "cleaned", "clips"):
+            (root / name).mkdir()
+            monkeypatch.setattr(process, name.upper(), root / name)
+        self.source = root / "source.py"
+        self.source.write_text("1")
+        monkeypatch.setattr(process, "SOURCES", [self.source])
+        monkeypatch.setattr(process, "run_whisper", self.run_whisper)
+        monkeypatch.setattr(process.subprocess, "run", self.run_tool)
+
+    def run_whisper(self, wavs):
+        if wavs:
+            self.whisper.append([f"{w.parent.name}/{w.name}" for w in wavs])
+        return [heard_in(w) for w in wavs]
+
+    def run_tool(self, cmd, **_):
+        if cmd[0] == "ffmpeg":
+            shutil.copyfile(cmd[cmd.index("-i") + 1], cmd[-1])
+            return
+        out = Path(cmd[cmd.index("-o") + 1])
+        out.mkdir()
+        shutil.copyfile(cmd[-1], out / Path(cmd[-1]).name)
+        self.denoised.append(Path(cmd[-1]).name)
+
+    def session(self, name, sentences=(), part=None, **free):
+        folder = self.root / "sessions" / name
+        folder.mkdir(exist_ok=True)
+        lines = [f"{i}. {text}" for i, text in enumerate(sentences, 1)]
+        (folder / "script.md").write_text("\n".join(["## Part 1", *lines]))
+        if part:
+            recording(folder / "part1.wav", part)
+        for stem, text in free.items():
+            recording(folder / f"{stem}.wav", text)
+        return folder
+
+    def run(self, *args):
+        self.whisper, self.denoised = [], []
+        process.main(list(args))
+        return self.rows()
+
+    def rows(self):
+        with open(self.root / "clips" / "manifest.csv") as f:
+            return list(csv.DictReader(f))
+
+    def manifest(self):
+        return (self.root / "clips" / "manifest.csv").read_bytes()
+
+    def clips(self):
+        return {p.name for p in (self.root / "clips").iterdir()} - {"manifest.csv"}
+
+    def cache(self, name):
+        return self.root / "cleaned" / name / "rows.json"
+
+    def heard(self, name):
+        return heard_in(self.root / "clips" / name)["transcription"][0]["text"].split()
+
+
+@pytest.fixture
+def kit(tmp_path, monkeypatch):
+    return Kit(tmp_path, monkeypatch)
+
+
+def statuses(rows):
+    return [(r["id"], r["status"], r["takes"], r["file"]) for r in rows]
+
+
+def test_rows_keep_script_then_free_talk_order_and_columns(kit):
+    kit.session(
+        "02_a",
+        ["red green blue", "gold grey plum teal", "one two three"],
+        "red green blue. one two three.",
+        freetalk_x="gold grey plum teal.",
+    )
+    rows = kit.run()
+    assert list(rows[0]) == process.COLUMNS
+    assert statuses(rows) == [
+        ("02_s01", "OK", "1", "02_s01.wav"),
+        ("02_s02", "MISSING", "0", ""),
+        ("02_s03", "OK", "1", "02_s03.wav"),
+        ("02_fx01", "FREE", "1", "02_fx01.wav"),
+    ]
+    assert kit.clips() == {"02_s01.wav", "02_s03.wav", "02_fx01.wav"}
+    assert [len(call) for call in kit.whisper] == [2, 3]
+
+
+def test_unchanged_session_is_not_processed_again(kit, capsys):
+    kit.session("02_a", ["red green blue", "gold grey plum teal"], "red green blue.")
+    kit.run()
+    before, first = kit.manifest(), capsys.readouterr().out
+    kit.run()
+    assert kit.manifest() == before
+    assert kit.whisper == [] and kit.denoised == []
+    assert capsys.readouterr().out == "02_a: unchanged, 2 clips reused (fresh=1 rebuilds them)\n" + first
+
+
+def test_only_an_added_session_is_processed(kit):
+    kit.session("02_a", ["red green blue"], "red green blue.")
+    first = kit.run()
+    kit.session("03_b", ["one two three"], "one two three.")
+    rows = kit.run()
+    assert rows[:1] == first
+    assert [r["id"] for r in rows] == ["02_s01", "03_s01"]
+    assert kit.denoised == ["part1.wav"]
+    assert kit.whisper == [["03_b/part1.wav"], [".takes/0000_0.wav"]]
+
+
+def test_failed_takes_are_retried_in_one_call_per_round(kit):
+    part = "red green blue. red~ green blue. pink grey gold. pink~ grey gold. one two three."
+    kit.session("02_a", ["red green blue", "pink grey gold", "one two three"], part)
+    rows = kit.run()
+    assert statuses(rows) == [
+        ("02_s01", "OK", "2", "02_s01.wav"),
+        ("02_s02", "OK", "2", "02_s02.wav"),
+        ("02_s03", "OK", "1", "02_s03.wav"),
+    ]
+    assert kit.whisper[1:] == [[".takes/0000_0.wav", ".takes/0001_0.wav", ".takes/0002_0.wav"], [".takes/0000_1.wav", ".takes/0001_1.wav"]]
+    assert kit.heard("02_s01.wav") == ["red", "green", "blue."]
+    assert not (kit.root / "cleaned" / "02_a" / ".takes").exists()
+
+
+def test_last_take_is_kept_when_none_matches(kit):
+    kit.session("02_a", ["red green blue"], "red~ green blue. red~ green blue.")
+    rows = kit.run()
+    assert statuses(rows) == [("02_s01", "CHECK", "2", "02_s01.wav")]
+    assert rows[0]["heard"] == "bread green blue."
+    assert len(kit.whisper) == 3
+
+
+def test_fresh_rebuilds_every_session_without_denoising(kit):
+    kit.session("02_a", ["red green blue"], "red green blue.")
+    kit.run()
+    before = kit.manifest()
+    kit.run("--fresh")
+    assert len(kit.whisper) == 2 and kit.denoised == []
+    assert kit.manifest() == before
+
+
+def change_script(kit, folder):
+    (folder / "script.md").write_text("## Part 1\n1. red green blue\n2. one two three")
+
+
+def change_recording(kit, folder):
+    recording(folder / "part1.wav", "red green blue. one two three.")
+
+
+def change_code(kit, folder):
+    kit.source.write_text("2")
+
+
+def delete_clip(kit, folder):
+    (kit.root / "clips" / "02_s01.wav").unlink()
+
+
+def overwrite_clip(kit, folder):
+    recording(kit.root / "clips" / "02_s01.wav", "teal")
+
+
+def delete_cleaned(kit, folder):
+    (kit.root / "cleaned" / "02_a" / "part1.wav").unlink()
+
+
+def corrupt_cache(kit, folder):
+    kit.cache("02_a").write_text('{"key": {"code"')
+
+
+def empty_cache(kit, folder):
+    kit.cache("02_a").write_text("[]")
+
+
+def cache_without_rows(kit, folder):
+    data = json.loads(kit.cache("02_a").read_text())
+    kit.cache("02_a").write_text(json.dumps(data | {"rows": [], "clips": data["clips"]}))
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        change_script,
+        change_recording,
+        change_code,
+        delete_clip,
+        overwrite_clip,
+        delete_cleaned,
+        corrupt_cache,
+        empty_cache,
+        cache_without_rows,
+    ],
+)
+def test_changes_rebuild_only_their_session(kit, change):
+    folder = kit.session("02_a", ["red green blue"], "red green blue.")
+    kit.session("03_b", ["one two three"], "one two three.")
+    kit.run()
+    change(kit, folder)
+    rows = kit.run()
+    assert kit.whisper[0] == ["02_a/part1.wav"]
+    assert len(kit.whisper) == (4 if change is change_code else 2)
+    assert rows[0]["status"] == "OK"
+    assert kit.heard("02_s01.wav") == ["red", "green", "blue."]
+    kit.run()
+    assert kit.whisper == []
+
+
+def test_other_whisper_model_rebuilds(kit, monkeypatch):
+    kit.session("02_a", ["red green blue"], "red green blue.")
+    kit.run()
+    monkeypatch.setattr(process, "WHISPER_MODEL", Path("other.bin"))
+    kit.run()
+    assert len(kit.whisper) == 2
+
+
+def test_replaced_recording_with_an_older_time_is_denoised_again(kit):
+    folder = kit.session("02_a", ["red green blue", "one two three"], "red green blue.")
+    kit.run()
+    recording(folder / "part1.wav", "one two three.")
+    os.utime(folder / "part1.wav", (1, 1))
+    rows = kit.run()
+    assert kit.denoised == ["part1.wav"]
+    assert [r["status"] for r in rows] == ["MISSING", "OK"]
+
+
+@pytest.mark.parametrize("failing_call", [1, 2])
+def test_interrupted_rebuild_leaves_the_old_clips_and_is_rebuilt_next_time(kit, monkeypatch, failing_call):
+    folder = kit.session("02_a", ["red green blue"], "red green blue.")
+    kit.run()
+    before, clip = kit.manifest(), (kit.root / "clips" / "02_s01.wav").read_bytes()
+    recording(folder / "part1.wav", "red green blue. red green blue.")
+    calls = []
+
+    def interrupted(wavs):
+        calls.append(wavs)
+        if len(calls) == failing_call:
+            raise KeyboardInterrupt
+        return kit.run_whisper(wavs)
+
+    with monkeypatch.context() as m:
+        m.setattr(process, "run_whisper", interrupted)
+        with pytest.raises(KeyboardInterrupt):
+            process.main([])
+    assert kit.manifest() == before
+    assert (kit.root / "clips" / "02_s01.wav").read_bytes() == clip
+    assert kit.run()[0]["takes"] == "2"
+
+
+def test_interruption_in_a_later_session_never_pairs_old_text_with_new_audio(kit, monkeypatch):
+    first = kit.session("02_a", ["red green blue", "one two three"], "red green blue. one two three.")
+    second = kit.session("03_b", ["gold grey plum"], "gold grey plum.")
+    kit.run()
+    (first / "script.md").write_text("## Part 1\n1. one two three\n2. red green blue")
+    (second / "script.md").write_text("## Part 1\n2. gold grey plum")
+
+    def interrupted(wavs):
+        if any("03_b" in str(w) for w in wavs):
+            raise KeyboardInterrupt
+        return kit.run_whisper(wavs)
+
+    with monkeypatch.context() as m:
+        m.setattr(process, "run_whisper", interrupted)
+        with pytest.raises(KeyboardInterrupt):
+            process.main([])
+    assert kit.heard("02_s01.wav") == ["one", "two", "three."]
+    assert [r["id"] for r in kit.rows()] == ["03_s01"]
+    rows = kit.run()
+    assert [(r["id"], r["text"]) for r in rows] == [("02_s01", "one two three"), ("02_s02", "red green blue"), ("03_s02", "gold grey plum")]
+
+
+def test_manifest_from_before_the_tone_columns_survives_an_interruption(kit, monkeypatch):
+    kit.session("02_a", ["red green blue"], "red green blue.")
+    (kit.root / "clips" / "manifest.csv").write_text("id,file,text\n02_s01,02_s01.wav,old\n09_s01,09_s01.wav,other\n")
+    with monkeypatch.context() as m:
+        m.setattr(process.shutil, "move", lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))
+        with pytest.raises(KeyboardInterrupt):
+            process.main([])
+    assert kit.rows() == [{"id": "09_s01", "file": "09_s01.wav", "text": "other"}]
+
+
+@pytest.mark.parametrize(
+    "damage", [b"id,file,text\n02_s01,02_s01.wav,a,extra,cells\n09_s01,09_s01.wav,b,extra\n", b"id,file\n\xff\xfe,x\n", b""]
+)
+def test_a_damaged_manifest_is_replaced(kit, damage):
+    kit.session("02_a", ["red green blue"], "red green blue.")
+    expected = kit.run()
+    (kit.root / "clips" / "manifest.csv").write_bytes(damage)
+    assert kit.run("--fresh") == expected
+    aside = kit.root / "clips" / "manifest.unreadable.csv"
+    assert aside.exists() == (b"\xff" in damage)
+    assert not aside.exists() or aside.read_bytes() == damage
+
+
+def test_interruption_while_clips_are_replaced_is_rebuilt_next_time(kit, monkeypatch):
+    kit.session("02_a", ["red green blue", "one two three"], "red green blue. one two three.")
+    before = kit.run()
+    moved = []
+
+    def interrupted(src, dst):
+        if moved:
+            raise KeyboardInterrupt
+        moved.append(dst)
+        os.replace(src, dst)
+
+    with monkeypatch.context() as m:
+        m.setattr(process.shutil, "move", interrupted)
+        with pytest.raises(KeyboardInterrupt):
+            process.main(["--fresh"])
+    assert kit.run() == before
+    assert len(kit.whisper) == 2
+
+
+def test_interrupted_denoise_leaves_no_cleaned_file(kit, monkeypatch):
+    folder = kit.session("02_a", ["red green blue"], "red green blue.")
+
+    def interrupted(cmd, **_):
+        kit.run_tool(cmd)
+        if cmd[0] == "ffmpeg" and "pcm_s24le" in cmd:
+            raise KeyboardInterrupt
+
+    with monkeypatch.context() as m:
+        m.setattr(process.subprocess, "run", interrupted)
+        with pytest.raises(KeyboardInterrupt):
+            process.main([])
+    assert not (kit.root / "cleaned" / "02_a" / "part1.wav").exists()
+    assert folder.exists() and kit.run()[0]["status"] == "OK"
+
+
+def test_clips_a_session_no_longer_makes_are_retired(kit):
+    folder = kit.session("02_a", ["red green blue", "one two three"], "red green blue. one two three.")
+    kit.session("03_b", ["one two three"], "one two three.")
+    kit.run()
+    (kit.root / "clips" / "mine.wav").write_bytes(b"x")
+    (folder / "script.md").write_text("## Part 1\n1. red green blue")
+    kit.run()
+    assert kit.clips() == {"02_s01.wav", "03_s01.wav", "mine.wav"}
+    assert [p.name for p in (kit.root / "cleaned" / "02_a" / "retired").iterdir()] == ["02_s02.wav"]
+
+
+def test_retiring_the_same_name_again_keeps_both_clips(kit):
+    folder = kit.session("02_a", ["red green blue"], "red green blue. one two three. gold grey plum.")
+    for dropped in ("one two three", "gold grey plum"):
+        (folder / "script.md").write_text(f"## Part 1\n1. red green blue\n2. {dropped}")
+        kit.run()
+        (folder / "script.md").write_text("## Part 1\n1. red green blue")
+        kit.run()
+    retired = kit.root / "cleaned" / "02_a" / "retired"
+    heard = {p.name: heard_in(p)["transcription"][0]["text"].split() for p in retired.iterdir()}
+    assert heard == {"02_s02.wav": ["one", "two", "three."], "02_s02_2.wav": ["gold", "grey", "plum."]}
+
+
+def test_clips_are_retired_when_no_session_has_rows_left(kit):
+    folder = kit.session("02_a", ["red green blue"], "red green blue.")
+    kit.run()
+    (folder / "script.md").write_text("")
+    assert kit.run() == []
+    assert kit.clips() == set()
+    assert (kit.root / "cleaned" / "02_a" / "retired" / "02_s01.wav").exists()
+
+
+def test_removed_recording_drops_its_rows(kit):
+    folder = kit.session("02_a", ["red green blue"], "red green blue.", freetalk_x="gold grey plum teal.")
+    kit.run()
+    (folder / "freetalk_x.wav").unlink()
+    assert [r["id"] for r in kit.run()] == ["02_s01"]
+    assert kit.clips() == {"02_s01.wav"}
+
+
+def test_sessions_sharing_a_number_never_lose_or_mix_clips(kit, capsys):
+    kit.session("02_a", ["red green blue"], "red green blue.")
+    folder = kit.session("02_b", ["one two three", "gold grey plum"], "one two three. gold grey plum.")
+    kit.run()
+    assert "02_a and 02_b write the same clip names" in capsys.readouterr().out
+    kit.run()
+    assert kit.heard("02_s01.wav") == ["one", "two", "three."]
+    (folder / "script.md").write_text("## Part 1\n2. gold grey plum")
+    kit.run()
+    assert kit.heard("02_s01.wav") == ["red", "green", "blue."]
+
+
+def test_unrecorded_session_is_reported_every_time(kit, capsys):
+    kit.session("02_a", ["red green blue"], "red green blue.")
+    kit.session("03_b", ["one two three"])
+    kit.run()
+    capsys.readouterr()
+    kit.run()
+    assert "03_b/part1.wav: not recorded yet\n" in capsys.readouterr().out
+    assert kit.whisper == []
