@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.18.0 (2026-12-16)
+
 ### Chapters, transcripts and subtitles with every video
 - Every finished video now comes with a YouTube-ready chapter list, a transcript and subtitles made from its script (#66). `make render` writes `output/<n>.chapters.txt`, `output/<n>.transcript.txt` and `output/<n>.srt` next to the mp4 (Manim and Remotion); `make voiceover` adds `chapters.txt` and `transcript.txt` to `output/<n>/`.
 - Chapters come from `##` headings in `script.md`, or from the new `self.chapter("Title")` in a Manim scene. A single warning says which of YouTube's rules they break (at least 3 chapters, each at least 10 s); it never fails the render. A script without chapters gets no chapter file and no warning.
