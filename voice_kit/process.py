@@ -380,7 +380,7 @@ def job_row(session, job):
 
 def write_manifest(rows, columns=COLUMNS):
     out = io.StringIO()
-    writer = csv.DictWriter(out, fieldnames=columns)
+    writer = csv.DictWriter(out, fieldnames=columns, extrasaction="ignore")
     writer.writeheader()
     writer.writerows(rows)
     write_atomic(CLIPS / "manifest.csv", out.getvalue())
@@ -390,9 +390,15 @@ def drop_from_manifest(names):
     path = CLIPS / "manifest.csv"
     if not path.exists():
         return
-    with open(path, encoding="utf-8", newline="") as f:
-        reader = csv.DictReader(f)
-        rows, columns = list(reader), reader.fieldnames
+    try:
+        with open(path, encoding="utf-8", newline="") as f:
+            reader = csv.DictReader(f)
+            rows, columns = list(reader), reader.fieldnames
+    except (UnicodeDecodeError, csv.Error):
+        aside = path.with_name("manifest.unreadable.csv")
+        os.replace(path, aside)
+        print(f"warning: couldn't read manifest.csv, so it's now {aside.name} and a new one is being written")
+        return
     kept = [row for row in rows if row.get("file") not in names]
     if len(kept) < len(rows):
         write_manifest(kept, columns)

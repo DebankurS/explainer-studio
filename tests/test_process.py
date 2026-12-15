@@ -318,6 +318,19 @@ def test_manifest_from_before_the_tone_columns_survives_an_interruption(kit, mon
     assert kit.rows() == [{"id": "09_s01", "file": "09_s01.wav", "text": "other"}]
 
 
+@pytest.mark.parametrize(
+    "damage", [b"id,file,text\n02_s01,02_s01.wav,a,extra,cells\n09_s01,09_s01.wav,b,extra\n", b"id,file\n\xff\xfe,x\n", b""]
+)
+def test_a_damaged_manifest_is_replaced(kit, damage):
+    kit.session("02_a", ["red green blue"], "red green blue.")
+    expected = kit.run()
+    (kit.root / "clips" / "manifest.csv").write_bytes(damage)
+    assert kit.run("--fresh") == expected
+    aside = kit.root / "clips" / "manifest.unreadable.csv"
+    assert aside.exists() == (b"\xff" in damage)
+    assert not aside.exists() or aside.read_bytes() == damage
+
+
 def test_interruption_while_clips_are_replaced_is_rebuilt_next_time(kit, monkeypatch):
     kit.session("02_a", ["red green blue", "one two three"], "red green blue. one two three.")
     before = kit.run()
