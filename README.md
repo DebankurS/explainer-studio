@@ -241,7 +241,7 @@ Two more engines, **Orpheus 3B** (LoRA fine-tuning) and **Dia 1.6B** (zero-shot 
 | `make voiceover video=<n> [publish=1] [keep=1]` | voice-over track, timeline with word times, subtitles, and word-level captions (a voice-over video's `.work/<n>/` is then deleted unless `keep=1`) |
 | `make session name=<n> [packs=… talk=…]` | new recording session script: mostly free-talk prompts plus short packs |
 | `make record session=<n> take=<id>` | record one take from your mic: live meter, then a quality check that blocks takes too noisy to clean (`check=1` checks an existing file) |
-| `make voice-process` | recording sessions → training clips |
+| `make voice-process` | recording sessions → training clips; unchanged sessions are skipped (`fresh=1` rebuilds them all) |
 | `make train version=v2 [epochs=300]` | fine-tune your voice on the GPU host (runs in the background) |
 | `make train-status version=v2` | GPU usage, progress, saved checkpoints |
 | `make train-eval version=v2 ckpts="1800 3000"` | export and score checkpoints, then copy the samples back |

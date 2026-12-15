@@ -2,7 +2,7 @@
 
 Follow this when recording, processing, training, evaluating or deploying a voice. The steps and commands are in `voice_kit/README.md` → "Improving your voice model"; read that first. This file holds only what an agent has to do differently.
 
-- Recording: `make session name=<NN_name>` creates `voice_kit/sessions/<NN_name>/`, `make record session=<NN_name> take=<id>` records a take, and `make voice-process` turns all sessions into `voice_kit/clips/`.
+- Recording: `make session name=<NN_name>` creates `voice_kit/sessions/<NN_name>/`, `make record session=<NN_name> take=<id>` records a take, and `make voice-process` turns sessions into `voice_kit/clips/`, skipping unchanged ones (`fresh=1` rebuilds all of them).
 
 ## Recording a session with the user
 
