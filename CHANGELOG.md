@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## 0.17.3 (2026-12-12)
+
+### Chatterbox narration with untagged reference clips
+- Chatterbox narration no longer stops with `AttributeError: module 'numpy' has no attribute 'trapezoid'` when a reference clip in `voice_kit/clips/manifest.csv` has no `tone` value (#77). The tone check in `voice_kit/take_check.py` integrates with `scipy.integrate.trapezoid`, which works on the NumPy 1.26 that the Chatterbox environment resolves, instead of `np.trapezoid`, which needs NumPy 2. The measured values are identical.
+
 ## 0.17.2 (2026-12-11)
 
 ### Pronunciations
