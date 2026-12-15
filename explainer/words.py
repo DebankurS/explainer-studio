@@ -119,10 +119,6 @@ def heard_words(data, wav):
     return heard
 
 
-def transcribe(wav):
-    return heard_words(run_whisper([wav])[0], wav)
-
-
 def transcribe_to_cache(wavs, progress=None):
     wavs = [Path(w) for w in wavs]
     results = run_whisper(wavs, progress)

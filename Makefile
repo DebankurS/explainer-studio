@@ -63,7 +63,7 @@ help:
 	@echo "  make session name=02_general [packs=\"core numbers\"] [talk=4]   new recording session (mostly free talk)"
 	@echo "  make record session=02_general take=<id> [mic=change]   record one take with live meter + quality check (e.g. part1, freetalk_story)"
 	@echo "  make record session=02_general take=<id> check=1        check an existing take (e.g. one recorded in another app)"
-	@echo "  make voice-process                 recording sessions -> clips"
+	@echo "  make voice-process [fresh=1]       recording sessions -> clips; unchanged sessions are skipped (fresh=1 rebuilds them all)"
 	@echo "  make train version=v2 [epochs=300] sync clips + start fine-tuning in the background"
 	@echo "  make train-status version=v2       GPU usage, latest update, saved checkpoints"
 	@echo "  make train-eval version=v2 ckpts=\"1800 2400 3000\" [refs=02_s02+02_s05]   export + score; samples copied to voice_kit/generated/eval/"
@@ -154,7 +154,7 @@ ifeq ($(IS_REMOTION),)
 endif
 
 voice-process:
-	uv run python voice_kit/process.py
+	uv run python voice_kit/process.py $(if $(fresh),--fresh,)
 
 lint:
 	uv run ruff check .

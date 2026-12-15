@@ -1,6 +1,14 @@
+import argparse
 import csv
 import difflib
+import functools
+import hashlib
+import io
+import itertools
+import json
+import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -8,17 +16,20 @@ from pathlib import Path
 
 import numpy as np
 import soundfile as sf
+import take_check
 from take_check import TONE_ENFORCED, measure_tone
 
-from explainer.words import WHISPER_MODEL
-from explainer.words import transcribe as transcribe_timed
+import explainer.words
+from explainer.words import WHISPER_MODEL, heard_words, parse_text, run_whisper
 
 ROOT = Path(__file__).resolve().parent
 SESSIONS = ROOT / "sessions"
 CLEANED = ROOT / "cleaned"
 CLIPS = ROOT / "clips"
 DEEP_FILTER = ROOT / "tools" / "deep-filter"
+SOURCES = [Path(__file__), Path(take_check.__file__), Path(explainer.words.__file__)]
 MATCH_THRESHOLD = 0.6
+COLUMNS = ["id", "session", "status", "score", "takes", "duration", "tone", "tone_db", "file", "text", "heard"]
 
 
 def load_script(path):
@@ -141,27 +152,31 @@ def clip_matches(expected, heard, threshold=0.95):
     return False
 
 
-def denoise(src, dst):
-    if dst.exists() and dst.stat().st_mtime >= src.stat().st_mtime:
+def denoise(src, dst, replaced=False):
+    if not replaced and dst.exists() and dst.stat().st_mtime >= src.stat().st_mtime:
         return
+    partial = dst.with_name(f"{dst.stem}.partial.wav")
     dst.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as tmp:
         f32 = Path(tmp) / src.name
         subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(src), "-c:a", "pcm_f32le", str(f32)], check=True)
         subprocess.run([str(DEEP_FILTER), "-D", "-o", str(Path(tmp) / "out"), str(f32)], check=True, capture_output=True)
-        subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(Path(tmp) / "out" / src.name), "-c:a", "pcm_s24le", str(dst)], check=True)
+        subprocess.run(
+            ["ffmpeg", "-v", "error", "-y", "-i", str(Path(tmp) / "out" / src.name), "-c:a", "pcm_s24le", str(partial)], check=True
+        )
+    os.replace(partial, dst)
 
 
-def transcribe_words(wav):
+def script_words(heard):
     words = []
-    for text, t0, t1 in transcribe_timed(wav):
+    for text, t0, t1 in heard:
         words.extend({"w": w, "t0": t0, "t1": t1} for w in norm_words(text))
     return words
 
 
-def free_sentences(wav):
+def free_sentences(heard):
     sentences, current = [], []
-    for text, t0, t1 in transcribe_timed(wav):
+    for text, t0, t1 in heard:
         current.append((text, t0, t1))
         if text.rstrip("\"')").endswith((".", "?", "!")):
             sentences.append(current)
@@ -169,19 +184,6 @@ def free_sentences(wav):
     if current:
         sentences.append(current)
     return [{"text": " ".join(w[0] for w in words), "t0": words[0][1], "t1": words[-1][2]} for words in sentences]
-
-
-def transcribe_text(wav):
-    with tempfile.TemporaryDirectory() as tmp:
-        w16 = Path(tmp) / "a.wav"
-        subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(wav), "-ar", "16000", "-ac", "1", str(w16)], check=True)
-        out = subprocess.run(
-            ["whisper-cli", "-m", str(WHISPER_MODEL), "-f", str(w16), "-l", "en", "-nf", "-nt", "-np"],
-            check=True,
-            capture_output=True,
-            text=True,
-        ).stdout
-    return " ".join(out.split())
 
 
 def quiet_gap(audio, sr, lo, hi):
@@ -248,111 +250,220 @@ def clip_prefix(session):
     return "" if session.name.startswith("01") else session.name.split("_")[0] + "_"
 
 
-def process_session(session):
-    prefix = clip_prefix(session)
-    rows = []
+def scripted_parts(session):
     script = session / "script.md"
-    for part, sentences in sorted(load_script(script).items()) if script.exists() else []:
-        src = session / f"part{part}.wav"
-        if not src.exists():
-            print(f"{session.name}/part{part}.wav: not recorded yet")
+    parts = sorted(load_script(script).items()) if script.exists() else []
+    return [(session / f"part{part}.wav", sentences) for part, sentences in parts]
+
+
+def file_stat(path):
+    try:
+        info = path.stat()
+    except OSError:
+        return None
+    return [info.st_size, info.st_mtime_ns]
+
+
+def code_hash():
+    return hashlib.sha256(b"".join(hashlib.sha256(path.read_bytes()).digest() for path in SOURCES)).hexdigest()
+
+
+def session_key(session, code):
+    script = session / "script.md"
+    recordings = sorted([*session.glob("part*.wav"), *session.glob("freetalk*.wav")])
+    return dict(
+        code=code,
+        model=WHISPER_MODEL.name,
+        script=hashlib.sha256(script.read_bytes()).hexdigest() if script.exists() else None,
+        recordings={path.name: file_stat(path) for path in recordings},
+    )
+
+
+def write_atomic(path, text):
+    partial = path.with_name(f".{path.name}.partial")
+    partial.write_text(text, encoding="utf-8", newline="")
+    os.replace(partial, path)
+
+
+def load_cache(session):
+    try:
+        cache = json.loads((CLEANED / session.name / "rows.json").read_text(encoding="utf-8"))
+        dicts = (cache["key"], cache["key"]["recordings"], cache["cleaned"], cache["clips"])
+        files = {row["file"] for row in cache["rows"] if set(row) == set(COLUMNS) and row["file"]}
+        complete = all(set(row) == set(COLUMNS) for row in cache["rows"]) and files == set(cache["clips"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    return cache if complete and all(isinstance(d, dict) for d in dicts) else None
+
+
+def unchanged(session, cache, key):
+    return (
+        cache["key"] == key
+        and all(file_stat(CLEANED / session.name / name) == stat for name, stat in cache["cleaned"].items())
+        and all(file_stat(CLIPS / name) == stat for name, stat in cache["clips"].items())
+    )
+
+
+def scripted_jobs(session, recording, sentences, heard):
+    words = script_words(heard)
+    for num, text in sentences:
+        takes = find_takes(norm_words(text), words)
+        yield dict(
+            id=f"{clip_prefix(session)}s{num:02d}",
+            text=text,
+            recording=recording,
+            takes=[(round(score, 3), functools.partial(trim_clip, words=words, s=s, e=e)) for score, s, e in takes],
+            threshold=0.95,
+            status="OK",
+        )
+
+
+def free_jobs(session, recording, audio, sr, heard):
+    tag = recording.stem.removeprefix("freetalk").strip("_")
+    for k, seg in enumerate(free_sentences(heard), 1):
+        t0 = quiet_gap(audio, sr, seg["t0"] - 0.2, seg["t0"] + 0.6)
+        t1 = quiet_gap(audio, sr, seg["t1"] - 0.2, seg["t1"] + 0.5)
+        if not 2.0 <= t1 - t0 <= 12.0:
             continue
-        dst = CLEANED / session.name / src.name
-        denoise(src, dst)
-        audio, sr = sf.read(dst)
-        words = transcribe_words(dst)
-        for num, text in sentences:
-            takes = find_takes(norm_words(text), words)
-            if not takes:
-                rows.append(
-                    dict(
-                        id=f"{prefix}s{num:02d}",
-                        session=session.name,
-                        status="MISSING",
-                        score=0,
-                        takes=0,
-                        duration=0,
-                        tone="",
-                        tone_db="",
-                        file="",
-                        text=text,
-                        heard="",
-                    )
-                )
-                continue
-            name = f"{prefix}s{num:02d}.wav"
-            for take in takes:
-                score, s, e = take
-                clip = trim_clip(audio, sr, words, s, e)
-                sf.write(CLIPS / name, clip, sr, subtype="PCM_24")
-                heard = transcribe_text(CLIPS / name)
-                if clip_matches(text, heard):
-                    break
-            tone_info = measure_tone(clip, sr)
-            words_ok = clip_matches(text, heard)
-            status = "TONE" if TONE_ENFORCED and words_ok and tone_info["tone"] == "block" else ("OK" if words_ok else "CHECK")
-            rows.append(
-                dict(
-                    id=name[:-4],
-                    session=session.name,
-                    status=status,
-                    score=round(score, 3),
-                    takes=len(takes),
-                    duration=round(len(clip) / sr, 2),
-                    tone=tone_info["tone"],
-                    tone_db="" if tone_info["tone_db"] is None else tone_info["tone_db"],
-                    file=name,
-                    text=text,
-                    heard=heard,
-                )
-            )
-    for free in sorted(f for f in session.glob("freetalk*.wav") if not f.stem.endswith(".prev")):
-        dst = CLEANED / session.name / free.name
-        denoise(free, dst)
-        audio, sr = sf.read(dst)
-        tag = free.stem.removeprefix("freetalk").strip("_")
-        for k, seg in enumerate(free_sentences(dst), 1):
-            t0 = quiet_gap(audio, sr, seg["t0"] - 0.2, seg["t0"] + 0.6)
-            t1 = quiet_gap(audio, sr, seg["t1"] - 0.2, seg["t1"] + 0.5)
-            if not 2.0 <= t1 - t0 <= 12.0:
-                continue
-            name = f"{prefix}f{tag}{k:02d}.wav"
-            clip = audio[int(t0 * sr) : int(t1 * sr)]
-            sf.write(CLIPS / name, clip, sr, subtype="PCM_24")
-            heard = transcribe_text(CLIPS / name)
-            tone_info = measure_tone(clip, sr)
-            words_ok = clip_matches(seg["text"], heard, threshold=0.9)
-            status = "TONE" if TONE_ENFORCED and words_ok and tone_info["tone"] == "block" else ("FREE" if words_ok else "CHECK")
-            rows.append(
-                dict(
-                    id=name[:-4],
-                    session=session.name,
-                    status=status,
-                    score=1.0,
-                    takes=1,
-                    duration=round(t1 - t0, 2),
-                    tone=tone_info["tone"],
-                    tone_db="" if tone_info["tone_db"] is None else tone_info["tone_db"],
-                    file=name,
-                    text=seg["text"],
-                    heard=heard,
-                )
-            )
-    return rows
+        yield dict(
+            id=f"{clip_prefix(session)}f{tag}{k:02d}",
+            text=seg["text"],
+            recording=recording,
+            takes=[(1.0, functools.partial(cut_span, t0=t0, t1=t1))],
+            threshold=0.9,
+            status="FREE",
+            duration=round(t1 - t0, 2),
+        )
 
 
-def main():
+def cut_span(audio, sr, t0, t1):
+    return audio[int(t0 * sr) : int(t1 * sr)]
+
+
+def verify_takes(jobs, folder):
+    for index, job in enumerate(jobs):
+        job["index"] = index
+    for attempt in itertools.count():
+        pending = [job for job in jobs if len(job["takes"]) > attempt and not job.get("matched")]
+        if not pending:
+            return
+        for recording, group in itertools.groupby(pending, key=lambda job: job["recording"]):
+            audio, sr = sf.read(recording)
+            for job in group:
+                job["score"], cut = job["takes"][attempt]
+                clip = cut(audio, sr)
+                job["clip"] = folder / f"{job['index']:04d}_{attempt}.wav"
+                sf.write(job["clip"], clip, sr, subtype="PCM_24")
+                job["seconds"] = round(len(clip) / sr, 2)
+                job["tone"] = measure_tone(clip, sr)
+        for job, data in zip(pending, run_whisper([job["clip"] for job in pending])):
+            job["heard"] = parse_text(data)
+            job["matched"] = clip_matches(job["text"], job["heard"], job["threshold"])
+
+
+def job_row(session, job):
+    row = dict(id=job["id"], session=session.name, takes=len(job["takes"]), text=job["text"])
+    if not job["takes"]:
+        return row | dict(status="MISSING", score=0, duration=0, tone="", tone_db="", file="", heard="")
+    tone, tone_db = job["tone"]["tone"], job["tone"]["tone_db"]
+    boomy = TONE_ENFORCED and job["matched"] and tone == "block"
+    return row | dict(
+        status="TONE" if boomy else (job["status"] if job["matched"] else "CHECK"),
+        score=job["score"],
+        duration=job.get("duration", job["seconds"]),
+        tone=tone,
+        tone_db="" if tone_db is None else tone_db,
+        file=f"{job['id']}.wav",
+        heard=job["heard"],
+    )
+
+
+def build_session(session, key, cache):
+    folder = CLEANED / session.name
+    known = cache["key"]["recordings"] if cache else key["recordings"]
+    parts = [(src, sentences) for src, sentences in scripted_parts(session) if src.exists()]
+    parts += [(src, None) for src in sorted(session.glob("freetalk*.wav")) if not src.stem.endswith(".prev")]
+    cleaned = [folder / src.name for src, _ in parts]
+    for (src, _), dst in zip(parts, cleaned):
+        denoise(src, dst, replaced=known.get(src.name) != key["recordings"].get(src.name))
+    takes = folder / ".takes"
+    shutil.rmtree(takes, ignore_errors=True)
+    takes.mkdir(parents=True)
+    try:
+        jobs = []
+        for (_, sentences), dst, data in zip(parts, cleaned, run_whisper(cleaned)):
+            audio, sr = sf.read(dst)
+            heard = heard_words(data, dst)
+            jobs += free_jobs(session, dst, audio, sr, heard) if sentences is None else scripted_jobs(session, dst, sentences, heard)
+        verify_takes(jobs, takes)
+        rows = [{column: row[column] for column in COLUMNS} for row in (job_row(session, job) for job in jobs)]
+        for job, row in zip(jobs, rows):
+            if row["file"]:
+                shutil.move(job["clip"], CLIPS / row["file"])
+    finally:
+        shutil.rmtree(takes, ignore_errors=True)
+    result = dict(
+        key=key,
+        cleaned={dst.name: file_stat(dst) for dst in cleaned},
+        clips={row["file"]: file_stat(CLIPS / row["file"]) for row in rows if row["file"]},
+        rows=rows,
+    )
+    write_atomic(folder / "rows.json", json.dumps(result, indent=1, ensure_ascii=False))
+    return result
+
+
+def retire_clips(session, old, new):
+    for name, stat in old["clips"].items():
+        if name not in new["clips"] and file_stat(CLIPS / name) == stat:
+            retired = CLEANED / session.name / "retired"
+            retired.mkdir(exist_ok=True)
+            shutil.move(CLIPS / name, retired / name)
+
+
+def write_manifest(rows):
+    out = io.StringIO()
+    writer = csv.DictWriter(out, fieldnames=COLUMNS)
+    writer.writeheader()
+    writer.writerows(rows)
+    write_atomic(CLIPS / "manifest.csv", out.getvalue())
+
+
+def warn_shared_prefixes(sessions):
+    for prefix, group in itertools.groupby(sorted(sessions, key=clip_prefix), key=clip_prefix):
+        names = [session.name for session in group]
+        if len(names) > 1:
+            print(f"warning: {' and '.join(names)} write the same clip names ({prefix}s01.wav, ...); give each session its own number")
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="Turn recording sessions into verified training clips")
+    parser.add_argument("--fresh", action="store_true", help="rebuild every session, even unchanged ones")
+    args = parser.parse_args(argv)
     CLIPS.mkdir(exist_ok=True)
-    rows = []
-    for session in sorted(p for p in SESSIONS.iterdir() if p.is_dir()):
-        rows += process_session(session)
+    sessions = sorted(p for p in SESSIONS.iterdir() if p.is_dir())
+    warn_shared_prefixes(sessions)
+    code = code_hash()
+    rows, rebuilt = [], []
+    for session in sessions:
+        for src, _ in scripted_parts(session):
+            if not src.exists():
+                print(f"{session.name}/{src.name}: not recorded yet")
+        key = session_key(session, code)
+        cache = load_cache(session)
+        if cache and not args.fresh and unchanged(session, cache, key):
+            print(f"{session.name}: unchanged, {len(cache['rows'])} clips reused (fresh=1 rebuilds them)")
+            rows += cache["rows"]
+            continue
+        result = build_session(session, key, cache)
+        rows += result["rows"]
+        if cache:
+            rebuilt.append((session, cache, result))
     if not rows:
         print("no clips found")
         return 0
-    with open(CLIPS / "manifest.csv", "w", newline="") as f:
-        writer = csv.DictWriter(f, fieldnames=list(rows[0].keys()))
-        writer.writeheader()
-        writer.writerows(rows)
+    write_manifest(rows)
+    for session, old, new in rebuilt:
+        retire_clips(session, old, new)
     for r in rows:
         tone_note = f"tone={r['tone']}" + (f"({r['tone_db']:+}dB)" if r["tone_db"] != "" else "") if r["tone"] else ""
         print(
