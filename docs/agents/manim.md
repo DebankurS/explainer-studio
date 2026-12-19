@@ -14,6 +14,7 @@ Follow this after the outline is approved (`AGENTS.md` → "Make a video"). It's
       line.cue("weights")
       self.play(TransformMatchingTex(scores, weights))
   ```
+- **A question to the viewer** (a `<!-- question: … -->` comment in `narration.md`) is `card = self.ask("Where do the weights come from?", ["They are fixed", "From each sentence"])`, after `self.clear_scene()`. It shows the question and lettered options, speaks only the question, then holds 3 s of silence (`think=` changes it). It returns the card, so the part that answers it can mark an option: `self.play(card[2].animate.set_color(GREEN))` is option B.
 - Keep the animation time inside a block shorter than the line (about 2.6 words per second).
 - `Text(..., disable_ligatures=True)` always, and `MathTex` for math (never Unicode subscripts in `Text`).
 - **Fonts:** text defaults to the bundled TeX Gyre Heros (a Helvetica clone). For other faces use `SERIF` (TeX Gyre Pagella, a Palatino clone) or `MONO` (JetBrains Mono NL) from `explainer.manim_style`, never a font name: a font that isn't installed is silently replaced, so the video would look different on another machine.

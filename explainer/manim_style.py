@@ -1,9 +1,27 @@
 import json
 import sys
+import textwrap
 from contextlib import contextmanager
 from pathlib import Path
 
-from manim import DefaultSectionType, FadeOut, MarkupText, MathTex, Scene, SingleStringMathTex, Tex, Text, config
+from manim import (
+    DOWN,
+    LEFT,
+    RIGHT,
+    UP,
+    DefaultSectionType,
+    FadeIn,
+    FadeOut,
+    LaggedStart,
+    MarkupText,
+    MathTex,
+    Scene,
+    SingleStringMathTex,
+    Tex,
+    Text,
+    VGroup,
+    config,
+)
 from manim.utils.exceptions import EndSceneEarlyException
 
 from explainer.formats import SAFE_AREAS, format_of, frame_size
@@ -28,6 +46,15 @@ register_fonts()
 Text.set_default(font=SANS)
 MarkupText.set_default(font=SANS)
 MIN_FONT_SIZE = 24
+
+
+def wrapped_text(text, width, font_size, **kwargs):
+    line = Text(text, font_size=font_size, disable_ligatures=True, **kwargs)
+    chars = int(len(text) * width / line.width) + 1 if line.width > width else 0
+    while line.width > width and chars > 1:
+        chars -= 1
+        line = Text(textwrap.fill(text, chars), font_size=font_size, disable_ligatures=True, **kwargs)
+    return line
 
 
 class Line(float):
@@ -108,6 +135,21 @@ class NarratedScene(Scene):
             self.wait(left)
         if self._drafted and number == self._drafted[1]:
             raise EndSceneEarlyException
+
+    def ask(self, question, options, think=3.0):
+        area = SAFE_AREAS[format_of(config.pixel_width, config.pixel_height)]
+        width = min(config.frame_width - area["left"] - area["right"], 11)
+        rows = []
+        for letter, option in zip("ABCDEF", options, strict=False):
+            label = Text(letter, font_size=36, weight="BOLD", disable_ligatures=True)
+            rows.append(VGroup(label, wrapped_text(option, width - 0.8, 36)).arrange(RIGHT, buff=0.4, aligned_edge=UP))
+        card = VGroup(wrapped_text(question, width, 48, weight="BOLD"), *rows).arrange(DOWN, buff=0.5, aligned_edge=LEFT)
+        card.move_to([(area["left"] - area["right"]) / 2, (area["bottom"] - area["top"]) / 2, 0])
+        with self.vo(question, pad=think):
+            self.play(FadeIn(card[0]), run_time=0.6)
+            self.play(LaggedStart(*[FadeIn(row, shift=0.2 * UP) for row in rows], lag_ratio=0.3), run_time=0.9)
+            self.add(card)
+        return card
 
     def clear_scene(self, run_time=0.8):
         mobs = list(self.mobjects)

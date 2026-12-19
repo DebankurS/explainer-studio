@@ -7,7 +7,10 @@ REPO="$(cd "$(dirname "$0")/.." && pwd)"
 DIR="$REPO/.work/$NAME"
 
 [[ "$NAME" =~ ^[a-z][a-z0-9_]*$ ]] || { echo "name must be lowercase letters, digits and underscores" >&2; exit 1; }
-[[ -e "$DIR" ]] && { echo ".work/$NAME already exists" >&2; exit 1; }
+if [[ -e "$DIR" ]]; then
+  others="$(find "$DIR" -mindepth 1 ! -name baseline.md ! -name narration.md ! -name .DS_Store)"
+  [[ -d "$DIR" && -z "$others" ]] || { echo ".work/$NAME already exists" >&2; exit 1; }
+fi
 [[ -e "$REPO/videos/$NAME" ]] && { echo "videos/$NAME already exists in the old layout: run make migrate" >&2; exit 1; }
 if [[ -z "$STYLE" ]]; then
   if [[ ! -t 0 ]]; then
@@ -26,7 +29,20 @@ if [[ -z "$STYLE" ]]; then
     *) echo "invalid choice" >&2; exit 1 ;;
   esac
 fi
+case "$STYLE" in
+  manim | voiceover) ;;
+  remotion) command -v npm > /dev/null || { echo "the remotion style needs Node.js 20.19+ (npm)" >&2; exit 1; } ;;
+  *) echo "style must be manim, voiceover or remotion" >&2; exit 1 ;;
+esac
 mkdir -p "$DIR"
+
+write_script() {
+  if [[ -f "$DIR/narration.md" ]]; then
+    mv "$DIR/narration.md" "$DIR/script.md"
+  else
+    sed -e "s/TITLE/$NAME/" "$REPO/templates/voiceover/script.md" > "$DIR/script.md"
+  fi
+}
 
 case "$STYLE" in
   manim)
@@ -39,16 +55,15 @@ case "$STYLE" in
     echo "  make render video=$NAME             # final 1080p in output/$NAME.mp4, then .work/$NAME/ is deleted (keep=1 keeps it)"
     ;;
   voiceover)
-    sed -e "s/TITLE/$NAME/" "$REPO/templates/voiceover/script.md" > "$DIR/script.md"
+    write_script
     echo "created .work/$NAME/script.md"
     echo "next:"
     echo "  make voiceover video=$NAME          # voiceover.wav + timeline.json + subtitles.srt in output/$NAME/, then .work/$NAME/ is deleted (keep=1 keeps it)"
     ;;
   remotion)
-    command -v npm > /dev/null || { rmdir "$DIR"; rmdir "$REPO/.work" 2> /dev/null || true; echo "the remotion style needs Node.js 20.19+ (npm)" >&2; exit 1; }
     cp -R "$REPO/templates/remotion/." "$DIR/"
     sed -i.bak "s/NAME/$NAME/g" "$DIR/package.json" && rm "$DIR/package.json.bak"
-    sed -e "s/TITLE/$NAME/" "$REPO/templates/voiceover/script.md" > "$DIR/script.md"
+    write_script
     mkdir -p "$DIR/public/fonts"
     cp "$REPO"/explainer/fonts/*.{otf,ttf} "$DIR/public/fonts/"
     (cd "$REPO" && npm install --no-fund --no-audit --loglevel=error)
@@ -59,6 +74,4 @@ case "$STYLE" in
     echo "  make draft video=$NAME              # quick low-res render"
     echo "  make render video=$NAME             # final 1080p in output/$NAME.mp4, then .work/$NAME/ is deleted (keep=1 keeps it)"
     ;;
-  *)
-    rmdir "$DIR"; rmdir "$REPO/.work" 2> /dev/null || true; echo "style must be manim, voiceover or remotion" >&2; exit 1 ;;
 esac

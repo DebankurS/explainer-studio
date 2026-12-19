@@ -16,12 +16,14 @@ The voice pipeline doesn't care how the visuals are made. Every style produces n
 
 | Folder | Holds | In git |
 |---|---|---|
-| `.work/<name>/` | hidden working files while you make a video: what you write (`script.md`, the Manim scene `.py`, Remotion's `src/`, `package.json` and config) and what's generated along the way (narration in `voice/`, word timings, Manim's `media/`, drafts, contact sheets in `sheets/`, `finish.log`, `timings.jsonl`, Remotion's `public/`) | no |
+| `.work/<name>/` | hidden working files while you make a video: what you write (`baseline.md` and `narration.md` when an agent plans the video, `script.md`, the Manim scene `.py`, Remotion's `src/`, `package.json` and config) and what's generated along the way (narration in `voice/`, word timings, Manim's `media/`, drafts, contact sheets in `sheets/`, `finish.log`, `timings.jsonl`, Remotion's `public/`) | no |
 | `output/` | finished results only: `<name>.mp4` (or `.vertical.mp4`, `.4k.mp4`, `.vertical.4k.mp4`) with its `.chapters.txt`, `.transcript.txt` and `.srt`, or `<name>/` for a voice-over | no |
 
 A video's working files are temporary. When its final render succeeds (`make render`, `make voiceover` for a voice-over video, or `make finish`), `.work/<name>/` is deleted and only the result in `output/` remains, so changing a finished video means making it again. Add `keep=1` to keep the working files while you're still iterating; a failed render deletes nothing. Drafts, `make narrate`, `make studio` and a Remotion video's `make voiceover` never delete anything.
 
 Narration in `.work/<name>/voice/` is the one expensive thing to regenerate. Remotion videos share one `node_modules/` at the repo root (an npm workspace over `.work/*`). Videos in the older `videos/` and `build/` folders move over with `make migrate`, which moves their files without regenerating any narration.
+
+`make new` also accepts a `.work/<name>/` that holds only `baseline.md` (what the viewer knows and wants) and `narration.md` (the written narration). It keeps the baseline, and for Remotion and voice-over `narration.md` becomes `script.md`.
 
 ## Manim style
 
@@ -42,6 +44,8 @@ make render video=my_topic
 
 `vo()` yields the line (a float of its duration in seconds). `line.cue("word")` waits until that word is spoken, and `line.at("word")` returns its time within the line; pass `2` for the second occurrence. Word times come from Whisper after `make narrate`, and are estimated before that.
 
+`self.ask("Question?", ["first option", "second option"])` shows a question with lettered options, speaks the question, then holds 3 s of silence (`think=` changes it). It returns the card, whose items are the question and then each option, so a later line can highlight the answer. The text wraps to fit landscape and vertical. The card stays on screen until you clear it.
+
 `self.chapter("Title")` starts a chapter at the current time; call it at the start of each chapter method.
 
 Each `vo()` block also checks the layout: text outside the safe area (0.5 units from each edge; a vertical video's is [smaller](#vertical-and-4k)), or with an effective `font_size` below 24, prints one `layout [...]` warning per line. Set `CHECK_LAYOUT = False` on the scene to silence it.
@@ -59,6 +63,7 @@ make render video=my_topic
 - `make new` copies `templates/remotion/` into `.work/my_topic/`, adds a `script.md`, and runs `npm install` at the repo root, which installs every Remotion video's packages into one shared `node_modules/`. It needs Node.js 20.19+.
 - `make voiceover` narrates `script.md` as in the voice-over style and writes `voiceover.wav`, `timeline.json`, `subtitles.srt` and `captions.json`, plus the bundled fonts, into `.work/my_topic/public/`, the project's public folder (`--public-dir`). Put your own images in `src/` and import them.
 - The `Video` composition loads `timeline.json` in `calculateMetadata`, sets its length from the narration, and places one `<Sequence>` per line. `src/scenes.tsx` maps a phrase from a line to the component that draws it; other lines get a word-by-word title. Scene props carry the line with times relative to the scene, and `cue(line, "word", fps)` returns a word's frame.
+- `asks(["first option", "second option"])` from `src/Question.tsx` makes a scene that shows its line as a question with lettered options. Put `[pause 3]` after the line in `script.md` to leave time to think. A project made before version 0.21.0 needs `src/Question.tsx` from `templates/remotion/`.
 - `make studio` runs Remotion Studio; `make draft` renders at quarter size to `.work/my_topic/draft.mp4` (`from=12 to=15` drafts only those narration lines, with their audio); `make render` writes `output/my_topic.mp4` with its [chapters, transcript and subtitles](#chapters-transcript-and-subtitles), then deletes `.work/my_topic/` (`keep=1` keeps it; add `where=remote` to render on the GPU host).
 - Remotion's licence: free for individuals and companies of up to 3 people; bigger companies need a paid licence.
 
