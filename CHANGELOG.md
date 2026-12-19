@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+## 0.21.0 (2026-12-19)
+
+### The agent asks before it writes
+- Making a video now starts with a conversation, one question per message (#92, #97): how the topic should be explained, described as what you'd see and hear, with a recommendation and no tool names; then 4 to 6 multiple-choice questions on what you already know, which you can skip. The agent describes the whole video back until you say yes, then picks Manim, Remotion or voice-over itself. For someone else or a general audience it states an assumed level instead. The result is saved in `.work/<n>/baseline.md`. The steps are in `docs/agents/baseline.md`.
+- The script is planned from that baseline (#93) and always written by a subagent, following `docs/agents/script.md`: one video built up from first principles, a one-line recap for what you know, most of the time on what you don't. You review the outline next to the baseline before any visuals are built.
+- False beliefs are stated and broken where they come up in the build-up, just before the right idea (#94).
+- `make new` accepts a `.work/<n>/` that holds only `baseline.md` and `narration.md`; for Remotion and voice-over, `narration.md` becomes `script.md`. An unknown `style=` is now refused before any folder is created.
+
+### Questions on screen
+- A video can put a question to the viewer, with lettered options and a few seconds of silence, before the part that answers it (#96): `self.ask(question, options)` in Manim, and `asks(options)` from `src/Question.tsx` in Remotion. Agents use it only where the topic benefits. **Remotion projects made before this version** need `src/Question.tsx` from `templates/remotion/`.
+
 ## 0.20.0 (2026-12-16)
 
 ### Faster `make voice-process`

@@ -135,7 +135,7 @@ Then record, train, and switch. See [Your voice](#your-voice).
 
 ## Use it with an AI agent
 
-The repo is set up for AI coding agents. [`AGENTS.md`](AGENTS.md), which Claude Code, Codex, Cursor, Gemini CLI, and others read automatically, holds the workflow every video shares (script, narration, hand-over) and points to a playbook for each style in [`docs/agents/`](docs/agents/): draft, frame check, then render, with a quality gate at each step.
+The repo is set up for AI coding agents. [`AGENTS.md`](AGENTS.md), which Claude Code, Codex, Cursor, Gemini CLI, and others read automatically, holds the workflow every video shares (planning, script, narration, hand-over) and points to a playbook for each style in [`docs/agents/`](docs/agents/): draft, frame check, then render, with a quality gate at each step.
 
 There are also two installable skills, packaged as a plugin for each agent: `make-explainer-video` and `record-voice-session` (recording your voice for a custom voice model). Install them the way your agent does:
 
@@ -152,7 +152,9 @@ On Claude Code versions before 2.1.275, add the marketplace first: `/plugin mark
 
 The plugin brings in both skills. Videos are still made in a clone of this repo (with `make setup` and `make models`), and the skills offer to clone it if you aren't in one.
 
-Then just ask. For example:
+Then just ask. You don't need to know how the videos are made: the agent asks, one question at a time, how you'd like the topic explained and what you already know, then describes the whole video back to you. Once you say yes, it writes a script that builds up from what you're missing and passes quickly over what you know. What you tell it stays in `.work/<n>/baseline.md`, which is git-ignored and deleted after the final render.
+
+For example:
 
 > *Make a 3-minute Manim explainer on how gradient descent works, for beginners. Show me the script before building the animations.*
 

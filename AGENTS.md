@@ -10,15 +10,11 @@ If `AGENTS.local.md` exists (machine-specific notes, git-ignored), read it first
 
 Work through these steps in order. Each 🔍 is a quality gate: a step is done only when its gate passes.
 
-1. **Plan the script.**
-   - **Style:** use the one the user named. Otherwise ask them to choose from the table in step 2, with a one-line recommendation for their topic; never pick silently.
-   - Decide the length, the audience and the format (landscape unless the user asks for vertical).
-   - Write the narration first: short paragraphs of 1–4 sentences, one idea each, conversational, about 150 words per minute.
-   - **Spell symbols the way they're spoken:** "W Q", "root d k", "x squared". The voice reads text literally.
-   - **Write names as they're written** ("vLLM", "KV", "GPU"), not letter by letter: spaced letters sound choppy.
-   - **Pronunciations are your job, not the user's,** and happen while you write the script: the user often runs narration and rendering alone, with no agent. `explainer/pronunciations.json` respells names for the voice only; subtitles and captions keep the real spelling. Once the script is written, run `make names video=<topic>` (narrates nothing). It lists acronyms and mixed-case names with no entry; it can't see names that look like ordinary words (Ollama, Mixtral, Triton), so also check the script for product and project names yourself. For each, add the name itself if voices read it fine as written ("GPU": "GPU"), or a spoken form from what you know of how people say it ("Ollama": "oh lah muh"). Voices differ, so an entry can instead map voice engines to forms, with `*` for the rest: `"vLLM": {"*": "vLLM", "chatterbox": "vee el el em"}`. Respell only for the engine that misreads the name. Whisper can't confirm names it doesn't know, so verification won't catch a wrong guess for those. Ask the user only about names you can't know (an internal project, a brand-new library). Entries apply to every video. If a name is still missing, `make narrate` stops before generating anything.
-   - 🔍 Show the user the outline before building visuals, if they're available.
-2. **Build it.** Read the style's playbook before writing any code, then follow it through its last 🔍.
+1. **Agree on the video.** Follow [`docs/agents/baseline.md`](docs/agents/baseline.md): a conversation, one question per message, about how the video should explain the topic and what the viewer already knows. A style, length or format the user already named is settled. When they hand you a finished script, agree only on how the video should look, save it unchanged as `.work/<topic>/narration.md`, and skip step 2.
+   - 🔍 The user has said yes to a plain description of the whole video, and `.work/<topic>/baseline.md` is saved.
+2. **Write the script in a subagent,** never in the main thread, including rewrites after feedback. Give it the topic, any source files, and the instruction to follow [`docs/agents/script.md`](docs/agents/script.md); it writes `.work/<topic>/narration.md` and returns an outline. If you can't start subagents, tell the user and ask how to proceed. Rewording a single line later is yours.
+   - 🔍 Show the user the outline next to the baseline, in plain words: where each gap and misconception is handled, and what gets only a recap. If they're available, wait for their yes before building visuals.
+3. **Build it.** Read the style's playbook before writing any code, then follow it through its last 🔍. `make new` keeps the baseline and turns `narration.md` into `script.md` (Remotion and voice-over); in Manim, put its lines into the scene's `vo()` blocks.
 
    | Style | Output | Use it for | Playbook |
    |---|---|---|---|
@@ -26,12 +22,13 @@ Work through these steps in order. Each 🔍 is a quality gate: a step is done o
    | **Remotion** | `.mp4`: React scenes timed to narration | kinetic text, UI and product demos, charts, web-style motion | [`docs/agents/remotion.md`](docs/agents/remotion.md) |
    | **Voice-over** | `voiceover.wav`, `timeline.json`, `subtitles.srt`, `captions.json` | slides, screen recordings, visuals made elsewhere | [`docs/agents/voiceover.md`](docs/agents/voiceover.md) |
 
-3. **Fix individual lines.** The same text always produces the same audio, so rerunning changes nothing. Fixes need the working files in `.work/<topic>/`, which a successful final render deletes unless it had `keep=1`.
+   - **Pronunciations are your job, not the user's,** and happen before narrating: the user often runs narration and rendering alone, with no agent. `explainer/pronunciations.json` respells names for the voice only; subtitles and captions keep the real spelling. Once the narration is in the script or scene, run `make names video=<topic>` (narrates nothing). It lists acronyms and mixed-case names with no entry; it can't see names that look like ordinary words (Ollama, Mixtral, Triton), so also check the script for product and project names yourself. For each, add the name itself if voices read it fine as written ("GPU": "GPU"), or a spoken form from what you know of how people say it ("Ollama": "oh lah muh"). Voices differ, so an entry can instead map voice engines to forms, with `*` for the rest: `"vLLM": {"*": "vLLM", "chatterbox": "vee el el em"}`. Respell only for the engine that misreads the name. Whisper can't confirm names it doesn't know, so verification won't catch a wrong guess for those. Ask the user only about names you can't know (an internal project, a brand-new library). Entries apply to every video. If a name is still missing, `make narrate` stops before generating anything.
+4. **Fix individual lines.** The same text always produces the same audio, so rerunning changes nothing. Fixes need the working files in `.work/<topic>/`, which a successful final render deletes unless it had `keep=1`.
    - **Bad take:** `make redo video=<topic> match="<phrase>"` gives those lines a new take.
    - **Mispronounced word:** change or add its entry in `explainer/pronunciations.json` (try a different spoken form, e.g. split a compound: "paged attention"), then narrate again. Only lines containing the word are regenerated, and every later video gets the fix.
    - **Everything:** add `fresh=1`.
    - Kokoro (the default voice) is deterministic: reword instead of redoing.
-4. **Hand over.** Tell the user the output path (`output/<topic>.mp4`, `output/<topic>.vertical.mp4` and so on, or `output/<topic>/` for a voice-over), the files that came with it (`.chapters.txt`, `.transcript.txt` and `.srt` next to an mp4), the duration, whether `.work/<topic>/` was kept, and anything you weren't sure about. Open or play files only when asked.
+5. **Hand over.** Tell the user the output path (`output/<topic>.mp4`, `output/<topic>.vertical.mp4` and so on, or `output/<topic>/` for a voice-over), the files that came with it (`.chapters.txt`, `.transcript.txt` and `.srt` next to an mp4), the duration, whether `.work/<topic>/` was kept, and anything you weren't sure about. Open or play files only when asked.
 
 ## Voice model work (GPU host)
 
