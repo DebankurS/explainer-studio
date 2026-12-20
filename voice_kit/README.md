@@ -16,7 +16,7 @@ quality check   part*.wav, freetalk_*.wav         one per sentence              
 | **Model** | F5-TTS v1 Base fine-tuned on session 01 (36 clips, 4.6 min), checkpoint 3000 → `ft3000` |
 | **Reference** | `s02+s05` (two clips joined), fully denoised |
 | **Sampling** | `tuned`: 64 steps, cfg 1.5 |
-| **Publishing alternative** | Chatterbox with the same reference (`chatterbox:s02+s05`) |
+| **Publishing alternative** | Chatterbox with the same clips (`chatterbox:s02+s05`); it puts the one most like you first and uses at most 10 s |
 
 ## Layout
 
