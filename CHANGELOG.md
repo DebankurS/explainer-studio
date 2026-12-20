@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 0.22.0 (2026-12-20)
+
+### A closer Chatterbox clone
+- Chatterbox gets its own reference, at most 10 s long, with the clip that sounds most like you first (#83). It hears only the first 6 to 10 s for most of the voice, so the order of the clips in `chatterbox:s02+s05` no longer matters, and the end of a long reference is cut. In three test pairs, similarity to the owner's clips rose by 0.012 to 0.026; pitch got flatter in two and livelier in one. F5 and Dia references are unchanged.
+- The voice string is the same, so lines already narrated are kept. Run `make narrate video=<n> fresh=1` after `make deploy-gpu` to re-narrate a video that is in progress, so it doesn't mix the two.
+- `refs.build_ref` takes `max_seconds` and `likeness`, and `refs.clip_likeness` scores every clip against the verified ones.
+
 ## 0.21.0 (2026-12-19)
 
 ### The agent asks before it writes

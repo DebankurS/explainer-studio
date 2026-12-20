@@ -174,7 +174,7 @@ Optional per-item fields read by `narrate.py`:
 | Session recordings | WAV, mono, 48 kHz, 24-bit PCM |
 | `cleaned/` (denoised) | WAV, mono, 48 kHz, 24-bit |
 | `clips/` | WAV, mono, 48 kHz, 24-bit |
-| Combined reference (`generated/refs/`) | clips joined with 0.35 s gaps, 24-bit |
+| Combined reference (`generated/refs/`) | clips joined with 0.35 s gaps, 24-bit; 1.0 s of silence at the end for F5 and Dia, none and at most 10 s for Chatterbox (`_tail0_max10` in the name) |
 | Generated narration (F5 and Chatterbox) | WAV, mono, 24 kHz, 16-bit (read with the stdlib `wave` module, so 16-bit is required) |
 | Whisper input | wavs passed as they are (whisper.cpp decodes and resamples them itself), for narration, session recordings and clips |
 | Final video | H.264 at 30 fps, 1920×1080 by default (see [Formats](#formats-explainerformatspy)), AAC audio (Manim through PyAV) |
@@ -250,9 +250,21 @@ F5 strips leading and trailing silence from references before use, so padding a 
 | Parameter | Value |
 |---|---|
 | Model | `ResembleAI/chatterbox` (`ChatterboxTTS.from_pretrained`), sample rate `model.sr` |
-| Reference | the same `s02+s05` file from `refs.py`, prepared once (`prepare_conditionals`) and again only when an item's `ref` differs from the one before it |
+| Reference | its own file from `refs.py`, prepared once (`prepare_conditionals`) and again only when an item's `ref` differs from the one before it |
+| Reference length | at most 10 s (`max_seconds=10`, `tail=0`): clips are joined with 0.35 s gaps and the last one is cut at 10 s, or left out if less than 1 s of it would fit |
+| Reference order | the clip most like the owner first, whatever the order in the voice string (`clip_likeness`: cosine similarity between Chatterbox's own voice-encoder embedding of the clip and the mean of all `OK` and `FREE` clips) |
 | `exaggeration` / `cfg_weight` | 0.5 / 0.5 (defaults). Raise exaggeration for more expressive delivery. |
 | Watermark | Perth implicit watermark on every output (inaudible). It needs `pkg_resources`, hence `setuptools<81`. |
+
+Chatterbox uses the first 6 s of the reference for its speech tokens (T3), the first 10 s for the timbre (S3Gen), and all of it for the speaker embedding, so what comes first matters most. Old (voice-string order, 1.0 s tail, no cap) against new, for three pairs of clips, each with the 3 evaluation lines at 6 seeds (18 samples; ± is the standard error). The words column is the mean `verify.py` similarity, which isn't the same measure as the v1 table's word accuracy.
+
+| Pair | Similarity old → new | Mean gain per sample | Pitch spread old → new | Words old → new |
+|---|---|---|---|---|
+| 1: fits in 10 s | 0.886 → 0.897 | +0.012 ± 0.004 | 5.76 → 5.09 | 99.9% → 99.9% |
+| 2: each clip nearly 10 s | 0.875 → 0.902 | +0.026 ± 0.005 | 4.84 → 3.67 | 99.4% → 98.9% |
+| 3: slightly over 10 s | 0.895 → 0.910 | +0.015 ± 0.006 | 4.10 → 6.50 | 99.7% → 99.7% |
+
+Removing the tail alone changed nothing measurable. In pair 3, cutting the second clip at 10 s scored higher than leaving it out (0.910 against 0.893), so the cap cuts. In pair 2 only the better clip fits, and the result is flatter; the same two clips best first without the cap scored 0.900 with a pitch spread of 4.41. These clips are newer than the ones in the v1 results, so the two tables can't be compared directly.
 
 ### `trim_leak.py`
 
