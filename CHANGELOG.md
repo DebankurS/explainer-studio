@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 0.21.1 (2026-12-24)
+
+### Skills ask first
+- `make-explainer-video`, used outside a checkout, now asks only whether it may clone and set up the project. Who the video is for, its style and its outline are agreed afterwards, in the conversation from `docs/agents/baseline.md`; before, it proposed them all up front.
+- `privacy-check` (maintainers): when the owner asks for details from their private notes to be shared, it shows the exact text and waits for a yes before sending it.
+- `sync-agent-docs` (maintainers) no longer quotes numbers that can go stale.
+
 ## 0.21.0 (2026-12-19)
 
 ### The agent asks before it writes

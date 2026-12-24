@@ -18,7 +18,7 @@ Pick the mode first:
 
 1. **List what changed.** Read the diff against the base branch (`git diff origin/main...HEAD`, or the PR's base), plus uncommitted changes in fix mode. Done when you have every changed behaviour: commands, flags, defaults, thresholds, templates, file formats, scene or Remotion APIs, new styles or workflows.
 2. **Trace each change into the docs.** Grep the agent docs for the behaviour and its old wording. Done when each changed behaviour has a matching doc line (fixed, or flagged in review mode) or a stated reason it needs none.
-   - Numbers the docs quote (2.6 words per second, the 0.5-unit margin, font and pixel sizes, the Node.js version) match their source in code.
+   - Numbers the docs quote (narration pace, layout margins, font and pixel sizes, the Node.js version) match their source in code.
    - A new style or workflow gets its own playbook in `docs/agents/` and one pointer in `AGENTS.md`.
    - The human-facing copies (`README.md`, `docs/STYLES.md`, `voice_kit/README.md`) match too.
 3. **Keep the shape.** Apply to every line the PR adds or touches in the agent docs:

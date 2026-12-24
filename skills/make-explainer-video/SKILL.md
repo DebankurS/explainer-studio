@@ -6,7 +6,7 @@ description: |
 
 # Make an explainer video
 
-You need an [explainer-studio](https://github.com/DebankurS/explainer-studio) checkout (`explainer/voice.py` and `AGENTS.md` at the repo root). If you aren't in one, offer to clone it:
+You need an [explainer-studio](https://github.com/DebankurS/explainer-studio) checkout (`explainer/voice.py` and `AGENTS.md` at the repo root). If you aren't in one, your whole reply is one question: may you clone it here and set it up? Who the video is for, what it covers and how it looks are agreed after setup, in the conversation `AGENTS.md` starts with.
 
 ```bash
 git clone https://github.com/DebankurS/explainer-studio.git && cd explainer-studio && make setup && make models
