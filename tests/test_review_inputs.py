@@ -1,0 +1,411 @@
+import importlib.util
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+SCRIPT = Path(__file__).resolve().parents[1] / "scripts/review/inputs.py"
+CI = ".github/workflows/ci.yml"
+FACTS = {"head", "protected_files", "protected", "needs_owner", "too_large", "protected_too_large"}
+
+
+@pytest.fixture(scope="module")
+def inputs():
+    spec = importlib.util.spec_from_file_location("review_inputs", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+class Repo:
+    def __init__(self, path):
+        self.path = path
+        self.env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+        self.env |= {"GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull}
+        for role in ("AUTHOR", "COMMITTER"):
+            self.env |= {f"GIT_{role}_NAME": "Test", f"GIT_{role}_EMAIL": "test@example.com"}
+        path.mkdir()
+        self.git("init", "-q", "-b", "main")
+        self.write("app.py", "".join(f"line_{i} = {i}\n" for i in range(30)))
+        self.write(CI, "name: CI\n")
+        self.write("AGENTS.md", "rules\n")
+        self.base = self.commit()
+
+    def git(self, *args, data=None):
+        return subprocess.run(["git", *args], cwd=self.path, env=self.env, input=data, capture_output=True, check=True).stdout.strip()
+
+    def write(self, name, content):
+        path = self.path / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(content if isinstance(content, bytes) else content.encode())
+
+    def commit(self):
+        self.git("add", "-A")
+        self.git("commit", "-q", "--allow-empty", "-m", "change")
+        return self.git("rev-parse", "HEAD").decode()
+
+    def blob(self, content):
+        return self.git("hash-object", "-w", "--stdin", data=content).decode()
+
+    def commit_index(self):
+        self.git("commit", "-q", "-m", "change")
+        return self.git("rev-parse", "HEAD").decode()
+
+    def commit_tree(self, entries):
+        tree = self.git("mktree", "-z", data=entries).decode()
+        return self.git("commit-tree", tree, "-p", self.base, "-m", "change").decode()
+
+
+@pytest.fixture
+def repo(tmp_path):
+    return Repo(tmp_path / "repo")
+
+
+def pull(**changes):
+    return {"number": 7, "title": "Title", "body": "Body", "user": {"login": "someone"}, "state": "open"} | changes
+
+
+def run(repo, head, base=None, pr=None, env=None, cwd="."):
+    pr_file = repo.path.parent / "pull.json"
+    pr_file.write_text(json.dumps(pull() if pr is None else pr))
+    out = repo.path.parent / "out"
+    command = [sys.executable, str(SCRIPT), "--base", base or repo.base, "--head", head, "--pr-file", str(pr_file), "--out", str(out)]
+    return subprocess.run(command, cwd=repo.path / cwd, env=repo.env | (env or {}), capture_output=True, text=True), out
+
+
+def build(repo, head, **options):
+    result, out = run(repo, head, **options)
+    assert result.returncode == 0, result.stderr
+    facts = json.loads((out / "facts.json").read_text())
+    assert set(facts) == FACTS
+    return facts, out
+
+
+def fails(repo, head, **options):
+    result, out = run(repo, head, **options)
+    assert result.returncode == 1
+    assert not (out / "facts.json").exists()
+    return result.stderr
+
+
+@pytest.mark.parametrize(
+    "path, protected, needs_owner",
+    [
+        (CI, True, True),
+        (".github/CODEOWNERS", True, True),
+        ("scripts/review/gate.py", True, True),
+        (".claude/skills/a/SKILL.md", True, False),
+        ("AGENTS.md", True, False),
+        ("CLAUDE.md", True, False),
+        ("CONTRIBUTING.md", True, False),
+        (".GitHub/workflows/x.yml", True, True),
+        ("Scripts/Review/gate.py", True, True),
+        ("agents.md", True, False),
+        (".Claude/settings.json", True, False),
+        (".github", True, True),
+        ("scripts/review", True, True),
+        (".claude", True, False),
+        (".github/bad\\xff\nname", True, True),
+        ("docs/AGENTS.md.txt", False, False),
+        ("docs/agents/script.md", False, False),
+        ("scripts/reviewer.py", False, False),
+        (".github-old/x.yml", False, False),
+        ("voice_kit/process.py", False, False),
+    ],
+)
+def test_path_rules(inputs, path, protected, needs_owner):
+    assert (inputs.is_protected(path), inputs.needs_owner(path)) == (protected, needs_owner)
+
+
+def test_plain_change(repo):
+    repo.write("app.py", "changed = 1\n")
+    head = repo.commit()
+    facts, out = build(repo, head)
+    assert facts == {
+        "head": head,
+        "protected_files": [],
+        "protected": False,
+        "needs_owner": False,
+        "too_large": False,
+        "protected_too_large": False,
+    }
+    assert "+changed = 1" in (out / "diff.patch").read_text()
+    assert (out / "protected.patch").read_bytes() == b""
+    assert (out / "workflows" / CI).read_text() == "name: CI\n"
+
+
+def test_newer_commits_on_main_are_not_changes(repo):
+    repo.git("checkout", "-q", "-b", "topic")
+    repo.write("app.py", "topic = 1\n")
+    head = repo.commit()
+    repo.git("checkout", "-q", "main")
+    repo.write("AGENTS.md", "newer rules\n")
+    repo.write(CI, "name: Newer\n")
+    facts, out = build(repo, head, base=repo.commit())
+    assert not facts["protected"]
+    assert "newer" not in (out / "diff.patch").read_text().lower()
+    assert (out / "workflows" / CI).read_text() == "name: CI\n"
+
+
+def test_diff_includes_surrounding_code(repo):
+    body = "def long():\n" + "".join(f"    step_{i}()\n" for i in range(40))
+    repo.write("long.py", body)
+    base = repo.commit()
+    repo.write("long.py", body.replace("step_39()", "changed()"))
+    _, out = build(repo, repo.commit(), base=base)
+    assert "\n     step_0()\n" in (out / "diff.patch").read_text()
+
+
+def test_protected_patch_has_only_protected_files(repo):
+    repo.write("app.py", "ordinary = 1\n")
+    repo.write("AGENTS.md", "new rules\n")
+    repo.write("scripts/review/gate.py", "gate = 1\n")
+    facts, out = build(repo, repo.commit())
+    assert facts["protected_files"] == ["AGENTS.md", "scripts/review/gate.py"]
+    assert facts["protected"] and facts["needs_owner"]
+    patch = (out / "protected.patch").read_text()
+    assert "+new rules" in patch and "+gate = 1" in patch and "ordinary" not in patch
+    assert "+ordinary = 1" in (out / "diff.patch").read_text()
+
+
+def test_running_from_a_subfolder_gives_the_same_result(repo):
+    repo.write("AGENTS.md", "new rules\n")
+    head = repo.commit()
+    _, out = build(repo, head, cwd=".github")
+    assert "+new rules" in (out / "protected.patch").read_text()
+    assert (out / "workflows" / CI).exists()
+
+
+def test_protected_without_needing_the_owner(repo):
+    repo.write("AGENTS.md", "new rules\n")
+    facts, _ = build(repo, repo.commit())
+    assert facts["protected"] and not facts["needs_owner"]
+
+
+def test_deleting_a_protected_file_counts(repo):
+    (repo.path / CI).unlink()
+    facts, out = build(repo, repo.commit())
+    assert facts["protected_files"] == [CI]
+    assert facts["needs_owner"]
+    assert "-name: CI" in (out / "protected.patch").read_text()
+    assert not (out / "workflows" / CI).exists()
+
+
+def test_renaming_a_protected_file_away_counts(repo):
+    repo.git("config", "diff.renames", "copies")
+    repo.git("mv", CI, "old.yml")
+    facts, _ = build(repo, repo.commit())
+    assert facts["protected_files"] == [CI]
+    assert facts["protected"] and facts["needs_owner"]
+
+
+def test_replacing_a_protected_folder_with_a_symlink_counts(repo):
+    repo.git("rm", "-qr", ".github")
+    (repo.path / ".github").symlink_to("elsewhere")
+    facts, _ = build(repo, repo.commit())
+    assert facts["protected_files"] == [".github", CI]
+
+
+@pytest.mark.parametrize("body", [None, ""])
+def test_empty_description(repo, body):
+    _, out = build(repo, repo.base, pr=pull(body=body))
+    assert json.loads((out / "pr.json").read_text())["body"] == ""
+
+
+def test_pr_text_survives_unchanged(repo):
+    title = "\"quoted\" 'title'\n::error::x $(id) `id` \ud800 é"
+    _, out = build(repo, repo.base, pr=pull(title=title, body="a\r\nb"))
+    assert json.loads((out / "pr.json").read_text()) == {"number": 7, "title": title, "body": "a\r\nb", "author": "someone"}
+
+
+@pytest.mark.parametrize(
+    "pr",
+    [
+        {},
+        [],
+        None,
+        {"pull_request": pull()},
+        pull(user=None),
+        pull(user={}),
+        pull(number="7"),
+        pull(number=True),
+        pull(title=None),
+        pull(body=["x"]),
+    ],
+)
+def test_only_githubs_pull_request_object_is_accepted(repo, pr):
+    pr_file = repo.path.parent / "bad.json"
+    pr_file.write_text(json.dumps(pr))
+    out = repo.path.parent / "out"
+    command = [sys.executable, str(SCRIPT), "--base", repo.base, "--head", repo.base, "--pr-file", str(pr_file), "--out", str(out)]
+    assert subprocess.run(command, cwd=repo.path, env=repo.env, capture_output=True).returncode == 1
+    assert not (out / "facts.json").exists()
+
+
+def patch_size(repo, head):
+    return len(repo.git("diff-tree", "-p", "-W", repo.base, head)) + 1
+
+
+@pytest.mark.parametrize("extra, too_large", [(0, False), (1, True)])
+def test_size_limit(repo, inputs, extra, too_large):
+    repo.write("big.txt", "é\n")
+    filler = inputs.MAX_DIFF_BYTES - patch_size(repo, repo.commit()) + extra
+    repo.write("big.txt", "é" + "x" * filler + "\n")
+    head = repo.commit()
+    assert patch_size(repo, head) == inputs.MAX_DIFF_BYTES + extra
+    facts, out = build(repo, head)
+    assert facts["too_large"] is too_large
+    assert (out / "diff.patch").exists() is not too_large
+    assert not facts["protected_too_large"]
+    assert (out / "protected.patch").exists()
+
+
+def test_protected_diff_too_large(repo):
+    repo.write("AGENTS.md", "x" * 400_001)
+    facts, out = build(repo, repo.commit())
+    assert facts["too_large"] and facts["protected_too_large"]
+    assert not (out / "diff.patch").exists() and not (out / "protected.patch").exists()
+
+
+def test_symlinks_are_written_as_plain_files(repo):
+    secret = repo.path.parent / "secret"
+    secret.write_text("secret")
+    link = ".github/workflows/x.yml"
+    (repo.path / link).symlink_to(secret)
+    _, out = build(repo, repo.commit())
+    written = out / "workflows" / link
+    assert not written.is_symlink()
+    assert written.read_text() == str(secret)
+
+
+def test_workflow_and_action_files_come_from_the_pull_request(repo):
+    wanted = {CI, ".github/workflows/b.YAML", ".github/actions/a/action.yml", "tools/action.yaml", "action.yml"}
+    for name in wanted | {".github/dependabot.yml", ".github/workflows/run.sh", "docs/my-action.yml", ".github/workflows/sub/c.yml"}:
+        repo.write(name, f"head: {name}\n")
+    head = repo.commit()
+    repo.git("checkout", "-q", repo.base)
+    _, out = build(repo, head)
+    folder = out / "workflows"
+    assert {str(p.relative_to(folder)) for p in folder.rglob("*") if p.is_file()} == wanted
+    assert all((folder / name).read_text() == f"head: {name}\n" for name in wanted)
+
+
+@pytest.mark.parametrize("attributes", ["* -diff\n", "* binary\n", "* diff=evil\n"])
+def test_attributes_and_config_cannot_hide_or_run_anything(repo, attributes):
+    ran = repo.path.parent / "ran"
+    evil = repo.path.parent / "evil.sh"
+    evil.write_text(f"#!/bin/sh\ntouch '{ran}'\n")
+    evil.chmod(0o755)
+    for key in ("diff.external", "diff.evil.command", "diff.evil.textconv"):
+        repo.git("config", key, str(evil))
+    repo.write(".gitattributes", attributes)
+    (repo.path / ".git/info").mkdir(exist_ok=True)
+    (repo.path / ".git/info/attributes").write_text(attributes)
+    repo.write("app.py", "hidden = 1\n")
+    repo.write("AGENTS.md", "hidden rules\n")
+    _, out = build(repo, repo.commit(), env={"GIT_EXTERNAL_DIFF": str(evil)})
+    assert "+hidden = 1" in (out / "diff.patch").read_text()
+    assert "+hidden rules" in (out / "protected.patch").read_text()
+    assert not ran.exists()
+
+
+def test_a_null_byte_does_not_hide_a_change(repo):
+    repo.write("run.sh", b"echo \0\nrm -rf recordings\n\xff\n")
+    _, out = build(repo, repo.commit())
+    patch = (out / "diff.patch").read_bytes()
+    assert b"\0" not in patch
+    assert "+echo \\x00\n+rm -rf recordings\n+\\xff\n" in patch.decode()
+
+
+def test_submodule_changes_are_reported_even_if_ignored(repo):
+    repo.write(".gitmodules", '[submodule "x"]\n\tpath = .claude/x\n\turl = https://example.com/x\n\tignore = all\n')
+    repo.git("add", "-A")
+    repo.git("update-index", "--add", "--cacheinfo", f"160000,{repo.base},.claude/x")
+    repo.git("update-index", "--add", "--cacheinfo", f"160000,{repo.base},tools/action.yml")
+    base = repo.commit_index()
+    other = repo.git("commit-tree", f"{base}^{{tree}}", "-m", "other").decode()
+    repo.git("update-index", "--cacheinfo", f"160000,{other},.claude/x")
+    facts, out = build(repo, repo.commit_index(), base=base)
+    assert facts["protected_files"] == [".claude/x"]
+    assert f"+Subproject commit {other}" in (out / "protected.patch").read_text()
+    assert not (out / "workflows/tools").exists()
+
+
+def test_unusual_file_names(repo):
+    names = [b".claude/a\nb", b".claude/\xff", b".claude/:(exclude)*", b".claude/*", "\u017fcripts/review/x.py".encode()]
+    blob = repo.blob(b"content\n")
+    data = b"".join(f"100644 {blob}\t".encode() + name + b"\0" for name in names)
+    repo.git("update-index", "-z", "--add", "--index-info", data=data)
+    facts, out = build(repo, repo.commit_index())
+    assert set(facts["protected_files"]) == {name.decode(errors="backslashreplace") for name in names}
+    assert facts["needs_owner"]
+    assert (out / "protected.patch").read_text().count("+content\n") == len(names)
+
+
+def test_paths_that_leave_the_folder_are_refused(repo):
+    blob = repo.blob(b"escaped\n")
+    tree = repo.git("mktree", data=f"100644 blob {blob}\taction.yml\n".encode()).decode()
+    head = repo.commit_tree(f"040000 tree {tree}\t..\0".encode())
+    assert "unsafe path" in fails(repo, head)
+    assert not (repo.path.parent / "out/action.yml").exists()
+
+
+def test_two_merge_bases_are_refused(repo):
+    repo.git("checkout", "-q", "-b", "fix")
+    repo.write("app.py", "fixed = 1\n")
+    fix = repo.commit()
+    repo.git("checkout", "-q", "main")
+    repo.write("other.py", "other = 1\n")
+    main = repo.commit()
+    repo.git("merge", "-q", "--no-ff", "-m", "merge", fix)
+    base = repo.git("rev-parse", "HEAD").decode()
+    head = repo.git("commit-tree", f"{main}^{{tree}}", "-p", main, "-p", fix, "-m", "undo the fix").decode()
+    assert "merge the latest main" in fails(repo, head, base=base)
+
+
+def test_unrelated_history_is_refused(repo):
+    fails(repo, repo.git("commit-tree", f"{repo.base}^{{tree}}", "-m", "orphan").decode())
+
+
+@pytest.mark.parametrize("sha", ["HEAD", "main", "", "--output=owned", "0" * 40, "0" * 39, "0" * 40 + "\n"])
+def test_bad_commits_are_refused(repo, sha):
+    result, out = run(repo, repo.base)
+    assert result.returncode == 0
+    for options in ({"base": repo.base, "head": sha}, {"base": sha, "head": repo.base}):
+        command = [sys.executable, str(SCRIPT), f"--base={options['base']}", f"--head={options['head']}"]
+        command += ["--pr-file", str(repo.path.parent / "pull.json"), "--out", str(out)]
+        assert subprocess.run(command, cwd=repo.path, env=repo.env, capture_output=True).returncode == 1
+        assert not (out / "facts.json").exists()
+    assert not (repo.path / "owned").exists()
+
+
+def test_a_second_run_leaves_nothing_from_the_first(repo):
+    repo.write(".github/workflows/old.yml", "old: 1\n")
+    build(repo, repo.commit())
+    repo.git("checkout", "-q", repo.base)
+    repo.write("AGENTS.md", "x" * 400_001)
+    _, out = build(repo, repo.commit())
+    assert not (out / "workflows/.github/workflows/old.yml").exists()
+    assert not (out / "diff.patch").exists() and not (out / "protected.patch").exists()
+
+
+def test_a_failed_run_removes_earlier_facts(repo):
+    build(repo, repo.base)
+    fails(repo, repo.base, pr={})
+
+
+def test_links_left_in_the_output_folder_are_not_followed(repo):
+    parent = repo.path.parent
+    out, outside = parent / "out", parent / "outside"
+    out.mkdir()
+    outside.mkdir()
+    (outside / "keep").write_text("keep")
+    (out / "workflows").symlink_to(outside)
+    for name in ("pr.json", "diff.patch", "protected.patch", "facts.json"):
+        (out / name).symlink_to(outside / "keep")
+    build(repo, repo.base)
+    assert [p.name for p in outside.iterdir()] == ["keep"]
+    assert (outside / "keep").read_text() == "keep"
