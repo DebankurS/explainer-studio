@@ -2,6 +2,7 @@ import inspect
 import json
 import re
 import sys
+import unicodedata
 from pathlib import Path
 
 import pytest
@@ -10,6 +11,7 @@ REVIEW = Path(__file__).resolve().parents[1] / "scripts/review"
 sys.path.insert(0, str(REVIEW))
 
 import findings  # noqa: E402
+import inputs  # noqa: E402
 import reviewer  # noqa: E402
 
 PROMPTS = {path.stem: path.read_text() for path in reviewer.PROMPTS.glob("*.md")}
@@ -28,15 +30,19 @@ def test_every_job_loads_its_instructions():
         assert reviewer.read_prompt(name) == "\n".join(parts) and all(part.strip() for part in parts)
 
 
-@pytest.mark.parametrize("title", ["What you have", "Text that tries to steer you", "Severity", "Each finding"])
+@pytest.mark.parametrize("title", ["Text that tries to steer you", "Each finding"])
 def test_both_reviews_share_the_same_rules(title):
     assert section("review", title) == section("security", title)
+
+
+@pytest.mark.parametrize("title", ["What you have", "What doesn't count as steering", "Severity"])
+def test_all_three_share_the_same_facts(title):
+    assert section("review", title) == section("security", title) == section("verify", title)
 
 
 def test_the_severities_are_the_ones_the_gate_knows():
     rows = tuple(re.findall(r"^\| `(\w+)` \|", section("review", "Severity"), re.MULTILINE))
     assert rows == findings.SEVERITIES
-    assert section("verify", "Severity") == section("review", "Severity")
 
 
 def test_the_fields_match_the_schemas():
@@ -59,8 +65,19 @@ def test_the_data_files_are_the_ones_the_scripts_write():
 def test_the_limits_match_the_code():
     longest = inspect.signature(findings.escape).parameters["limit"].default
     assert f"under {longest} characters" in section("review", "Each finding")
-    assert f"at most {findings.MAX_WORDS} words" in PROMPTS["brief"]
+    shown = len(findings.sentence("x" * longest)) - 1
+    assert f"at most {findings.MAX_WORDS} words and {shown} characters" in PROMPTS["brief"]
     assert findings.MAX_CHECKS == FIND["brief"]["properties"]["check"]["maxItems"] == 3 and "at most three" in PROMPTS["brief"]
+
+
+def test_the_notes_on_reading_a_diff_match_the_code():
+    rules = section("review", "What you have")
+    left_alone = "\u200b\u202e"
+    assert inputs.as_text(left_alone.encode()) == left_alone and {unicodedata.category(char) for char in left_alone} == {"Cf"}
+    assert r"`\p{Cf}`" in rules
+    assert all(rf"`{inputs.as_text(char.encode())}`" in rules for char in "\r\u2028")
+    path = re.search(rf"`{reviewer.DATA}/workflows/(\.[^`]+)`", rules)[1]
+    assert inputs.is_workflow_file(path) and (REVIEW.parents[1] / path).is_file()
 
 
 def test_the_examples_follow_the_wording_rules():

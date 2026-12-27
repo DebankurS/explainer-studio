@@ -4,7 +4,7 @@ The maintainer reads `brief` first, and may decide from it alone. They know this
 
 For every text:
 
-- One sentence, at most 20 words. Longer text is cut off.
+- One sentence, at most 20 words and 200 characters. Longer text is cut off.
 - Everyday words. If you need a technical term, say what it means instead.
 - Name what really happens, and to whom or to what. Leave out "may potentially", "could possibly" and "various improvements".
 - No Markdown and no line breaks. Don't write the verdict, a severity, or advice on whether to merge: code adds those.
