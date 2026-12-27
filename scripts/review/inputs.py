@@ -21,6 +21,7 @@ IMAGE_OR_FONT = {
     ".woff": rb"wOFF",
     ".woff2": rb"wOF2",
 }
+HIDDEN_BREAK = re.compile(r"\r(?!\n)|[\x00\x0b\x0c\x1c-\x1e\x85\u2028\u2029]")
 COMMIT = re.compile(r"[0-9a-f]{40}")
 DIFF = ["diff-tree", "-r", "--no-renames", "--ignore-submodules=none", "--submodule=short"]
 PATCH = [*DIFF, "-p", "-W", "--text", "--no-ext-diff", "--no-textconv", "--no-color"]
@@ -30,6 +31,9 @@ GIT_ENV = {key: value for key, value in os.environ.items() if not key.startswith
     "GIT_ATTR_NOSYSTEM": "1",
     "GIT_NO_REPLACE_OBJECTS": "1",
     "GIT_LITERAL_PATHSPECS": "1",
+    "GIT_CONFIG_COUNT": "1",
+    "GIT_CONFIG_KEY_0": "core.precomposeunicode",
+    "GIT_CONFIG_VALUE_0": "false",
 }
 
 
@@ -50,8 +54,13 @@ def is_workflow_file(path):
     return WORKFLOW_FILE.fullmatch(path.casefold()) is not None
 
 
+def escape(found):
+    code = ord(found[0])
+    return f"\\x{code:02x}" if code < 256 else f"\\u{code:04x}"
+
+
 def as_text(data):
-    return re.sub(r"\r(?!\n)", r"\\x0d", data.decode(errors="backslashreplace").replace("\0", "\\x00"))
+    return HIDDEN_BREAK.sub(escape, data.decode(errors="backslashreplace"))
 
 
 def is_plain_text(data):
@@ -121,8 +130,11 @@ def read_diff(repo, start, head, names):
         return None
     if not names:
         return b""
-    command = ["git", "-c", "core.precomposeunicode=false", *PATCH, start, head, "--", *names]
-    with subprocess.Popen(command, cwd=repo, env=GIT_ENV, stdout=subprocess.PIPE) as process:
+    chosen = [start, head, "--", *names]
+    missing = set(names).difference(git(repo, *DIFF, "--name-only", "-z", *chosen).split(b"\0"))
+    if missing:
+        raise SystemExit(f"missing from the diff: {as_text(min(missing))[:200]!r}")
+    with subprocess.Popen(["git", *PATCH, *chosen], cwd=repo, env=GIT_ENV, stdout=subprocess.PIPE) as process:
         data = process.stdout.read(MAX_DIFF_BYTES + 1)
         if len(data) > MAX_DIFF_BYTES:
             process.kill()

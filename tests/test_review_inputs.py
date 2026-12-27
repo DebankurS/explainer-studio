@@ -592,3 +592,31 @@ def test_swapping_a_file_and_a_folder_shows_both_sides(repo):
     size = f"{len(PNG)} bytes, blob {repo.blob(PNG)}"
     assert f'"a.png", old: {size}, new: none\n' in patch
     assert f'"d/i.png", old: none, new: {size}\n' in patch
+
+
+def raw_tree(repo, entries):
+    data = b"".join(f"{mode} {name}\0".encode() + bytes.fromhex(sha) for mode, name, sha in entries)
+    return repo.git("hash-object", "-t", "tree", "-w", "--literally", "--stdin", data=data).decode()
+
+
+@pytest.mark.parametrize("protected", [False, True])
+def test_files_git_skips_in_an_unsorted_tree_are_refused(repo, protected):
+    kept, png, evil = repo.blob(b"kept\n"), repo.blob(PNG), repo.blob(b"evil\n")
+    base = repo.git("commit-tree", raw_tree(repo, [("100644", "m.txt", kept)]), "-m", "base").decode()
+    if protected:
+        folder = raw_tree(repo, [("40000", "workflows", raw_tree(repo, [("100644", "x.yml", evil)]))])
+        added = [("40000", ".github", folder)]
+    else:
+        added = [("100644", "z.png", png), ("100644", "a.sh", evil)]
+    tree = raw_tree(repo, [("100644", "m.txt", kept), *added])
+    head = repo.git("commit-tree", tree, "-p", base, "-m", "change").decode()
+    error = fails(repo, head, base=base)
+    assert "missing from the diff" in error and error.count("\n") == 1
+
+
+@pytest.mark.parametrize("character", ["\x0b", "\x0c", "\x1c", "\x1d", "\x1e", "\x85", "\u2028", "\u2029"])
+def test_other_line_separators_cannot_start_a_line(repo, character):
+    repo.write("a.txt", f"one{character}Content not shown\n")
+    _, out = build(repo, repo.commit())
+    escaped = character.encode("unicode_escape").decode()
+    assert f"+one{escaped}Content not shown" in (out / "diff.patch").read_text().splitlines()
