@@ -235,7 +235,8 @@ ssh_render() {
     esac
   done
   dir="${RENDER_DIR:-explainer-render}/$video-$(date +%Y%m%d-%H%M%S)-$$"
-  trap "ssh $GPU_HOST 'rm -rf $dir' || true" EXIT
+  REMOTE_RENDER_DIR="$dir"
+  trap 'ssh "$GPU_HOST" "rm -rf $REMOTE_RENDER_DIR" || true' EXIT
   echo "rendering on $GPU_HOST in a fresh folder, $dir (removed afterwards)"
   local t
   t=$(now)
@@ -428,7 +429,7 @@ kaggle_info() {
 
 kaggle_setup() {
   kaggle_slugs
-  local stage="$VK/generated/kaggle/dataset" status i
+  local stage="$VK/generated/kaggle/dataset" status
   uv run --project "$REPO" python "$VK/kaggle_job.py" dataset "$VK/clips" "$stage" "$KAGGLE_DATASET"
   if kaggle_cmd datasets status "$KAGGLE_DATASET" > /dev/null 2>&1; then
     kaggle_cmd datasets version -p "$stage" -m "update voice clips" -r zip
@@ -436,7 +437,7 @@ kaggle_setup() {
     kaggle_cmd datasets create -p "$stage" -r zip
   fi
   echo "waiting for Kaggle to process $KAGGLE_DATASET"
-  for i in $(seq 60); do
+  for _ in $(seq 60); do
     status="$(kaggle_cmd datasets status "$KAGGLE_DATASET" 2>/dev/null || true)"
     [[ "$status" == *ready* ]] && { echo "dataset ready"; return; }
     sleep 10
@@ -483,7 +484,8 @@ kaggle_status() {
 }
 
 kaggle_fetch() {
-  local version="$1" run dir ckpts="$VK/ckpts/mine_$version" vocab="$VK/train_data/mine_${version}_pinyin"
+  local version="$1" run dir
+  local ckpts="$VK/ckpts/mine_$version" vocab="$VK/train_data/mine_${version}_pinyin"
   kaggle_slugs "$version"
   [[ -s "$KAGGLE_RUNS" ]] || { echo "no Kaggle runs for mine_$version yet" >&2; exit 1; }
   mkdir -p "$ckpts" "$vocab"

@@ -27,6 +27,8 @@ jobs:
         run: uv run pytest -q tests
       - name: Shell syntax
         run: bash -n scripts/*.sh voice_kit/*.sh
+      - name: ShellCheck
+        run: uv run shellcheck -S warning scripts/*.sh voice_kit/*.sh
       - name: Plugin manifests
         run: uv run python scripts/check_manifests.py
       - name: Agent docs

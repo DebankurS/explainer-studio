@@ -247,7 +247,7 @@ Two more engines, **Orpheus 3B** (LoRA fine-tuning) and **Dia 1.6B** (zero-shot 
 | `make train version=v2 [epochs=300]` | fine-tune your voice on the GPU host (runs in the background) |
 | `make train-status version=v2` | GPU usage, progress, saved checkpoints |
 | `make train-eval version=v2 ckpts="1800 3000"` | export and score checkpoints, then copy the samples back |
-| `make check` | lint, format check, imports, shell syntax, and the compute backend in use |
+| `make check` | lint, format check, imports, shell syntax, ShellCheck, and the compute backend in use |
 
 ## Project layout
 
