@@ -552,6 +552,89 @@ def test_successful_denoise_prints_nothing(kit, monkeypatch, capfd):
     assert capfd.readouterr() == ("", "")
 
 
+DENOISE_STEPS = ["before the first ffmpeg call", "during deep-filter", "after the last ffmpeg call"]
+
+
+def replace_while_denoising(kit, step, part, times):
+    remaining = iter(range(times))
+
+    def change():
+        if next(remaining, None) is not None:
+            modified = part.stat().st_mtime_ns + 10**9
+            recording(part, "one two three.")
+            os.utime(part, ns=(modified, modified))
+
+    def run_tool(cmd, **options):
+        if step == DENOISE_STEPS[0] and "pcm_f32le" in cmd:
+            change()
+        kit.run_tool(cmd, **options)
+        if (step == DENOISE_STEPS[1] and cmd[0] != "ffmpeg") or (step == DENOISE_STEPS[2] and "pcm_s24le" in cmd):
+            change()
+
+    return mock.patch.object(process.subprocess, "run", run_tool)
+
+
+@pytest.mark.parametrize("step", DENOISE_STEPS)
+def test_recording_put_back_after_being_replaced_mid_denoise_is_denoised_again(kit, step):
+    folder = kit.session("02_a", ["red green blue", "one two three"], "red green blue.")
+    part = folder / "part1.wav"
+    audio, info = part.read_bytes(), part.stat()
+    with replace_while_denoising(kit, step, part, times=1):
+        assert [r["status"] for r in kit.run()] == ["MISSING", "OK"]
+    part.write_bytes(audio)
+    os.utime(part, ns=(info.st_atime_ns, info.st_mtime_ns))
+    assert [r["status"] for r in kit.run()] == ["OK", "MISSING"]
+    assert kit.denoised == ["part1.wav"]
+
+
+@pytest.mark.parametrize("step", DENOISE_STEPS)
+def test_recording_replaced_once_mid_denoise_is_denoised_twice_in_that_run(kit, step):
+    folder = kit.session("02_a", ["red green blue", "one two three"], "red green blue.")
+    part = folder / "part1.wav"
+    with replace_while_denoising(kit, step, part, times=1):
+        assert [r["status"] for r in kit.run()] == ["MISSING", "OK"]
+    assert kit.denoised == ["part1.wav", "part1.wav"]
+    assert [r["status"] for r in kit.run()] == ["MISSING", "OK"]
+    assert kit.denoised == []
+
+
+def test_recording_replaced_mid_denoise_by_a_longer_take_with_the_same_time_is_denoised_again(kit):
+    folder = kit.session("02_a", ["red green blue", "gold grey plum teal"], "red green blue.")
+    part = folder / "part1.wav"
+    info = part.stat()
+
+    def run_tool(cmd, **options):
+        kit.run_tool(cmd, **options)
+        if cmd[0] != "ffmpeg" and len(kit.denoised) == 1:
+            recording(part, "gold grey plum teal.")
+            os.utime(part, ns=(info.st_atime_ns, info.st_mtime_ns))
+
+    with mock.patch.object(process.subprocess, "run", run_tool):
+        assert [r["status"] for r in kit.run()] == ["MISSING", "OK"]
+    assert part.stat().st_mtime_ns == info.st_mtime_ns and part.stat().st_size != info.st_size
+    assert kit.denoised == ["part1.wav", "part1.wav"]
+
+
+@pytest.mark.parametrize("step", DENOISE_STEPS)
+def test_recording_that_keeps_changing_stops_the_run_and_leaves_the_old_files(kit, step):
+    folder = kit.session("02_a", ["red green blue", "one two three"], "red green blue.")
+    part = folder / "part1.wav"
+    kit.run()
+    cleaned = kit.root / "cleaned" / "02_a"
+    before = {p.name: (p.read_bytes(), p.stat().st_mtime_ns) for p in cleaned.iterdir()}
+    assert set(before) == {"part1.wav", "part1.source.json", "rows.json"}
+    recording(part, "one two three.")
+    kit.denoised = []
+    with replace_while_denoising(kit, step, part, times=10):
+        with pytest.raises(SystemExit) as stopped:
+            process.main([])
+    assert stopped.value.code == "02_a/part1.wav: kept changing while it was being denoised"
+    assert kit.denoised == ["part1.wav"] * 3
+    assert {p.name: (p.read_bytes(), p.stat().st_mtime_ns) for p in cleaned.iterdir()} == before
+    assert [r["status"] for r in kit.run()] == ["MISSING", "OK"]
+    assert kit.denoised == ["part1.wav"]
+
+
 def test_clips_a_session_no_longer_makes_are_retired(kit):
     folder = kit.session("02_a", ["red green blue", "one two three"], "red green blue. one two three.")
     kit.session("03_b", ["one two three"], "one two three.")
