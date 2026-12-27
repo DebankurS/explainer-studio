@@ -522,11 +522,12 @@ def main(argv=None):
         )
         if r["status"] not in ("OK", "FREE") and r["status"] != "TONE":
             print(f"           heard: {r['heard']}")
+    made = sum(1 for r in rows if r["file"])
     usable = [r for r in rows if r["status"] in ("OK", "FREE")]
     tone_failed = sum(1 for r in rows if r["tone"] == "block")
     total = sum(float(r["duration"]) for r in usable)
     print(
-        f"\n{len(usable)} of {len(rows)} clips verified for training, {total / 60:.1f} minutes, "
+        f"\n{len(usable)} of {made} clips verified for training, {total / 60:.1f} minutes, "
         f"from {len({r['session'] for r in rows})} session(s); {tone_failed} sound boomy"
         + ("" if TONE_ENFORCED else " (reported only; the tone check doesn't exclude clips until it's calibrated on real recordings)")
     )

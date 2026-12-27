@@ -150,6 +150,31 @@ def test_reused_message_counts_clips_not_sentences(kit, capsys, part, count):
     assert capsys.readouterr().out == f"02_a: unchanged, {count} clips reused (fresh=1 rebuilds them)\n" + first
 
 
+@pytest.mark.parametrize(
+    ("second", "part", "free", "expected", "counts"),
+    [
+        ("one two three", "red green blue.", {}, ["OK", "MISSING"], "1 of 1"),
+        ("one two three", "pink grey gold.", {}, ["MISSING", "MISSING"], "0 of 0"),
+        ("pink grey gold", "red green blue. pink~ grey gold.", {}, ["OK", "CHECK"], "1 of 2"),
+        ("one two three", "red green blue.", {"freetalk_x": "gold grey plum teal."}, ["OK", "MISSING", "FREE"], "2 of 2"),
+    ],
+)
+def test_last_line_counts_clips_not_sentences(kit, capsys, second, part, free, expected, counts):
+    kit.session("02_a", ["red green blue", second], part, **free)
+    assert [r["status"] for r in kit.run()] == expected
+    *listed, last = capsys.readouterr().out.splitlines()
+    assert last.startswith(f"{counts} clips verified for training, ")
+    assert sum(" MISSING " in line for line in listed) == expected.count("MISSING")
+
+
+def test_last_line_counts_a_boomy_clip_in_the_total(kit, capsys, monkeypatch):
+    monkeypatch.setattr(process, "TONE_ENFORCED", True)
+    monkeypatch.setattr(process, "measure_tone", lambda *_: {"tone": "block", "tone_db": 9.0})
+    kit.session("02_a", ["red green blue", "one two three"], "red green blue.")
+    assert [r["status"] for r in kit.run()] == ["TONE", "MISSING"]
+    assert capsys.readouterr().out.splitlines()[-1].startswith("0 of 1 clips verified for training, ")
+
+
 def test_unchanged_recording_with_an_upper_case_name_is_not_processed_again(kit):
     folder = kit.session("02_a", ["red green blue"], "red green blue.")
     (folder / "part1.wav").rename(folder / "part1.WAV")
