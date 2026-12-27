@@ -4,6 +4,7 @@ import os
 import re
 import shutil
 import subprocess
+import tempfile
 from pathlib import Path
 
 MAX_DIFF_BYTES = 400_000
@@ -70,13 +71,8 @@ def is_plain_text(data):
         return False
 
 
-def check_path(path):
-    if any(part in ("", ".", "..") for part in path.split("/")):
-        raise SystemExit(f"unsafe path: {path[:200]!r}")
-
-
-def git(repo, *args, allowed=(0,)):
-    result = subprocess.run(["git", *args], cwd=repo, env=GIT_ENV, capture_output=True)
+def git(repo, *args, allowed=(0,), data=None, env=None):
+    result = subprocess.run(["git", *args], cwd=repo, env=GIT_ENV | (env or {}), input=data, capture_output=True)
     if result.returncode not in allowed:
         raise SystemExit(f"git {args[0]} failed: {result.stderr!r}")
     return result.stdout
@@ -94,16 +90,24 @@ def merge_base(repo, base, head):
     return found[0]
 
 
+def check_tree(repo, commit):
+    objects = os.fsdecode(git(repo, "rev-parse", "--path-format=absolute", "--git-path", "objects").removesuffix(b"\n"))
+    with tempfile.TemporaryDirectory() as folder:
+        env = {
+            "GIT_INDEX_FILE": f"{folder}/index",
+            "GIT_OBJECT_DIRECTORY": f"{folder}/objects",
+            "GIT_ALTERNATE_OBJECT_DIRECTORIES": objects,
+        }
+        os.mkdir(env["GIT_OBJECT_DIRECTORY"])
+        git(repo, "update-index", "-z", "--index-info", data=git(repo, "ls-tree", "-r", "-z", commit), env=env)
+        rebuilt = git(repo, "write-tree", env=env)
+    if rebuilt != git(repo, "rev-parse", "--verify", f"{commit}^{{tree}}"):
+        raise SystemExit(f"malformed files in commit {commit}: git would not write this commit itself, so its diff can't be trusted")
+
+
 def changed_files(repo, start, head):
     fields = git(repo, *DIFF, "--raw", "--no-abbrev", "-z", start, head).split(b"\0")[:-1]
-    files = [(name, as_text(name), details.decode()[1:].split()) for details, name in zip(fields[::2], fields[1::2], strict=True)]
-    seen = set()
-    for name, path, _ in files:
-        check_path(path)
-        if name in seen:
-            raise SystemExit(f"listed twice: {path[:200]!r}")
-        seen.add(name)
-    return files
+    return [(name, as_text(name), details.decode()[1:].split()) for details, name in zip(fields[::2], fields[1::2], strict=True)]
 
 
 def binary_summary(repo, path, details):
@@ -130,11 +134,8 @@ def read_diff(repo, start, head, names):
         return None
     if not names:
         return b""
-    chosen = [start, head, "--", *names]
-    missing = set(names).difference(git(repo, *DIFF, "--name-only", "-z", *chosen).split(b"\0"))
-    if missing:
-        raise SystemExit(f"missing from the diff: {as_text(min(missing))[:200]!r}")
-    with subprocess.Popen(["git", *PATCH, *chosen], cwd=repo, env=GIT_ENV, stdout=subprocess.PIPE) as process:
+    command = ["git", *PATCH, start, head, "--", *names]
+    with subprocess.Popen(command, cwd=repo, env=GIT_ENV, stdout=subprocess.PIPE) as process:
         data = process.stdout.read(MAX_DIFF_BYTES + 1)
         if len(data) > MAX_DIFF_BYTES:
             process.kill()
@@ -163,7 +164,6 @@ def write_workflow_files(repo, head, folder):
         path = as_text(name)
         if kind != "blob" or not is_workflow_file(path):
             continue
-        check_path(path)
         target = folder / path
         content = git(repo, "cat-file", "blob", sha)
         try:
@@ -202,6 +202,8 @@ def write_inputs(base, head, pr_file, out):
     clear(out)
     repo = os.fsdecode(git(Path.cwd(), "rev-parse", "--show-toplevel").removesuffix(b"\n"))
     start = merge_base(repo, base, head)
+    for commit in (start, head):
+        check_tree(repo, commit)
     files = changed_files(repo, start, head)
     protected = [(name, path) for name, path, _ in files if is_protected(path)]
     summaries = {name: summary for name, path, details in files if (summary := binary_summary(repo, path, details))}

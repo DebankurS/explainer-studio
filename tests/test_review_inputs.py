@@ -350,7 +350,7 @@ def test_paths_that_leave_the_folder_are_refused(repo):
     blob = repo.blob(b"escaped\n")
     tree = repo.git("mktree", data=f"100644 blob {blob}\taction.yml\n".encode()).decode()
     head = repo.commit_tree(f"040000 tree {tree}\t..\0".encode())
-    assert "unsafe path" in fails(repo, head)
+    assert "malformed" in fails(repo, head)
     assert not (repo.path.parent / "out/action.yml").exists()
 
 
@@ -548,14 +548,14 @@ def test_changed_paths_git_would_not_match_are_refused(repo, folders):
     for folder in folders:
         tree = repo.git("mktree", "-z", data=entry.encode()).decode()
         entry = f"040000 tree {tree}\t{folder}\0"
-    assert "unsafe path" in fails(repo, repo.commit_tree(entry.encode()))
+    assert "malformed" in fails(repo, repo.commit_tree(entry.encode()))
 
 
 def test_two_entries_with_one_name_are_refused(repo):
     tree = b"".join(b"100644 a.png\0" + bytes.fromhex(repo.blob(data)) for data in (PNG, b"text\n"))
     sha = repo.git("hash-object", "-t", "tree", "-w", "--literally", "--stdin", data=tree).decode()
     head = repo.git("commit-tree", sha, "-p", repo.base, "-m", "change").decode()
-    assert "listed twice" in fails(repo, head)
+    assert "malformed" in fails(repo, head)
 
 
 @pytest.mark.parametrize("name, text", [("a.gif", "GIF89a=1\nshown\n"), ("a.otf", "OTTO é shown\n"), ("a.woff", "wOFF shown\n")])
@@ -611,7 +611,7 @@ def test_files_git_skips_in_an_unsorted_tree_are_refused(repo, protected):
     tree = raw_tree(repo, [("100644", "m.txt", kept), *added])
     head = repo.git("commit-tree", tree, "-p", base, "-m", "change").decode()
     error = fails(repo, head, base=base)
-    assert "missing from the diff" in error and error.count("\n") == 1
+    assert "malformed" in error and error.count("\n") == 1
 
 
 @pytest.mark.parametrize("character", ["\x0b", "\x0c", "\x1c", "\x1d", "\x1e", "\x85", "\u2028", "\u2029"])
@@ -620,3 +620,64 @@ def test_other_line_separators_cannot_start_a_line(repo, character):
     _, out = build(repo, repo.commit())
     escaped = character.encode("unicode_escape").decode()
     assert f"+one{escaped}Content not shown" in (out / "diff.patch").read_text().splitlines()
+
+
+def commit_raw(repo, entries, parent=None):
+    return repo.git("commit-tree", raw_tree(repo, entries), "-p", parent or repo.base, "-m", "change").decode()
+
+
+def test_a_slash_in_a_name_cannot_hide_a_changed_file(repo):
+    repo.write("pkg/b.py", "b\n")
+    repo.write("pkg/sub/a.py", "a\n")
+    base = repo.commit()
+    folder = raw_tree(repo, [("100644", "b.py", repo.blob(b"b\n")), ("100644", "sub/a.py", repo.blob(b"evil\n"))])
+    assert "malformed" in fails(repo, commit_raw(repo, [("40000", "pkg", folder)], base), base=base)
+
+
+def test_a_slash_in_a_name_cannot_move_a_protected_folder(repo):
+    repo.write("scripts/review/gate.py", "gate\n")
+    base = repo.commit()
+    review = repo.git("rev-parse", f"{base}:scripts/review").decode()
+    scripts = raw_tree(repo, [("40000", "review/old", review)])
+    assert "malformed" in fails(repo, commit_raw(repo, [("40000", "scripts", scripts)], base), base=base)
+
+
+def test_a_slash_in_a_top_level_name_is_refused(repo):
+    head = commit_raw(repo, [("100644", ".github/workflows/x.yml", repo.blob(b"evil\n"))])
+    assert "malformed" in fails(repo, head)
+
+
+def test_a_malformed_merge_base_is_refused(repo):
+    base = commit_raw(repo, [("100644", "sub/a.py", repo.blob(b"evil\n"))])
+    head = repo.git("commit-tree", f"{repo.base}^{{tree}}", "-p", base, "-m", "tidy").decode()
+    assert "malformed" in fails(repo, head, base=base)
+
+
+@pytest.mark.parametrize("mode, name, content", [("100664", "a.txt", b"x"), ("40000", "empty", None)])
+def test_trees_git_no_longer_writes_are_refused(repo, mode, name, content):
+    sha = raw_tree(repo, []) if content is None else repo.blob(content)
+    assert "malformed" in fails(repo, commit_raw(repo, [(mode, name, sha)]))
+
+
+def test_ordinary_trees_pass_and_the_repo_is_not_changed(repo):
+    blob = repo.blob(b"x\n")
+    entries = [
+        ("100755", "run.sh"),
+        ("120000", "link"),
+        ("100644", "a b/\u00e9\n"),
+        ("100644", "a-b"),
+        ("100644", "a/b"),
+        ("100644", "a.b"),
+    ]
+    data = "".join(f"{mode} {blob}\t{name}\0" for mode, name in entries).encode() + f"100644 {blob}\t".encode() + b"\xff\\\0"
+    repo.git("update-index", "-z", "--add", "--index-info", data=data)
+    repo.git("update-index", "--add", "--cacheinfo", f"160000,{repo.base},module")
+    head = repo.commit_index()
+
+    def state():
+        return {path: path.read_bytes() for path in (repo.path / ".git").rglob("*") if path.is_file()}
+
+    before = state()
+    _, out = build(repo, head)
+    assert state() == before
+    assert (out / "diff.patch").read_text().count("diff --git") == 8
