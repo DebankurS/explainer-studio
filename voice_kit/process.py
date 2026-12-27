@@ -487,7 +487,9 @@ def main(argv=None):
         key = session_key(session, code)
         cache = load_cache(session)
         if cache and not args.fresh and unchanged(session, cache, key):
-            print(f"{session.name}: unchanged, {len(cache['rows'])} clips reused (fresh=1 rebuilds them)")
+            count = sum(1 for row in cache["rows"] if row["file"])
+            clips, them = ("clip", "it") if count == 1 else ("clips", "them")
+            print(f"{session.name}: unchanged, {count} {clips} reused (fresh=1 rebuilds {them})")
             rows += cache["rows"]
             continue
         rows += build_session(session, key, cache)

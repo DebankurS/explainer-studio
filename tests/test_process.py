@@ -136,7 +136,18 @@ def test_unchanged_session_is_not_processed_again(kit, capsys):
     kit.run()
     assert kit.manifest() == before
     assert kit.whisper == [] and kit.denoised == []
-    assert capsys.readouterr().out == "02_a: unchanged, 2 clips reused (fresh=1 rebuilds them)\n" + first
+    assert capsys.readouterr().out == "02_a: unchanged, 1 clip reused (fresh=1 rebuilds it)\n" + first
+
+
+@pytest.mark.parametrize(("part", "count"), [("red green blue. one two three.", 2), ("pink grey gold.", 0)])
+def test_reused_message_counts_clips_not_sentences(kit, capsys, part, count):
+    kit.session("02_a", ["red green blue", "one two three", "gold grey plum teal"], part)
+    kit.run()
+    before, first = kit.manifest(), capsys.readouterr().out
+    kit.run()
+    assert len(kit.clips()) == count
+    assert kit.manifest() == before
+    assert capsys.readouterr().out == f"02_a: unchanged, {count} clips reused (fresh=1 rebuilds them)\n" + first
 
 
 def test_only_an_added_session_is_processed(kit):
