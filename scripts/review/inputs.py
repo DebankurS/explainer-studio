@@ -11,15 +11,15 @@ OWNER_PATHS = (".github", "scripts/review")
 PROTECTED_PATHS = (*OWNER_PATHS, ".claude", "agents.md", "claude.md", "contributing.md")
 WORKFLOW_FILE = re.compile(r"\.github/workflows/[^/]+\.ya?ml|(.*/)?action\.ya?ml", re.DOTALL)
 IMAGE_OR_FONT = {
-    "png": rb"\x89PNG\r\n\x1a\n",
-    "jpg": rb"\xff\xd8\xff",
-    "jpeg": rb"\xff\xd8\xff",
-    "gif": rb"GIF8[79]a",
-    "webp": rb"RIFF.{4}WEBP",
-    "ttf": rb"\x00\x01\x00\x00",
-    "otf": rb"OTTO",
-    "woff": rb"wOFF",
-    "woff2": rb"wOF2",
+    ".png": rb"\x89PNG\r\n\x1a\n",
+    ".jpg": rb"\xff\xd8\xff",
+    ".jpeg": rb"\xff\xd8\xff",
+    ".gif": rb"GIF8[79]a",
+    ".webp": rb"RIFF.{4}WEBP",
+    ".ttf": rb"\x00\x01\x00\x00",
+    ".otf": rb"OTTO",
+    ".woff": rb"wOFF",
+    ".woff2": rb"wOF2",
 }
 COMMIT = re.compile(r"[0-9a-f]{40}")
 DIFF = ["diff-tree", "-r", "--no-renames", "--ignore-submodules=none", "--submodule=short"]
@@ -51,7 +51,19 @@ def is_workflow_file(path):
 
 
 def as_text(data):
-    return data.decode(errors="backslashreplace").replace("\0", "\\x00")
+    return re.sub(r"\r(?!\n)", r"\\x0d", data.decode(errors="backslashreplace").replace("\0", "\\x00"))
+
+
+def is_plain_text(data):
+    try:
+        return "\0" not in data.decode()
+    except UnicodeDecodeError:
+        return False
+
+
+def check_path(path):
+    if any(part in ("", ".", "..") for part in path.split("/")):
+        raise SystemExit(f"unsafe path: {path[:200]!r}")
 
 
 def git(repo, *args, allowed=(0,)):
@@ -75,11 +87,19 @@ def merge_base(repo, base, head):
 
 def changed_files(repo, start, head):
     fields = git(repo, *DIFF, "--raw", "--no-abbrev", "-z", start, head).split(b"\0")[:-1]
-    return [(name, as_text(name), details.decode()[1:].split()) for details, name in zip(fields[::2], fields[1::2], strict=True)]
+    files = [(name, as_text(name), details.decode()[1:].split()) for details, name in zip(fields[::2], fields[1::2], strict=True)]
+    seen = set()
+    for name, path, _ in files:
+        check_path(path)
+        if name in seen:
+            raise SystemExit(f"listed twice: {path[:200]!r}")
+        seen.add(name)
+    return files
 
 
 def binary_summary(repo, path, details):
-    magic = IMAGE_OR_FONT.get(path.casefold().rpartition(".")[2])
+    _, dot, extension = path.casefold().rpartition(".")
+    magic = IMAGE_OR_FONT.get(dot + extension)
     if magic is None or is_protected(path):
         return None
     sides = []
@@ -90,7 +110,7 @@ def binary_summary(repo, path, details):
         if mode != "100644":
             return None
         data = git(repo, "cat-file", "blob", sha)
-        if not re.match(magic, data, re.DOTALL):
+        if not re.match(magic, data, re.DOTALL) or is_plain_text(data):
             return None
         sides.append(f"{len(data)} bytes, blob {sha}")
     return f"Content not shown: binary image or font {json.dumps(path)}, old: {sides[0]}, new: {sides[1]}\n"
@@ -131,8 +151,7 @@ def write_workflow_files(repo, head, folder):
         path = as_text(name)
         if kind != "blob" or not is_workflow_file(path):
             continue
-        if any(part in ("", ".", "..") for part in path.split("/")):
-            raise SystemExit(f"unsafe path: {path!r}")
+        check_path(path)
         target = folder / path
         content = git(repo, "cat-file", "blob", sha)
         try:

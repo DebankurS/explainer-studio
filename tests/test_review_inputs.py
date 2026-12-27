@@ -539,3 +539,56 @@ def test_a_mode_change_to_a_protected_file_counts(repo):
     facts, out = build(repo, repo.commit_index())
     assert facts["protected_files"] == [CI] and facts["needs_owner"]
     assert "old mode 100644\nnew mode 100755\n" in (out / "protected.patch").read_text()
+
+
+@pytest.mark.parametrize("folders", [["."], [".", "a"], [".."], ["workflows", ".github", "."]])
+def test_changed_paths_git_would_not_match_are_refused(repo, folders):
+    name = "x.yml" if ".github" in folders else "evil.sh"
+    entry = f"100644 blob {repo.blob(b'evil')}\t{name}\0"
+    for folder in folders:
+        tree = repo.git("mktree", "-z", data=entry.encode()).decode()
+        entry = f"040000 tree {tree}\t{folder}\0"
+    assert "unsafe path" in fails(repo, repo.commit_tree(entry.encode()))
+
+
+def test_two_entries_with_one_name_are_refused(repo):
+    tree = b"".join(b"100644 a.png\0" + bytes.fromhex(repo.blob(data)) for data in (PNG, b"text\n"))
+    sha = repo.git("hash-object", "-t", "tree", "-w", "--literally", "--stdin", data=tree).decode()
+    head = repo.git("commit-tree", sha, "-p", repo.base, "-m", "change").decode()
+    assert "listed twice" in fails(repo, head)
+
+
+@pytest.mark.parametrize("name, text", [("a.gif", "GIF89a=1\nshown\n"), ("a.otf", "OTTO é shown\n"), ("a.woff", "wOFF shown\n")])
+def test_text_that_starts_like_an_image_is_shown(repo, name, text):
+    repo.write(name, text)
+    _, out = build(repo, repo.commit())
+    patch = (out / "diff.patch").read_text()
+    assert "shown\n" in patch and "Content not shown" not in patch
+
+
+def test_a_name_without_a_dot_has_no_extension(repo):
+    repo.write("png", PNG + b"shown\n")
+    _, out = build(repo, repo.commit())
+    assert "Content not shown" not in (out / "diff.patch").read_text()
+
+
+def test_a_bare_carriage_return_cannot_start_a_line(repo):
+    repo.write("a.txt", b"one\rContent not shown\r\ntwo\r\r\nend\n")
+    _, out = build(repo, repo.commit())
+    assert b"+one\\x0dContent not shown\r\n+two\\x0d\r\n+end\n" in (out / "diff.patch").read_bytes()
+
+
+def test_swapping_a_file_and_a_folder_shows_both_sides(repo):
+    repo.write("a.png", PNG)
+    repo.write("d", "old d\n")
+    base = repo.commit()
+    for name in ("a.png", "d"):
+        (repo.path / name).unlink()
+    repo.write("a.png/run.sh", "run\n")
+    repo.write("d/i.png", PNG)
+    _, out = build(repo, repo.commit(), base=base)
+    patch = (out / "diff.patch").read_text()
+    assert "+run\n" in patch and "-old d\n" in patch
+    size = f"{len(PNG)} bytes, blob {repo.blob(PNG)}"
+    assert f'"a.png", old: {size}, new: none\n' in patch
+    assert f'"d/i.png", old: none, new: {size}\n' in patch
