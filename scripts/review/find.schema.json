@@ -1,0 +1,49 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["brief", "findings"],
+  "properties": {
+    "brief": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["what", "worst_case", "check"],
+      "properties": {
+        "what": { "type": "string", "description": "What changes, in everyday words. At most 20 words." },
+        "worst_case": {
+          "type": "string",
+          "description": "The worst thing that could happen, in everyday words. At most 20 words. Empty if nothing serious was found."
+        },
+        "check": {
+          "type": "array",
+          "maxItems": 3,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["path", "line", "text"],
+            "properties": {
+              "path": { "type": "string", "minLength": 1 },
+              "line": { "type": "integer", "minimum": 1, "maximum": 9999999 },
+              "text": { "type": "string", "description": "A yes or no question for the maintainer. At most 20 words." }
+            }
+          }
+        }
+      }
+    },
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["path", "line", "severity", "steps", "problem", "fix"],
+        "properties": {
+          "path": { "type": "string", "minLength": 1, "description": "The file, from the top of the repo." },
+          "line": { "type": "integer", "minimum": 1, "maximum": 9999999 },
+          "severity": { "enum": ["critical", "high", "medium", "low"] },
+          "steps": { "type": "string", "description": "What triggers the problem." },
+          "problem": { "type": "string", "description": "The wrong result." },
+          "fix": { "type": "string", "description": "A suggested fix." }
+        }
+      }
+    }
+  }
+}
