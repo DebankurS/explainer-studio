@@ -152,17 +152,20 @@ def clip_matches(expected, heard, threshold=0.95):
     return False
 
 
-def made_from(record, recording, cleaned):
+def source_record(cleaned):
+    return cleaned.with_name(f"{cleaned.stem}.source.json")
+
+
+def made_from(cleaned, recording):
     try:
-        return json.loads(record.read_text(encoding="utf-8")) == {"recording": recording, "cleaned": cleaned}
+        return json.loads(source_record(cleaned).read_text(encoding="utf-8")) == {"recording": recording, "cleaned": file_stat(cleaned)}
     except (OSError, ValueError):
         return False
 
 
 def denoise(src, dst):
-    record = dst.with_name(f"{dst.stem}.source.json")
     recording = file_stat(src)
-    if dst.exists() and made_from(record, recording, file_stat(dst)):
+    if dst.exists() and made_from(dst, recording):
         return
     partial = dst.with_name(f"{dst.stem}.partial.wav")
     dst.parent.mkdir(parents=True, exist_ok=True)
@@ -174,7 +177,7 @@ def denoise(src, dst):
             ["ffmpeg", "-v", "error", "-y", "-i", str(Path(tmp) / "out" / src.name), "-c:a", "pcm_s24le", str(partial)], check=True
         )
     os.replace(partial, dst)
-    write_atomic(record, json.dumps({"recording": recording, "cleaned": file_stat(dst)}))
+    write_atomic(source_record(dst), json.dumps({"recording": recording, "cleaned": file_stat(dst)}))
 
 
 def script_words(heard):
@@ -310,6 +313,7 @@ def unchanged(session, cache, key):
     return (
         cache["key"] == key
         and all(file_stat(CLEANED / session.name / name) == stat for name, stat in cache["cleaned"].items())
+        and all(made_from(CLEANED / session.name / name, file_stat(session / name)) for name in cache["cleaned"])
         and all(file_stat(CLIPS / name) == stat for name, stat in cache["clips"].items())
     )
 

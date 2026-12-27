@@ -5,7 +5,7 @@
 ## 0.21.2 (2026-12-27)
 
 ### Replaced recordings are always denoised again
-- `make voice-process` could cut clips from the cleaned audio of a recording you had since replaced, mark them `OK` and keep them on later runs; `fresh=1` cut them from the same old audio (#102). It happened when the new file had an older date and `rows.json` was missing or unreadable, or when a take was put back after a run that stopped partway. Each cleaned file now has a `<recording>.source.json` beside it that records which recording it came from, and is reused only while both files still match it.
+- `make voice-process` could cut clips from the cleaned audio of a recording you had since replaced, mark them `OK` and keep them on later runs; `fresh=1` cut them from the same old audio (#102). It happened when the new file had an older date and `rows.json` was missing or unreadable, or when a take was put back after a run that stopped partway or during which it had been replaced. Each cleaned file now has a `<recording>.source.json` beside it that records which recording it came from, and is reused only while both files still match it.
 - The first run after this update denoises every recording once more, which also repairs wrong clips from earlier runs. After that, unchanged recordings are not denoised again, including with `fresh=1`.
 - The "unchanged, N clips reused" message counts only sentences that have a clip; before, it also counted `MISSING` ones.
 

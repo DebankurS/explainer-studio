@@ -150,6 +150,17 @@ def test_reused_message_counts_clips_not_sentences(kit, capsys, part, count):
     assert capsys.readouterr().out == f"02_a: unchanged, {count} clips reused (fresh=1 rebuilds them)\n" + first
 
 
+def test_unchanged_recording_with_an_upper_case_name_is_not_processed_again(kit):
+    folder = kit.session("02_a", ["red green blue"], "red green blue.")
+    (folder / "part1.wav").rename(folder / "part1.WAV")
+    if not (folder / "part1.wav").exists():
+        pytest.skip("file names are case-sensitive here")
+    before = kit.run()
+    assert [r["status"] for r in before] == ["OK"]
+    assert kit.run() == before
+    assert kit.whisper == [] and kit.denoised == []
+
+
 def test_only_an_added_session_is_processed(kit):
     kit.session("02_a", ["red green blue"], "red green blue.")
     first = kit.run()
@@ -324,6 +335,42 @@ def test_recording_put_back_after_a_stop_before_the_record_is_denoised_again(kit
             raise KeyboardInterrupt
 
     process_then_stop_on_a_new_take(kit, mock.patch.object(process.os, "replace", interrupted))
+    rows = kit.run()
+    assert [r["status"] for r in rows] == ["OK", "MISSING"]
+    assert kit.denoised == ["part1.wav"]
+
+
+def test_recording_replaced_while_denoising_is_denoised_again(kit):
+    folder = kit.session("02_a", ["red green blue", "one two three"], "red green blue.")
+    replace = os.replace
+
+    def replaced(src, dst):
+        replace(src, dst)
+        if Path(dst) == kit.root / "cleaned" / "02_a" / "part1.wav":
+            recording(folder / "part1.wav", "one two three.")
+
+    with mock.patch.object(process.os, "replace", replaced):
+        kit.run()
+    rows = kit.run()
+    assert [r["status"] for r in rows] == ["MISSING", "OK"]
+    assert kit.denoised == ["part1.wav"]
+
+
+def test_recording_put_back_after_a_new_take_was_denoised_mid_run_is_denoised_again(kit):
+    folder = kit.session("02_a", ["red green blue", "one two three"], "red green blue.")
+    part = folder / "part1.wav"
+    audio, info = part.read_bytes(), part.stat()
+    session_key = process.session_key
+
+    def replaced(*args):
+        key = session_key(*args)
+        recording(part, "one two three.")
+        return key
+
+    with mock.patch.object(process, "session_key", replaced):
+        assert [r["status"] for r in kit.run()] == ["MISSING", "OK"]
+    part.write_bytes(audio)
+    os.utime(part, ns=(info.st_atime_ns, info.st_mtime_ns))
     rows = kit.run()
     assert [r["status"] for r in rows] == ["OK", "MISSING"]
     assert kit.denoised == ["part1.wav"]
