@@ -152,8 +152,17 @@ def clip_matches(expected, heard, threshold=0.95):
     return False
 
 
-def denoise(src, dst, replaced=False):
-    if not replaced and dst.exists() and dst.stat().st_mtime >= src.stat().st_mtime:
+def made_from(record, recording, cleaned):
+    try:
+        return json.loads(record.read_text(encoding="utf-8")) == {"recording": recording, "cleaned": cleaned}
+    except (OSError, ValueError):
+        return False
+
+
+def denoise(src, dst):
+    record = dst.with_name(f"{dst.stem}.source.json")
+    recording = file_stat(src)
+    if dst.exists() and made_from(record, recording, file_stat(dst)):
         return
     partial = dst.with_name(f"{dst.stem}.partial.wav")
     dst.parent.mkdir(parents=True, exist_ok=True)
@@ -165,6 +174,7 @@ def denoise(src, dst, replaced=False):
             ["ffmpeg", "-v", "error", "-y", "-i", str(Path(tmp) / "out" / src.name), "-c:a", "pcm_s24le", str(partial)], check=True
         )
     os.replace(partial, dst)
+    write_atomic(record, json.dumps({"recording": recording, "cleaned": file_stat(dst)}))
 
 
 def script_words(heard):
@@ -423,12 +433,11 @@ def replace_clips(session, cache, clips):
 
 def build_session(session, key, cache):
     folder = CLEANED / session.name
-    known = cache["key"]["recordings"] if cache else key["recordings"]
     parts = [(src, sentences) for src, sentences in scripted_parts(session) if src.exists()]
     parts += [(src, None) for src in sorted(session.glob("freetalk*.wav")) if not src.stem.endswith(".prev")]
     cleaned = [folder / src.name for src, _ in parts]
     for (src, _), dst in zip(parts, cleaned):
-        denoise(src, dst, replaced=known.get(src.name) != key["recordings"].get(src.name))
+        denoise(src, dst)
     takes = folder / ".takes"
     shutil.rmtree(takes, ignore_errors=True)
     takes.mkdir(parents=True)

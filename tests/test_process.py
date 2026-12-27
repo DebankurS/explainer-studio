@@ -4,6 +4,7 @@ import os
 import shutil
 import sys
 from pathlib import Path
+from unittest import mock
 
 import numpy as np
 import pytest
@@ -253,14 +254,91 @@ def test_other_whisper_model_rebuilds(kit, monkeypatch):
     assert len(kit.whisper) == 2
 
 
-def test_replaced_recording_with_an_older_time_is_denoised_again(kit):
+def keep_cache(kit, folder):
+    pass
+
+
+def delete_cache(kit, folder):
+    kit.cache("02_a").unlink()
+
+
+@pytest.mark.parametrize("change", [keep_cache, delete_cache, corrupt_cache])
+def test_replaced_recording_with_an_older_time_is_denoised_again(kit, change):
     folder = kit.session("02_a", ["red green blue", "one two three"], "red green blue.")
     kit.run()
+    change(kit, folder)
     recording(folder / "part1.wav", "one two three.")
     os.utime(folder / "part1.wav", (1, 1))
     rows = kit.run()
-    assert kit.denoised == ["part1.wav"]
     assert [r["status"] for r in rows] == ["MISSING", "OK"]
+    assert kit.denoised == ["part1.wav"]
+
+
+def process_then_stop_on_a_new_take(kit, patch):
+    folder = kit.session("02_a", ["red green blue", "one two three"], "red green blue.")
+    kit.run()
+    part = folder / "part1.wav"
+    audio, info = part.read_bytes(), part.stat()
+    recording(part, "one two three.")
+    with patch, pytest.raises(KeyboardInterrupt):
+        process.main([])
+    assert heard_in(kit.root / "cleaned" / "02_a" / "part1.wav")["transcription"][0]["text"].split() == ["one", "two", "three."]
+    part.write_bytes(audio)
+    os.utime(part, ns=(info.st_atime_ns, info.st_mtime_ns))
+
+
+@pytest.mark.parametrize("failing_call", [1, 2])
+def test_recording_put_back_after_whisper_fails_is_denoised_again(kit, failing_call):
+    calls = []
+
+    def interrupted(wavs):
+        calls.append(wavs)
+        if len(calls) == failing_call:
+            raise KeyboardInterrupt
+        return kit.run_whisper(wavs)
+
+    process_then_stop_on_a_new_take(kit, mock.patch.object(process, "run_whisper", interrupted))
+    assert len(calls) == failing_call
+    rows = kit.run()
+    assert [r["status"] for r in rows] == ["OK", "MISSING"]
+    assert kit.denoised == ["part1.wav"]
+
+
+def test_recording_put_back_after_a_stop_before_the_record_is_denoised_again(kit):
+    replace = os.replace
+
+    def interrupted(src, dst):
+        replace(src, dst)
+        if Path(dst) == kit.root / "cleaned" / "02_a" / "part1.wav":
+            raise KeyboardInterrupt
+
+    process_then_stop_on_a_new_take(kit, mock.patch.object(process.os, "replace", interrupted))
+    rows = kit.run()
+    assert [r["status"] for r in rows] == ["OK", "MISSING"]
+    assert kit.denoised == ["part1.wav"]
+
+
+@pytest.mark.parametrize(("change", "args"), [(delete_cache, []), (keep_cache, ["--fresh"])])
+def test_unchanged_recording_is_not_denoised_when_its_session_is_rebuilt(kit, change, args):
+    folder = kit.session("02_a", ["red green blue"], "red green blue.")
+    before = kit.run()
+    change(kit, folder)
+    assert kit.run(*args) == before
+    assert len(kit.whisper) == 2 and kit.denoised == []
+
+
+@pytest.mark.parametrize("damage", [None, b"", b'{"recording": [', b"[]", b"{}", b"\xff\xfe"])
+def test_missing_or_damaged_source_record_causes_one_denoise(kit, damage):
+    kit.session("02_a", ["red green blue"], "red green blue.")
+    before = kit.run()
+    record = kit.root / "cleaned" / "02_a" / "part1.source.json"
+    record.unlink()
+    if damage is not None:
+        record.write_bytes(damage)
+    assert kit.run("--fresh") == before
+    assert kit.denoised == ["part1.wav"]
+    assert kit.run("--fresh") == before
+    assert kit.denoised == []
 
 
 @pytest.mark.parametrize("failing_call", [1, 2])
