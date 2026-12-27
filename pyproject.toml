@@ -25,6 +25,7 @@ packages = ["explainer"]
 dev = [
     "pytest>=9.2.0",
     "ruff>=0.17.6",
+    "shellcheck-py>=0.12.0.1",
 ]
 
 [tool.ruff]
