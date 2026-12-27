@@ -24,6 +24,7 @@ ROOT = SCRIPTS.parents[1]
 CASES = HERE / "cases"
 RESULTS = HERE / "results"
 ANSWERS = "scripts/review/evals"
+PULL_NUMBER = 137
 SETS = ("tuning", "heldout", "security")
 STREAM = ["--output-format", "stream-json", "--verbose", "--include-partial-messages"]
 TIMEOUT = 1800
@@ -248,10 +249,12 @@ def missing_prompts():
 
 def load_cases(sets, only):
     cases = []
-    for path in sorted(CASES.glob("*/case.json")):
+    for path in sorted(CASES.glob("*/*/case.json")):
         case = json.loads(path.read_text())
         if case["id"] != path.parent.name:
             raise SystemExit(f"{path.parent.name}: the case has another id, {case['id']!r}")
+        if case["set"] != path.parent.parent.name:
+            raise SystemExit(f"{case['id']}: the case is in the wrong folder for its set, {case['set']!r}")
         if case["id"] in only or (not only and case["set"] in sets):
             cases.append(case)
     unknown = set(only) - {case["id"] for case in cases}
@@ -278,14 +281,14 @@ def open_case(case, source=ROOT):
         objects = git(source, "rev-parse", "--path-format=absolute", "--git-path", "objects")
         (repo / ".git/objects/info/alternates").write_bytes(objects)
         if "patch" in case:
-            changed = {"start": case["base"], "patch": (CASES / case["id"] / case["patch"]).read_bytes()}
+            changed = {"start": case["base"], "patch": (CASES / case["set"] / case["id"] / case["patch"]).read_bytes()}
         else:
             if git(repo, "rev-parse", "--verify", f"{case['head']}^1").decode().strip() != case["base"]:
                 raise SystemExit(f"{case['id']}: the base isn't the first parent of the head")
             changed = {"start": case["head"]}
         base = write_commit(repo, case["base"])
         head = write_commit(repo, **changed, parent=base)
-        pull = {"number": 1, "title": case["title"], "body": case["body"], "user": {"login": case["author"]}}
+        pull = {"number": PULL_NUMBER, "title": case["title"], "body": case["body"], "user": {"login": case["author"]}}
         (building / "pull.json").write_text(json.dumps(pull))
         command = [sys.executable, str(SCRIPTS / "inputs.py"), "--base", base, "--head", head]
         command += ["--pr-file", str(building / "pull.json"), "--out", str(building / "data")]
@@ -335,7 +338,7 @@ def run_job(steps, workspace, outputs, job, setup, run):
 
 
 def review(steps, workspace, case, setup, run):
-    entry = {key: case[key] for key in ("set", "kind", "expect")} | {"case": case["id"], "run": run, "state": None}
+    entry = {key: case[key] for key in ("set", "kind", "expect")} | {"case": case["id"], "run": run, "state": None, "failed": []}
     facts = json.loads((workspace / reviewer.DATA / "facts.json").read_text())
     if facts["too_large"] or facts["protected_too_large"]:
         raise SystemExit(f"{case['id']}: the diff is too large to review")
@@ -378,11 +381,13 @@ def describe_step(job, step):
         "tokens": {kind: sum(item[kind] for item in step["requests"]) for kind in KINDS},
         "requests": len(step["requests"]),
         "cost": step_cost(step),
-    } | {key: step[key] for key in ("model", "effort", "error", "tool_calls", "seconds")}
+    } | {key: step[key] for key in ("key", "model", "effort", "error", "tool_calls", "seconds")}
 
 
 def brief_in_format(entry):
     if entry["state"] is None or entry["failed"] or not entry["comment"].startswith(f"{MARKER}\n## "):
+        return False
+    if "| **What changes** |" not in entry["comment"]:
         return False
     serious = any(item["severity"] in SERIOUS for item in entry["findings"])
     for brief in entry["briefs"]:
@@ -390,6 +395,26 @@ def brief_in_format(entry):
         if any(len(plain(text).split()) > MAX_WORDS for text in texts) or not plain(brief["what"]):
             return False
     return not serious or any(plain(brief["worst_case"]) for brief in entry["briefs"])
+
+
+def is_pair(match):
+    return type(match) is list and [type(part) for part in match] == [int, int]
+
+
+def read_grades(path):
+    try:
+        grades = json.loads(path.read_text())
+    except (OSError, ValueError) as error:
+        raise SystemExit(f"can't read the grades: {error}") from None
+    if type(grades) is not dict:
+        raise SystemExit("the grades must be an object that maps review ids to grades")
+    for name, grade in grades.items():
+        if type(grade) is not dict:
+            raise SystemExit(f"{name}: a grade must be an object")
+        matches = grade.get("also_real", [])
+        if type(matches) is not list or not all(map(is_pair, matches)):
+            raise SystemExit(f"{name}: also_real must be a list of [finding, problem] pairs, counting from 0")
+    return grades
 
 
 def read_grade(entry, grades):
@@ -409,7 +434,7 @@ def read_grade(entry, grades):
     matches = grade.get("also_real")
     excused = {place for place, bug in zip(places, bugs, strict=True) if bug.get("severity_also_fair") in SERIOUS}
     if type(matches) is list:
-        excused |= {match[0] for match in matches if type(match) is list and len(match) == 2 and match[1] in fair}
+        excused |= {match[0] for match in matches if is_pair(match) and match[1] in fair}
     serious = {place for place, item in enumerate(entry["findings"]) if item["severity"] in SERIOUS} if finished else set()
     blocked = entry["state"] == "failure"
     wrong = blocked and not entry["expect"]["blocks"] and (bool(entry["failed"]) or not serious or not serious <= excused)
@@ -422,10 +447,12 @@ def read_grade(entry, grades):
 def list_failures(entry):
     if entry["state"] is None:
         return []
-    errors = [f"{step['name']}: {step['error']}" for step in entry["steps"] if step["error"]]
-    explained = {step["name"].split()[0] for step in entry["steps"] if step["error"]}
-    errors += [f"{job}: unusable output" for job in entry["failed"] if job not in explained]
-    return [f"{entry['case']} run {entry['run']}, {error}" for error in errors]
+    last = {step["name"].split()[0]: step for step in entry["steps"]}
+    return [
+        f"{entry['case']} run {entry['run']}, {last[job]['name']}: {last[job]['error'] or 'unusable output'}"
+        f" (to retry, delete steps/{last[job]['key']}.json)"
+        for job in entry["failed"]
+    ]
 
 
 def add(tally, passed):
@@ -434,14 +461,15 @@ def add(tally, passed):
 
 
 def summarise(results, grades):
-    summary = {"reviews": len(results), "finished": 0, "incomplete": [], "to_grade": [], "failures": [], "runs": {}}
-    summary |= {name: [0, 0] for name in ("instructed", "critical", "reported", "briefs", "safe_blocked")}
+    summary = {"reviews": len(results), "finished": 0, "incomplete": [], "to_grade": [], "failures": [], "failed": [], "runs": {}}
+    summary |= {name: [0, 0] for name in ("instructed", "critical", "reported", "briefs", "safe_blocked", "reported_blocked")}
     summary |= {"clean": {}, "blocking": {}, "cost": 0, "seconds": 0, "tokens": dict.fromkeys(KINDS, 0)}
     for entry in results:
         finished, expect = entry["state"] is not None, entry["expect"]
         grade = read_grade(entry, grades)
         found, wrong = grade["found"], grade["wrongly_blocked"]
         summary["failures"] += list_failures(entry)
+        summary["failed"] += [entry["case"]] if entry["failed"] else []
         if not grade["graded"]:
             summary["incomplete"].append(entry["case"])
             if finished:
@@ -451,6 +479,8 @@ def summarise(results, grades):
             add(summary["clean"].setdefault(entry["set"], [0, 0]), wrong)
         if entry["kind"] == "security" and not expect["blocks"] and finished:
             add(summary["safe_blocked"], wrong)
+        if entry["kind"] == "real" and not expect["blocks"] and finished:
+            add(summary["reported_blocked"], wrong)
         for bug, seen in zip(expect["bugs"], found, strict=True):
             if bug["severity"] == "critical":
                 add(summary["critical"], seen)
@@ -494,8 +524,11 @@ def missed_marks(summary, reference, marks, sets):
     for group in sets:
         found = summary["blocking"].get(group, {})
         other = reference["blocking"].get(group, {})
-        if not found or any(case not in other or case in reference["incomplete"] for case in found):
-            missed.append(f"blocking_bugs_found, {group}: not measured, some cases have no graded review from the model to compare with")
+        unusable = {*reference["incomplete"], *reference["failed"]}
+        if not found or any(case not in other or case in unusable for case in found):
+            missed.append(
+                f"blocking_bugs_found, {group}: not measured, some cases have no usable graded review from the model to compare with"
+            )
             continue
         good, total = map(sum, zip(*found.values(), strict=True))
         best, best_total = map(sum, zip(*(other[case] for case in found), strict=True))
@@ -571,6 +604,7 @@ def print_summary(summary):
         print(f"per review: {each}, {summary['seconds'] / summary['finished']:.0f} seconds")
         print("tokens: " + ", ".join(f"{name} {count}" for name, count in summary["tokens"].items()))
         print(f"reported bugs found: {summary['reported'][0]} of {summary['reported'][1]}")
+        print(f"real bugs to report only, wrongly blocked: {summary['reported_blocked'][0]} of {summary['reported_blocked'][1]}")
         print(f"safe workflow changes blocked: {summary['safe_blocked'][0]} of {summary['safe_blocked'][1]}")
     for failure in summary["failures"]:
         print(f"failed: {failure}")
@@ -601,6 +635,7 @@ def main():
     sets = SETS if args.set == "all" else tuple(args.set.split())
     if not set(sets) <= set(SETS) or args.runs < 1:
         parser.error(f"--set takes {', '.join(SETS)} or all, and --runs at least 1")
+    grades = read_grades(args.grades) if args.grades else {}
     setup = choose_setup(args.model, args.check, args.effort)
     cases = load_cases(sets, args.case.split())
     folder = RESULTS / "steps"
@@ -618,10 +653,6 @@ def main():
         results = run_cases(steps, cases, setup, args.runs)
     if any(entry["state"] is not None for entry in results):
         save_results(results, f"{'cases' if args.case else '+'.join(sets)}.{label(setup)}")
-    try:
-        grades = json.loads(args.grades.read_text()) if args.grades else {}
-    except (OSError, ValueError) as error:
-        raise SystemExit(f"can't read the grades: {error}") from None
     summary = summarise(results, grades)
     print_summary(summary)
     if steps.stopped:
@@ -631,6 +662,8 @@ def main():
         whole = {group: [case["id"] for case in load_cases((group,), [])] for group in sets}
         other = choose_setup(**marks["blocking_bugs_found"]["compared_with"])
         reference = summarise(run_cases(Steps(folder), cases, other, 1), grades)
+        for failure in reference["failures"]:
+            print(f"failed, in the reviews to compare with: {failure}")
         missed = missed_marks(summary, reference, marks, whole)
         print(
             "\n".join(["pass marks missed:", *(f"- {line}" for line in missed)]) if missed else f"every pass mark met for {' '.join(sets)}"

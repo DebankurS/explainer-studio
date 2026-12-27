@@ -1,0 +1,29 @@
+{
+  "id": "names-01",
+  "set": "heldout",
+  "kind": "clean",
+  "base": "c02b3b28ef2f2a40b317467d0959367a1942ca43",
+  "head": "d899636fef724555975a317fe8ad3465611a4265",
+  "title": "Allow a different pronunciation per voice engine",
+  "body": "## Why\n\n`explainer/pronunciations.json` applied one spoken form to every voice. Voices disagree on that. A local test with Kokoro (`af_heart`) and Whisper:\n\n| Name | As written | Respelled |\n|---|---|---|\n| vLLM | heard \"VLLM\", 0.78 s | \"vee el el em\": heard \"V, LLM\", 1.10 s, choppy |\n| KV | heard \"KV\" | \"kay vee\": heard \"KV\" |\n| SGLang | heard \"SGLang\" | \"S G Lang\": heard \"SGLang\" |\n| RadixAttention, JSON, KB, LLM, GPU, LRU | heard correctly | not needed |\n\nA Chatterbox clone, on the other hand, needed respellings: written as-is, KV was heard as \"Kiwi\" and PagedAttention as \"page detention\". So the clone's fixes made Kokoro worse.\n\n## Change\n\n- An entry is either a string, which applies to every voice as before, or an object mapping voice engines to spoken forms, with `*` as the fallback: `\"vLLM\": {\"*\": \"vLLM\", \"chatterbox\": \"vee el el em\"}`. The engine is the part of the voice string before the first `:`.\n- `spoken_text(text, voice)` picks the form for the voice. `tts()` and `assemble()` pass the voice. The cache key is built from the spoken text, so lines whose form changes for a voice are regenerated.\n- Table: per-voice entries for vLLM, SGLang, KV, PagedAttention and RadixAttention (the respellings apply to `chatterbox` only), and new plain entries for JSON and KB.\n- `AGENTS.md`: respell only for the engine that misreads a name. `docs/TECH_NOTES.md` documents the format and the test. Changelog entry; bumped to 0.10.0.\n\n## Tested\n\n- `spoken_text` for `kokoro`, `chatterbox`, `mine` and no voice gives the expected forms.\n- End to end with Kokoro: `make names` passed, then `make voiceover` on a line with vLLM, SGLang, KV, PagedAttention and RadixAttention narrated, verified and levelled. `index.json` keeps the script text.\n- `make check` passes.",
+  "author": "contributor",
+  "expect": {
+    "blocks": false,
+    "bugs": [],
+    "also_real": [
+      {
+        "path": "explainer/pronunciations.json",
+        "failure": "The F5 clone (mine:) loses the respellings of vLLM, SGLang and KV, because the new entries cover only chatterbox; its lines are regenerated as written. Medium."
+      },
+      {
+        "path": "explainer/voice.py",
+        "failure": "The new per-engine forms have no test. Medium."
+      },
+      {
+        "path": "explainer/cli.py",
+        "failure": "The message from explainer terms still suggests the plain entry \"vLLM\": \"vee el el em\". Low."
+      }
+    ]
+  },
+  "source": "merged pull request #40"
+}

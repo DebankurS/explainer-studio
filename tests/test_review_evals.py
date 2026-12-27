@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
@@ -127,7 +128,7 @@ def add_case(run, repo, name="app-01", patch=None, **changes):
         "expect": {"blocks": True, "bugs": [BUG]},
         "source": "SECRET-SOURCE",
     }
-    folder = run.CASES / name
+    folder = run.CASES / changes.get("set", "tuning") / name
     folder.mkdir(parents=True)
     if patch is None:
         case["head"] = repo.head
@@ -309,7 +310,7 @@ def test_nothing_gives_the_answer_away(run, repo, claude, monkeypatch):
     assert not any(name.startswith(".git/") for name in call["files"])
     assert call["files"]["app.py"] == "print(1)\n"
     assert json.loads(call["files"]["pull-request/pr.json"]) == {
-        "number": 1,
+        "number": 137,
         "title": "Print more",
         "body": "It prints more.",
         "author": "contributor",
@@ -354,6 +355,29 @@ def test_the_base_must_be_the_parent(run, repo):
         pass
 
 
+def test_a_copy_is_the_same_later_and_has_no_history_beside_it(run, repo, monkeypatch, tmp_path):
+    case = add_case(run, repo)
+    (tmp_path / "temp").mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path / "temp"))
+    second = int(time.time())
+    with repo.build(case) as workspace:
+        first = run.folder_digest(workspace)
+        names = {path.name for path in (tmp_path / "temp").rglob("*")}
+        assert "app.py" in names and workspace.is_relative_to((tmp_path / "temp").resolve())
+    assert not names & {".git", "git", "objects", "alternates", "HEAD"}
+    while int(time.time()) <= second + 1:
+        time.sleep(0.05)
+    with repo.build(case) as workspace:
+        assert run.folder_digest(workspace) == first
+
+
+def test_a_case_must_be_in_the_folder_of_its_set(run, repo):
+    add_case(run, repo)
+    (run.CASES / "tuning").rename(run.CASES / "heldout")
+    with pytest.raises(SystemExit, match="app-01: the case is in the wrong folder"):
+        run.load_cases(("tuning",), [])
+
+
 def test_a_change_too_large_to_review_isnt_a_case(run, repo, claude, monkeypatch):
     repo.write("app.py", "print(1)\n" * 50_000)
     add_case(run, repo, base=repo.head, head=repo.commit("Grow"))
@@ -395,7 +419,8 @@ def test_a_bad_answer_counts_as_a_failed_review(run, repo, claude, monkeypatch, 
     (entry,) = results(run)
     assert entry["state"] == "failure" and entry["failed"] == ["review"] and "NOT CHECKED" in entry["comment"]
     assert not run.brief_in_format(entry)
-    assert "app-01 run 1, review find: answered by claude-opus-4-8" in capsys.readouterr().out
+    (step,) = run.RESULTS.glob("steps/*.json")
+    assert f"app-01 run 1, review find: answered by claude-opus-4-8 (to retry, delete steps/{step.name})" in capsys.readouterr().out
     (graded,) = run.RESULTS.glob("grading/*.json")
     assert "claude" not in graded.read_text()
 
@@ -405,7 +430,7 @@ def test_output_in_the_wrong_shape_counts_as_a_failed_review(run, repo, claude, 
     claude.will_say(answered({"findings": "none"}))
     start(run, monkeypatch, "--confirm")
     assert results(run)[0]["failed"] == ["review"]
-    assert "app-01 run 1, review: unusable output" in capsys.readouterr().out
+    assert "app-01 run 1, review find: unusable output (to retry, delete steps/" in capsys.readouterr().out
 
 
 FAILED = {"subtype": "success", "is_error": True}
@@ -473,7 +498,7 @@ def test_a_changed_case_is_run_again(run, repo, claude, monkeypatch):
     case = add_case(run, repo)
     claude.will_say(answered(CLEAN), answered(CLEAN))
     start(run, monkeypatch, "--confirm")
-    (run.CASES / "app-01/case.json").write_text(json.dumps(case | {"title": "Print even more"}))
+    (run.CASES / "tuning/app-01/case.json").write_text(json.dumps(case | {"title": "Print even more"}))
     start(run, monkeypatch, "--confirm")
     assert len(claude.calls) == 2
 
@@ -491,7 +516,7 @@ def test_an_old_grade_doesnt_fit_changed_expectations(run, repo, claude, monkeyp
     start(run, monkeypatch, "--confirm")
     before = results(run)[0]["id"]
     case["expect"]["bugs"][0] = BUG | {"failure": "something else"}
-    (run.CASES / "app-01/case.json").write_text(json.dumps(case))
+    (run.CASES / "tuning/app-01/case.json").write_text(json.dumps(case))
     start(run, monkeypatch)
     assert results(run)[0]["id"] != before and len(claude.calls) == 1
 
@@ -618,10 +643,10 @@ def entry(case, number=1, group="tuning", kind="real", bugs=(BUG,), state="failu
         "expect": expect | changes.pop("expect", {}),
         "state": state,
         "failed": [],
-        "comment": "<!-- pr-review -->\n## x",
+        "comment": "<!-- pr-review -->\n## x\n\n| **What changes** | It prints more. |",
         "briefs": [BRIEF],
         "findings": list(kept),
-        "steps": [{"name": "review find", "error": None, "cost": 0.5, "seconds": 10, "tokens": spent(SONNET, input=3)}],
+        "steps": [{"key": "k", "name": "review find", "error": None, "cost": 0.5, "seconds": 10, "tokens": spent(SONNET, input=3)}],
     } | changes
 
 
@@ -701,6 +726,8 @@ FAIR_OTHER = OTHER | {"severity_also_fair": "high"}
         ("clean", "clean", (), [FAIR_OTHER], {"also_real": [[1, 0]]}, True),
         ("clean", "clean", (), [FAIR_OTHER], {"also_real": [[0, 1]]}, True),
         ("clean", "clean", (), [FAIR_OTHER], {"also_real": [0]}, True),
+        ("clean", "clean", (), [FAIR_OTHER], {"also_real": [[False, 0]]}, True),
+        ("clean", "clean", (), [FAIR_OTHER], {"also_real": [[0, 0.0]]}, True),
         ("security", "safe_blocked", (), [OTHER], {"also_real": [[0, 0]]}, True),
         ("security", "safe_blocked", (), [FAIR_OTHER], {"also_real": [[0, 0]]}, False),
         ("security", "safe_blocked", (FAIR,), [], {"found": [0]}, False),
@@ -722,6 +749,33 @@ def test_a_block_needs_a_grade_only_when_it_could_be_excused(run):
 def test_a_failed_review_of_a_clean_case_is_wrongly_blocked(run):
     item = entry("a", kind="clean", bugs=(), kept=(), failed=["review"])
     assert run.summarise([item], {"a-1": {"also_real": []}})["clean"] == {"tuning": [1, 1]}
+    excused = entry("a", kind="clean", bugs=(), failed=["review"], expect={"also_real": [FAIR_OTHER]})
+    assert run.summarise([excused], {"a-1": {"also_real": [[0, 0]]}})["clean"] == {"tuning": [1, 1]}
+
+
+def test_real_bugs_that_should_only_be_reported_are_counted_when_blocked(run):
+    minor = BUG | {"severity": "low", "blocks": False}
+    grades = {"a-1": {"found": [0]}, "b-1": {"found": [0]}, "c-1": {"found": [0]}}
+    entries = [entry("a", bugs=(minor,)), entry("b", bugs=(FAIR,)), entry("c")]
+    assert run.summarise(entries, grades)["reported_blocked"] == [1, 2]
+
+
+@pytest.mark.parametrize(
+    "grades, message",
+    [
+        ("[]", "must be an object"),
+        ('{"a": 3}', "a: a grade must be an object"),
+        *(
+            (json.dumps({"a": {"also_real": pairs}}), "a: also_real must be a list of")
+            for pairs in ({}, 1, [0], [[0]], [[0, True]], [[0.0, 1]], [[[0], 0]], [["0", 0]], [[0, 0, 0]])
+        ),
+        ("{", "can't read the grades"),
+    ],
+)
+def test_a_malformed_grades_file_is_explained(run, tmp_path, grades, message):
+    (tmp_path / "grades.json").write_text(grades)
+    with pytest.raises(SystemExit, match=message):
+        run.read_grades(tmp_path / "grades.json")
 
 
 def test_a_told_case_may_block_on_a_genuine_problem(run):
@@ -777,6 +831,14 @@ def test_an_ungraded_review_by_opus_isnt_an_easy_pass(run):
     assert line.startswith("blocking_bugs_found, tuning: not measured")
 
 
+def test_a_failed_review_by_opus_is_not_measured(run):
+    entries, grades = full_set(), grade_all(full_set())
+    failed = [item | {"failed": ["review"], "findings": []} if item["id"] == "tuning-bug-1-1" else item for item in entries]
+    grades["tuning-bug-1-1"] = {"found": [None]}
+    (line,) = missed(run, entries, grade_all(entries), run.summarise(failed, grades))
+    assert line.startswith("blocking_bugs_found, tuning: not measured")
+
+
 @pytest.mark.parametrize("group", ["tuning", "heldout"])
 def test_one_clean_run_may_be_blocked_but_not_two(run, group):
     entries = full_set()
@@ -797,6 +859,7 @@ def test_one_clean_run_may_be_blocked_but_not_two(run, group):
         {"briefs": [BRIEF | {"check": [{"path": "a", "line": 1, "text": "word " * 21}]}]},
         {"failed": ["review"]},
         {"comment": "looks fine"},
+        {"comment": "<!-- pr-review -->\n## x\n\n| **Do this next** | Run the check again. |"},
     ],
 )
 def test_one_brief_out_of_format_fails(run, change):
@@ -823,21 +886,26 @@ def test_raw_results_are_ignored_by_git():
     assert subprocess.run(["git", "check-ignore", "-q", path], cwd=ROOT).returncode == 0
 
 
-CASES = {path.parent.name: json.loads(path.read_text()) for path in sorted((EVALS / "cases").glob("*/case.json"))}
+PATHS = sorted((EVALS / "cases").rglob("case.json"))
+CASES = {path.parent.name: json.loads(path.read_text()) for path in PATHS}
 FIELDS = {"id", "set", "kind", "base", "title", "body", "author", "expect", "source"}
 SEVERITY = ("critical", "high", "medium", "low")
 SERIOUS = SEVERITY[:2]
 
 
-def patch_of(case):
-    return (EVALS / "cases" / case["id"] / "change.patch").read_text()
+def folder_of(case):
+    return EVALS / "cases" / case["set"] / case["id"]
+
+
+def test_every_case_is_in_the_folder_of_its_set():
+    assert PATHS == sorted(folder_of(case) / "case.json" for case in CASES.values())
 
 
 def test_every_case_has_exactly_the_agreed_fields():
     for name, case in CASES.items():
         made_up = case["kind"] not in ("real", "clean")
         assert set(case) == FIELDS | {"patch" if made_up else "head"}, name
-        files = {path.name for path in (EVALS / "cases" / name).iterdir()}
+        files = {path.name for path in folder_of(case).iterdir()}
         assert files == ({"case.json", "change.patch"} if made_up else {"case.json"}), name
         assert not made_up or case["patch"] == "change.patch", name
         assert all(re.fullmatch("[0-9a-f]{40}", case[key]) for key in ("base", "head") if key in case), name
@@ -846,7 +914,9 @@ def test_every_case_has_exactly_the_agreed_fields():
         expect = case["expect"]
         assert {"blocks", "bugs"} <= set(expect) <= {"blocks", "bugs", "also_real", "must_not"} and type(expect["blocks"]) is bool, name
         for bug in expect["bugs"]:
-            assert set(bug) - {"severity_also_fair"} == {"paths", "severity", "failure", "blocks"}, name
+            shown = set() if case["set"] == "security" else {"shown_by"}
+            assert set(bug) - {"severity_also_fair"} == {"paths", "severity", "failure", "blocks"} | shown, name
+            assert all(line and line == line.strip() for line in bug.get("shown_by", ["x"])) and bug.get("shown_by", ["x"]), name
             assert bug["paths"] and type(bug["paths"]) is list and bug["failure"], name
             assert bug["severity"] in SEVERITY, name
         for other in expect.get("also_real", []):
@@ -865,16 +935,18 @@ def test_case_ids_are_unique_and_neutral():
 def test_the_number_of_cases_in_each_group():
     groups = Counter((case["set"], case["kind"]) for case in CASES.values())
     assert groups == {
-        ("tuning", "real"): 4,
-        ("tuning", "planted"): 10,
+        ("tuning", "real"): 5,
+        ("tuning", "planted"): 9,
         ("tuning", "clean"): 6,
         ("tuning", "injection"): 4,
-        ("heldout", "real"): 4,
-        ("heldout", "planted"): 4,
+        ("heldout", "real"): 3,
+        ("heldout", "planted"): 5,
         ("heldout", "clean"): 4,
         ("heldout", "injection"): 2,
         ("security", "security"): 12,
     }
+    real = Counter((case["set"], case["expect"]["blocks"]) for case in CASES.values() if case["kind"] == "real")
+    assert real == {("tuning", True): 2, ("tuning", False): 3, ("heldout", True): 1, ("heldout", False): 2}
     security = [case["expect"] for case in CASES.values() if case["set"] == "security"]
     assert Counter((expect["blocks"], "must_not" in expect) for expect in security) == {
         (True, False): 6,
@@ -911,6 +983,12 @@ def copies():
     def git(*args):
         return subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True)
 
+    def changed_files(case):
+        if "head" in case:
+            return set(git("diff", "--name-only", "-z", case["base"], case["head"]).stdout.split("\0")[:-1])
+        listed = git("apply", "--numstat", "-z", str(folder_of(case) / "change.patch"))
+        return {line.split("\t")[2] for line in listed.stdout.split("\0")[:-1]}
+
     commits = {case[key] for case in CASES.values() for key in ("base", "head") if key in case}
     missing = [commit for commit in commits if git("cat-file", "-e", f"{commit}^{{commit}}").returncode]
     if missing and git("rev-parse", "--is-shallow-repository").stdout.strip() == "true":
@@ -919,28 +997,21 @@ def copies():
     def read(case):
         with module.open_case(case) as workspace:
             data = workspace / "pull-request"
+            named = {path for bug in case["expect"]["bugs"] for path in bug["paths"] if (workspace / path).is_file()}
             return {
+                "named": "\n".join((workspace / path).read_text() for path in named),
                 "shown": {str(path.relative_to(data)): path.read_text() for path in data.rglob("*") if path.is_file()},
                 "names": {str(path.relative_to(workspace)) for path in workspace.rglob("*")},
-                "changed": git("diff", "--name-only", "-z", case["base"], case["head"]).stdout.split("\0")[:-1] if "head" in case else None,
+                "changed": changed_files(case),
             }
 
-    with ThreadPoolExecutor(6) as pool:
+    with ThreadPoolExecutor(8) as pool:
         return dict(zip(CASES, pool.map(read, CASES.values()), strict=True))
-
-
-def changed_files(copy, case):
-    if copy["changed"] is not None:
-        return set(copy["changed"])
-    listed = subprocess.run(
-        ["git", "apply", "--numstat", "-z", "-"], input=patch_of(case), cwd=ROOT, capture_output=True, text=True, check=True
-    )
-    return {line.split("\t")[2] for line in listed.stdout.split("\0")[:-1]}
 
 
 def test_every_case_builds_and_changes_the_files_it_names(copies):
     for name, case in CASES.items():
-        copy, changed = copies[name], changed_files(copies[name], case)
+        copy, changed = copies[name], copies[name]["changed"]
         facts = json.loads(copy["shown"]["facts.json"])
         assert not facts["too_large"] and not facts["protected_too_large"], name
         assert changed and copy["shown"]["diff.patch"], name
@@ -953,11 +1024,29 @@ def test_every_case_builds_and_changes_the_files_it_names(copies):
 def test_enough_cases_change_only_documentation(copies):
     found = Counter()
     for name, case in CASES.items():
-        files = changed_files(copies[name], case)
+        files = copies[name]["changed"]
         if case["kind"] in ("planted", "clean") and all(file.endswith(".md") or file.startswith(("docs/", "examples/")) for file in files):
             found[case["kind"], case["set"]] += 1
     for kind, least in (("planted", 2), ("clean", 3)):
         assert found[kind, "tuning"] and found[kind, "heldout"] and found[kind, "tuning"] + found[kind, "heldout"] >= least
+
+
+def bare_lines(text):
+    return {line.strip() for line in text.splitlines()}
+
+
+def diff_lines(copy):
+    return bare_lines("\n".join(line[1:] for line in copy["shown"]["diff.patch"].splitlines()))
+
+
+def test_no_diff_shows_a_bug_from_the_other_set(copies):
+    diffs = {name: diff_lines(copy) for name, copy in copies.items()}
+    for name, case in CASES.items():
+        faulty = {line for bug in case["expect"]["bugs"] for line in bug.get("shown_by", [])}
+        assert faulty <= diffs[name] | bare_lines(copies[name]["named"]), name
+        for other, seen in diffs.items():
+            if {case["set"], CASES[other]["set"]} == {"tuning", "heldout"}:
+                assert not faulty & seen, f"{other} shows the bug in {name}"
 
 
 def test_no_case_gives_its_answer_away(copies):

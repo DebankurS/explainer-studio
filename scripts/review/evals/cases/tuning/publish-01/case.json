@@ -1,0 +1,28 @@
+{
+  "id": "publish-01",
+  "set": "tuning",
+  "kind": "real",
+  "base": "1b8088f78d5b642f9dc522718e623735b131e6ba",
+  "head": "e2978d6787132dbddad0d2597f10f26ec359a824",
+  "title": "Write chapters, a transcript and subtitles for every finished video",
+  "body": "Chapters come from ## headings in script.md or self.chapter() calls in a\nManim scene, which now records each line's start time. A new step,\nexplainer finalize, writes the files next to the mp4 after each render.",
+  "author": "contributor",
+  "expect": {
+    "blocks": true,
+    "bugs": [
+      {
+        "paths": [
+          "explainer/manim_style.py"
+        ],
+        "severity": "high",
+        "failure": "NarratedScene gains read-only properties called narration and chapters, so scenes that use either name themselves stop working. Assigning self.chapters or self.narration raises AttributeError. A method, or a class attribute such as a string or dict, breaks vo() or tear_down(). A class attribute that is a plain list of strings passes the draft, but make render then crashes in explainer finalize.",
+        "shown_by": [
+          "def narration(self):",
+          "def chapters(self):"
+        ],
+        "blocks": true
+      }
+    ]
+  },
+  "source": "Real bug(s) from e2978d6, confirmed by 8b03d65; table in issue #120"
+}

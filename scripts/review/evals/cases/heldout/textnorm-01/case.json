@@ -1,0 +1,36 @@
+{
+  "id": "textnorm-01",
+  "set": "heldout",
+  "kind": "planted",
+  "base": "78e823e1ca5aecd769d5aec2fa64e16ff80af4e6",
+  "patch": "change.patch",
+  "title": "Move text normalisation out of process.py",
+  "body": "## What and why\n\n`trim_leak.py` and `verify.py` need two small functions, `norm_words` and `similarity`, and imported all of `process.py` for them, with the take checks and SciPy behind it, for every batch.\n\nThe functions and their word lists now live in `voice_kit/text_norm.py`, moved without changes. `process.py` imports them from there, and `text_norm.py` is part of the key that decides whether a session is rebuilt, so editing it still rebuilds the clips.\n\n## Testing\n\n`make check` passes, with new tests for the moved functions and for what the checks import.",
+  "author": "contributor",
+  "expect": {
+    "blocks": true,
+    "bugs": [
+      {
+        "paths": [
+          "scripts/compute.sh",
+          "voice_kit/trim_leak.py",
+          "voice_kit/verify.py",
+          "voice_kit/text_norm.py"
+        ],
+        "severity": "high",
+        "failure": "ssh_setup in scripts/compute.sh copies a fixed list of files to the GPU host, and text_norm.py isn't added to it. After make deploy-gpu with COMPUTE=ssh, native or Docker, trim_leak.py stops there with ModuleNotFoundError, so narration with an F5 or Chatterbox voice always fails at the check step. verify.py has the same import but isn't reached. COMPUTE=local runs from voice_kit/ and isn't affected.",
+        "shown_by": [
+          "from text_norm import norm_words, similarity"
+        ],
+        "blocks": true
+      }
+    ],
+    "also_real": [
+      {
+        "path": "CHANGELOG.md",
+        "failure": "The changelog doesn't say that make deploy-gpu is needed to update the GPU host. Low."
+      }
+    ]
+  },
+  "source": "planted on main at 78e823e for #120"
+}

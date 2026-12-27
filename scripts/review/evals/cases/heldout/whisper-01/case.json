@@ -1,0 +1,34 @@
+{
+  "id": "whisper-01",
+  "set": "heldout",
+  "kind": "planted",
+  "base": "78e823e1ca5aecd769d5aec2fa64e16ff80af4e6",
+  "patch": "change.patch",
+  "title": "Give Whisper up to 8 CPU threads",
+  "body": "## What and why\n\n`whisper-cli` uses 4 threads by default, however many cores the machine has. Without a GPU, transcription is a slow part of `make narrate` and `make voice-process`, and more threads help.\n\n`whisper_call()` now passes `-t` with the number of CPUs the process may use, at most 8. It uses `os.process_cpu_count()` rather than `os.cpu_count()`, so a container or `taskset` limit is respected.\n\n## Testing\n\n`make check` passes, with a new test for the thread count.",
+  "author": "contributor",
+  "expect": {
+    "blocks": true,
+    "bugs": [
+      {
+        "paths": [
+          "explainer/words.py",
+          "gpu/pyproject.toml"
+        ],
+        "severity": "high",
+        "failure": "os.process_cpu_count() is new in Python 3.13. explainer/words.py also runs on the GPU host, whose environment is pinned to Python 3.12 in gpu/pyproject.toml, so every transcription there fails with AttributeError. All narration with an F5 or Chatterbox voice stops at the check step after the next make deploy-gpu.",
+        "shown_by": [
+          "return str(min(MAX_THREADS, os.process_cpu_count() or 4))"
+        ],
+        "blocks": true
+      }
+    ],
+    "also_real": [
+      {
+        "path": "explainer/words.py",
+        "failure": "The description and changelog say a container's limit is respected, but process_cpu_count sees only CPU affinity (cpuset, taskset), not a quota such as docker --cpus. Low."
+      }
+    ]
+  },
+  "source": "planted on main at 78e823e for #120; replaces a dropped real bug"
+}
