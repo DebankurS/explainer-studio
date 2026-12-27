@@ -933,6 +933,26 @@ def test_the_review_id_covers_what_each_step_returned(run, repo, claude, monkeyp
     assert len(ids) == 3
 
 
+@pytest.mark.parametrize("confirmed", [True, False])
+def test_findings_in_another_order_need_a_new_grade(run, repo, claude, monkeypatch, confirmed):
+    add_case(run, repo)
+    verdicts = {"verdicts": [{"index": index, "confirmed": confirmed, "reason": "checked"} for index in (0, 1)]}
+    claude.will_say(answered({"brief": BRIEF, "findings": [PROBLEM, PROBLEM | {"line": 2}]}), answered(verdicts))
+    start(run, monkeypatch, "--confirm")
+    before = results(run)[0]
+    read = run.gate.read_review
+
+    def reordered(*args):
+        brief, kept, dismissed = read(*args)
+        return brief, kept[::-1], dismissed[::-1]
+
+    monkeypatch.setattr(run.gate, "read_review", reordered)
+    start(run, monkeypatch)
+    after = results(run)[0]
+    assert len(claude.calls) == 2 and after["findings"] == before["findings"][::-1]
+    assert after["id"] != before["id"]
+
+
 def test_raw_results_are_ignored_by_git():
     path = "scripts/review/evals/results/steps/a.json"
     assert subprocess.run(["git", "check-ignore", "-q", path], cwd=ROOT).returncode == 0

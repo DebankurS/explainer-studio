@@ -368,7 +368,7 @@ def review(steps, workspace, case, setup, run):
         "steps": [describe_step(job, step) for job, step in done],
     }
     returned = [[step[key] for key in ("key", "output", "error", "tool_calls")] for _, step in done]
-    return entry | {"id": digest(case["id"], case["expect"], returned)[:12]}
+    return entry | {"id": digest(case["id"], case["expect"], returned, entry["findings"], entry["dismissed"])[:12]}
 
 
 def step_cost(step):
