@@ -68,6 +68,8 @@ make record ─► sessions/NN/<take>.wav (+ .qc.json) ─process.py─► clips
 | Chatterbox | `chatterbox-tts` 0.1.7 | GPU host `~/voice_kit/engines/chatterbox` |
 | setuptools | 80.10.2 (pinned below 81) | GPU host, both environments |
 
+GitHub Actions in `.github/workflows/` are pinned to full commit SHAs, with the release beside each one (`uses: actions/checkout@<sha> # v7.0.1`), because a tag can be moved to different code. To update one, read its release notes, get the new release's commit with `gh api repos/<owner>/<repo>/commits/<tag> --jq .sha`, and change the SHA and the version together everywhere the action is used.
+
 ## 3. `explainer` package
 
 The package is installed editable through `[build-system]` hatchling in `pyproject.toml`, and `[project.scripts]` registers the `explainer` CLI.
