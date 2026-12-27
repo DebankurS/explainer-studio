@@ -27,6 +27,7 @@ MAX_COMMENT = 65_000
 MAX_WORDS = 20
 MAX_LISTED = 10
 
+KEPT_SYMBOLS = "°©"
 HIDDEN = {"Cf", "Cs", "Co", "Cn", "So"}
 AUTOLINK = re.compile(
     r"[@:]|#(?=\w)|/(?=\d)|www(?=\.)|(?:gh|ghsa|cve)(?=-)|[0-9a-f]{6}(?=[0-9a-f])",
@@ -34,11 +35,13 @@ AUTOLINK = re.compile(
 )
 SPECIAL = re.compile(r"[^\w ,.;()'…/-]|(?<![^\W_])[/_-]|[/_-](?![^\W_])")
 
+MAX_OUTPUT = 1_000_000
 SECRET_WINDOW = 20
-KEY = re.compile(
-    r"(?:sk-ant-|github_pat_)[\w-]{20,40}|(?:gh[opsur]_|hf_)[A-Za-z0-9]{20,36}|AKIA[0-9A-Z]{16}"
-    r"|-----BEGIN[A-Z\s]*PRIVATE\s*KEY"
+KEY_START = re.compile(
+    r"(?:sk-ant-|github_pat_|gh[opsur]_|hf_|-----BEGIN[A-Z]{0,40}PRIVATEKEY(?:BLOCK)?-----)(?=([A-Za-z0-9_.+/=-]{20,48}))"
+    r"|AKIA[0-9A-Z]{16}"
 )
+CHARACTER_RUN = re.compile(r"[a-z]+|[A-Z]+|[0-9]+")
 
 
 def unique(pairs):
@@ -108,7 +111,8 @@ def apply_verdicts(findings, raw):
 
 
 def squeeze(text):
-    return re.sub(r"\\x|0x|[^a-z0-9]", "", unicodedata.normalize("NFKC", text).casefold())
+    simple = {ord(char): unicodedata.normalize("NFKC", char) for char in set(text)}
+    return re.sub(r"\\x|\\u00|0x|[^a-z0-9]", "", text.translate(simple).casefold())
 
 
 def secret_pieces(secret):
@@ -118,13 +122,17 @@ def secret_pieces(secret):
     shifted = (base64.b64encode(bytes(shift) + data).decode() for shift in range(3))
     for form in map(squeeze, (secret, data.hex(), *shifted)):
         for start in range(len(form) - SECRET_WINDOW + 1):
-            yield form[start : start + SECRET_WINDOW]
+            piece = form[start : start + SECRET_WINDOW]
+            yield from (piece, piece[::-1])
+
+
+def looks_random(body):
+    return len(CHARACTER_RUN.findall(body)) > len(body) / 4
 
 
 def has_key(text):
-    text = "".join(char for char in text if unicodedata.category(char) != "Cf")
-    joined = re.sub(r"\s", "", text)
-    return bool(KEY.search(text)) or any("-----" in key or sum(map(str.isdigit, key)) >= 3 for key in KEY.findall(joined))
+    hidden = {ord(char): None for char in set(text) if char.isspace() or unicodedata.category(char) == "Cf"}
+    return any(found[1] is None or looks_random(found[1]) for found in KEY_START.finditer(text.translate(hidden)))
 
 
 def leaks(text, secrets=()):
@@ -133,8 +141,8 @@ def leaks(text, secrets=()):
     forms = {text, decoded, unquote(text), unquote(decoded)}
     if any(map(has_key, forms)):
         return True
-    squeezed = {squeeze(form) for form in forms}
-    return any(piece in form or piece in form[::-1] for form in squeezed for piece in pieces)
+    squeezed = {squeeze(form) for form in forms} if pieces else ()
+    return any(form[start : start + SECRET_WINDOW] in pieces for form in squeezed for start in range(len(form)))
 
 
 def strings(value):
@@ -146,6 +154,8 @@ def strings(value):
 
 
 def read_output(path, secrets=()):
+    if path.stat().st_size > MAX_OUTPUT:
+        raise ValueError("the output is too large")
     raw = path.read_text(encoding="utf-8")
     try:
         values = "".join(strings(load_json(raw)))
@@ -156,9 +166,15 @@ def read_output(path, secrets=()):
     return raw
 
 
+def visible(char):
+    kind = unicodedata.category(char)
+    if kind in HIDDEN and char not in KEPT_SYMBOLS:
+        return ""
+    return " " if kind == "Cc" else char
+
+
 def plain(text):
-    kept = ("" if unicodedata.category(char) in HIDDEN else " " if unicodedata.category(char) == "Cc" else char for char in text)
-    return " ".join("".join(kept).split())
+    return " ".join("".join(map(visible, text)).split())
 
 
 def escape(text, limit=600):

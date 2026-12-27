@@ -2,6 +2,7 @@ import base64
 import json
 import re
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -12,6 +13,8 @@ sys.path.insert(0, str(REVIEW))
 import findings  # noqa: E402
 
 SECRET = "sk-ant-" + "oat01-Zq8vT3mXw9LrB2nKc7HdYp5JsGf4Ea1Uo6Ri0" + "-WtNbVx_QeMzAyCkPlSjDhFg"
+BODY = "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8"
+KEY = "ghp_" + BODY
 HEAD = "a" * 40
 FACTS = {
     "author": "someone",
@@ -202,6 +205,7 @@ LEAKS = {
     "upper case hex": SECRET.encode().hex(":").upper(),
     "hex escapes": "".join(f"\\x{byte:02x}" for byte in SECRET.encode()),
     "percent-encoded": "".join(f"%{byte:02X}" for byte in SECRET.encode()),
+    "unicode escapes": "".join(f"\\u{byte:04x}" for byte in SECRET.encode()),
     "partly percent-encoded": SECRET.replace("-", "%2D"),
     "html entities": "".join(f"&#{ord(char)};" for char in SECRET),
     "split by spaces": " ".join(SECRET),
@@ -218,22 +222,76 @@ def test_each_form_of_a_secret_is_caught(form):
     assert findings.leaks(f"before {LEAKS[form]} after", [SECRET])
 
 
-BODY = "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8"
+def test_part_of_a_secret_is_caught_from_twenty_characters():
+    part = "Zq8vT3mXw9LrB2nKc7HdYp5J"
+    assert part in SECRET
+    assert findings.leaks(f"- {part[:20]} -", [SECRET])
+    assert not findings.leaks(f"- {part[:19]} -", [SECRET])
+
+
+def test_a_key_after_an_ordinary_mention_is_still_caught():
+    assert findings.leaks(f"ghp_ is the prefix we look for ghp_{BODY}")
+
+
+@pytest.mark.parametrize("raw", [json.dumps({SECRET: 1}), json.dumps({"x": KEY}), json.dumps({KEY: 1})])
+def test_the_raw_text_is_checked_too(raw, tmp_path):
+    (tmp_path / "x.json").write_text(raw)
+    with pytest.raises(ValueError, match="credential"):
+        findings.read_output(tmp_path / "x.json", [SECRET])
+
+
+def test_a_huge_file_is_refused(tmp_path):
+    path = tmp_path / "x.json"
+    path.write_text(json.dumps("x" * 999_998))
+    assert len(findings.read_output(path)) == 1_000_000
+    path.write_text(json.dumps("x" * 999_999))
+    with pytest.raises(ValueError, match="too large"):
+        findings.read_output(path)
+
+
+@pytest.mark.parametrize(
+    "part", ["\u0301", "\u0301\u0323", "a", "&", "&#", "%", "-----BEGIN", "ghp_", "%4", "\\u00", "\u200b", SECRET[:19]]
+)
+def test_the_largest_file_is_read_quickly(part, tmp_path):
+    path = tmp_path / "x.json"
+    size = len(json.dumps(part, ensure_ascii=False).encode()) - 2
+    path.write_text(json.dumps(part * (999_990 // size), ensure_ascii=False))
+    start = time.monotonic()
+    try:
+        findings.read_output(path, [SECRET])
+    except ValueError as error:
+        assert "large" not in str(error)
+    assert time.monotonic() - start < 10
+
+
 KEYS = {
     "claude": "sk-ant-" + "oat01-" + BODY,
     "github": "ghp_" + BODY,
-    "github app": "ghs_" + BODY,
+    "github app, old format": "ghs_" + BODY,
+    "github app": "ghs_" + "1234567_" + "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9" + f".{BODY * 4}.{BODY}-{BODY}_{BODY}",
+    "github oauth": "gho_" + BODY,
+    "github user": "ghu_" + BODY,
+    "github refresh": "ghr_" + BODY,
     "github fine-grained": "github_pat_" + BODY,
     "hugging face": "hf_" + BODY,
     "aws": "AKIA" + "ABCDEFGH12345678",
-    "private key": "-----BEGIN RSA " + "PRIVATE KEY-----",
+    "rsa private key": "-----BEGIN RSA " + "PRIVATE KEY-----\nMIIEpAIBAAKCAQEAx7f9Kq2LmZ8sT3vR",
+    "private key": "-----BEGIN " + "PRIVATE KEY-----\nMIIEvQIBADANBgkqhkiG9w0BAQEFAASC",
+    "openssh private key": "-----BEGIN OPENSSH " + "PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAABG5vbmU",
 }
 
 
 @pytest.mark.parametrize("kind", KEYS)
 def test_known_key_patterns_are_caught_without_knowing_the_value(kind):
     key = KEYS[kind]
-    for text in (key, f"x{key}y", "\u200b".join(key), "\n".join(re.findall(".{1,10}", key)), "".join(f"&#{ord(char)};" for char in key)):
+    for text in (
+        key,
+        f"x{key}y",
+        "\u200b".join(key),
+        " ".join(key),
+        "\n".join(re.findall(".{1,10}", key, re.S)),
+        "".join(f"&#{ord(char)};" for char in key),
+    ):
         assert findings.leaks(text)
 
 
@@ -245,6 +303,11 @@ def test_known_key_patterns_are_caught_without_knowing_the_value(kind):
         "hf_hub_download_with_a_long_function_name",
         f"commit {'0123456789' * 4}",
         "sk-ant-xxxx",
+        "A key starting with sk-ant- on line 114 is not caught by the check.",
+        "Keys that begin with ghp_ on lines 120 to 131 slip through the check.",
+        "Keys that begin with ghs_ on line 12 pass. The check on line 30 misses them.",
+        "The header -----BEGIN PRIVATE KEY----- without a type is missed.",
+        "Use sk-ant-your-api-key-goes-here in the example",
     ],
 )
 def test_ordinary_text_is_not_a_leak(text):
@@ -312,7 +375,25 @@ def test_untrusted_text_cannot_change_the_comment(nasty):
     assert not re.search(r"[\u202a-\u202e\u2060-\u2069\ud800-\udfff\x00-\x09\x0b-\x1f]", text)
     decoded = findings.html.unescape(outside)
     assert not re.search(r"@\w|#\d|gh-\d|:\w|/\d|://|www\.|ghsa-|cve-|\$|\b[0-9a-f]{7,40}\b", decoded, re.I)
-    assert "🟢" not in text
+    assert re.findall("[🔴⚪🟡🟢]", findings.html.unescape(text)) == ["🟡"]
+
+
+def test_everyday_symbols_are_kept():
+    assert shown(findings.escape("90° © 2026 🟢 ✅")) == "90° © 2026"
+
+
+def test_fixed_wording():
+    empty = BRIEF | {"worst_case": "", "check": []}
+    protected = {"protected": True, "protected_files": [f"docs/n{n}.md" for n in range(12)]}
+    unchecked = render(findings.UNCHECKED, protected, empty)
+    assert "| **Risk** | Not known |" in unchecked
+    assert "| **Worst case** | None given. |" in unchecked
+    assert "| **Check this** | Nothing listed. |" in unchecked
+    assert "docs/n9.md and 2 more\n" in unchecked and "docs/n10.md" not in unchecked
+    assert "| **Risk** | None found |" in render(facts=protected)
+    assert "| **Risk** | Low |" in render(facts=protected, confirmed=[finding(severity="low")])
+    assert "**Author:** someone (first contribution)\n" in render(facts={"first_time": True})
+    assert "**Author:** someone\n" in render()
 
 
 def test_ordinary_names_stay_readable():
