@@ -28,6 +28,7 @@ CLEANED = ROOT / "cleaned"
 CLIPS = ROOT / "clips"
 DEEP_FILTER = ROOT / "tools" / "deep-filter"
 SOURCES = [Path(__file__), Path(take_check.__file__), Path(explainer.words.__file__)]
+DENOISE_ATTEMPTS = 3
 MATCH_THRESHOLD = 0.6
 COLUMNS = ["id", "session", "status", "score", "takes", "duration", "tone", "tone_db", "file", "text", "heard"]
 
@@ -163,21 +164,34 @@ def made_from(cleaned, recording):
         return False
 
 
-def denoise(src, dst):
-    recording = file_stat(src)
-    if dst.exists() and made_from(dst, recording):
-        return
-    partial = dst.with_name(f"{dst.stem}.partial.wav")
-    dst.parent.mkdir(parents=True, exist_ok=True)
+def denoise_once(src, partial):
     with tempfile.TemporaryDirectory() as tmp:
         f32 = Path(tmp) / src.name
         subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(src), "-c:a", "pcm_f32le", str(f32)], check=True)
-        subprocess.run([str(DEEP_FILTER), "-D", "-o", str(Path(tmp) / "out"), str(f32)], check=True, capture_output=True)
+        try:
+            subprocess.run([str(DEEP_FILTER), "-D", "-o", str(Path(tmp) / "out"), str(f32)], check=True, capture_output=True)
+        except subprocess.CalledProcessError as e:
+            reason = e.stderr.decode(errors="replace").strip() or f"deep-filter printed nothing and exited with code {e.returncode}"
+            raise SystemExit(f"{src.parent.name}/{src.name}: couldn't be denoised: {reason}") from e
         subprocess.run(
             ["ffmpeg", "-v", "error", "-y", "-i", str(Path(tmp) / "out" / src.name), "-c:a", "pcm_s24le", str(partial)], check=True
         )
-    os.replace(partial, dst)
-    write_atomic(source_record(dst), json.dumps({"recording": recording, "cleaned": file_stat(dst)}))
+
+
+def denoise(src, dst):
+    if dst.exists() and made_from(dst, file_stat(src)):
+        return
+    partial = dst.with_name(f"{dst.stem}.partial.wav")
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    for _ in range(DENOISE_ATTEMPTS):
+        recording = file_stat(src)
+        denoise_once(src, partial)
+        if file_stat(src) == recording:
+            os.replace(partial, dst)
+            write_atomic(source_record(dst), json.dumps({"recording": recording, "cleaned": file_stat(dst)}))
+            return
+        partial.unlink()
+    raise SystemExit(f"{src.parent.name}/{src.name}: kept changing while it was being denoised")
 
 
 def script_words(heard):
@@ -508,11 +522,12 @@ def main(argv=None):
         )
         if r["status"] not in ("OK", "FREE") and r["status"] != "TONE":
             print(f"           heard: {r['heard']}")
+    made = sum(1 for r in rows if r["file"])
     usable = [r for r in rows if r["status"] in ("OK", "FREE")]
     tone_failed = sum(1 for r in rows if r["tone"] == "block")
     total = sum(float(r["duration"]) for r in usable)
     print(
-        f"\n{len(usable)} of {len(rows)} clips verified for training, {total / 60:.1f} minutes, "
+        f"\n{len(usable)} of {made} clips verified for training, {total / 60:.1f} minutes, "
         f"from {len({r['session'] for r in rows})} session(s); {tone_failed} sound boomy"
         + ("" if TONE_ENFORCED else " (reported only; the tone check doesn't exclude clips until it's calibrated on real recordings)")
     )

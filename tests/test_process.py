@@ -150,6 +150,31 @@ def test_reused_message_counts_clips_not_sentences(kit, capsys, part, count):
     assert capsys.readouterr().out == f"02_a: unchanged, {count} clips reused (fresh=1 rebuilds them)\n" + first
 
 
+@pytest.mark.parametrize(
+    ("second", "part", "free", "expected", "counts"),
+    [
+        ("one two three", "red green blue.", {}, ["OK", "MISSING"], "1 of 1"),
+        ("one two three", "pink grey gold.", {}, ["MISSING", "MISSING"], "0 of 0"),
+        ("pink grey gold", "red green blue. pink~ grey gold.", {}, ["OK", "CHECK"], "1 of 2"),
+        ("one two three", "red green blue.", {"freetalk_x": "gold grey plum teal."}, ["OK", "MISSING", "FREE"], "2 of 2"),
+    ],
+)
+def test_last_line_counts_clips_not_sentences(kit, capsys, second, part, free, expected, counts):
+    kit.session("02_a", ["red green blue", second], part, **free)
+    assert [r["status"] for r in kit.run()] == expected
+    *listed, last = capsys.readouterr().out.splitlines()
+    assert last.startswith(f"{counts} clips verified for training, ")
+    assert sum(" MISSING " in line for line in listed) == expected.count("MISSING")
+
+
+def test_last_line_counts_a_boomy_clip_in_the_total(kit, capsys, monkeypatch):
+    monkeypatch.setattr(process, "TONE_ENFORCED", True)
+    monkeypatch.setattr(process, "measure_tone", lambda *_: {"tone": "block", "tone_db": 9.0})
+    kit.session("02_a", ["red green blue", "one two three"], "red green blue.")
+    assert [r["status"] for r in kit.run()] == ["TONE", "MISSING"]
+    assert capsys.readouterr().out.splitlines()[-1].startswith("0 of 1 clips verified for training, ")
+
+
 def test_unchanged_recording_with_an_upper_case_name_is_not_processed_again(kit):
     folder = kit.session("02_a", ["red green blue"], "red green blue.")
     (folder / "part1.wav").rename(folder / "part1.WAV")
@@ -500,6 +525,139 @@ def test_interrupted_denoise_leaves_no_cleaned_file(kit, monkeypatch):
             process.main([])
     assert not (kit.root / "cleaned" / "02_a" / "part1.wav").exists()
     assert folder.exists() and kit.run()[0]["status"] == "OK"
+
+
+@pytest.mark.parametrize(
+    ("code", "stderr", "reason"),
+    [
+        (1, b"Ill-formed WAVE file: no RIFF tag found\n", "Ill-formed WAVE file: no RIFF tag found"),
+        (1, b"bad byte \xff here\n", "bad byte \ufffd here"),
+        (3, b"", "deep-filter printed nothing and exited with code 3"),
+        (3, b" \n", "deep-filter printed nothing and exited with code 3"),
+    ],
+)
+def test_failed_denoise_says_why_and_leaves_the_old_files(kit, monkeypatch, code, stderr, reason):
+    folder = kit.session("02_a", ["red green blue", "one two three"], "red green blue.")
+    kit.run()
+    cleaned = kit.root / "cleaned" / "02_a"
+    before = {p.name: (p.read_bytes(), p.stat().st_mtime_ns) for p in cleaned.iterdir()}
+    assert set(before) == {"part1.wav", "part1.source.json", "rows.json"}
+    recording(folder / "part1.wav", "one two three.")
+
+    def failing(cmd, **options):
+        if cmd[0] == "ffmpeg":
+            return kit.run_tool(cmd)
+        result = process.subprocess.CompletedProcess(cmd, code, b"", stderr if options.get("capture_output") else None)
+        if options.get("check"):
+            result.check_returncode()
+        return result
+
+    with monkeypatch.context() as m:
+        m.setattr(process.subprocess, "run", failing)
+        with pytest.raises(SystemExit) as stopped:
+            process.main([])
+    assert stopped.value.code == f"02_a/part1.wav: couldn't be denoised: {reason}"
+    assert {p.name: (p.read_bytes(), p.stat().st_mtime_ns) for p in cleaned.iterdir()} == before
+    assert [r["status"] for r in kit.run()] == ["MISSING", "OK"]
+    assert kit.denoised == ["part1.wav"]
+
+
+def test_successful_denoise_prints_nothing(kit, monkeypatch, capfd):
+    folder = kit.session("02_a", ["red green blue"], "red green blue.")
+
+    def noisy(cmd, **options):
+        kit.run_tool(cmd)
+        if cmd[0] != "ffmpeg" and not options.get("capture_output"):
+            print("enhanced part1.wav")
+        return process.subprocess.CompletedProcess(cmd, 0, b"enhanced part1.wav", b"a warning")
+
+    monkeypatch.setattr(process.subprocess, "run", noisy)
+    process.denoise(folder / "part1.wav", kit.root / "cleaned" / "02_a" / "part1.wav")
+    assert kit.denoised == ["part1.wav"]
+    assert capfd.readouterr() == ("", "")
+
+
+DENOISE_STEPS = ["before the first ffmpeg call", "during deep-filter", "after the last ffmpeg call"]
+
+
+def replace_while_denoising(kit, step, part, times):
+    remaining = iter(range(times))
+
+    def change():
+        if next(remaining, None) is not None:
+            modified = part.stat().st_mtime_ns + 10**9
+            recording(part, "one two three.")
+            os.utime(part, ns=(modified, modified))
+
+    def run_tool(cmd, **options):
+        if step == DENOISE_STEPS[0] and "pcm_f32le" in cmd:
+            change()
+        kit.run_tool(cmd, **options)
+        if (step == DENOISE_STEPS[1] and cmd[0] != "ffmpeg") or (step == DENOISE_STEPS[2] and "pcm_s24le" in cmd):
+            change()
+
+    return mock.patch.object(process.subprocess, "run", run_tool)
+
+
+@pytest.mark.parametrize("step", DENOISE_STEPS)
+def test_recording_put_back_after_being_replaced_mid_denoise_is_denoised_again(kit, step):
+    folder = kit.session("02_a", ["red green blue", "one two three"], "red green blue.")
+    part = folder / "part1.wav"
+    audio, info = part.read_bytes(), part.stat()
+    with replace_while_denoising(kit, step, part, times=1):
+        assert [r["status"] for r in kit.run()] == ["MISSING", "OK"]
+    part.write_bytes(audio)
+    os.utime(part, ns=(info.st_atime_ns, info.st_mtime_ns))
+    assert [r["status"] for r in kit.run()] == ["OK", "MISSING"]
+    assert kit.denoised == ["part1.wav"]
+
+
+@pytest.mark.parametrize("step", DENOISE_STEPS)
+def test_recording_replaced_once_mid_denoise_is_denoised_twice_in_that_run(kit, step):
+    folder = kit.session("02_a", ["red green blue", "one two three"], "red green blue.")
+    part = folder / "part1.wav"
+    with replace_while_denoising(kit, step, part, times=1):
+        assert [r["status"] for r in kit.run()] == ["MISSING", "OK"]
+    assert kit.denoised == ["part1.wav", "part1.wav"]
+    assert [r["status"] for r in kit.run()] == ["MISSING", "OK"]
+    assert kit.denoised == []
+
+
+def test_recording_replaced_mid_denoise_by_a_longer_take_with_the_same_time_is_denoised_again(kit):
+    folder = kit.session("02_a", ["red green blue", "gold grey plum teal"], "red green blue.")
+    part = folder / "part1.wav"
+    info = part.stat()
+
+    def run_tool(cmd, **options):
+        kit.run_tool(cmd, **options)
+        if cmd[0] != "ffmpeg" and len(kit.denoised) == 1:
+            recording(part, "gold grey plum teal.")
+            os.utime(part, ns=(info.st_atime_ns, info.st_mtime_ns))
+
+    with mock.patch.object(process.subprocess, "run", run_tool):
+        assert [r["status"] for r in kit.run()] == ["MISSING", "OK"]
+    assert part.stat().st_mtime_ns == info.st_mtime_ns and part.stat().st_size != info.st_size
+    assert kit.denoised == ["part1.wav", "part1.wav"]
+
+
+@pytest.mark.parametrize("step", DENOISE_STEPS)
+def test_recording_that_keeps_changing_stops_the_run_and_leaves_the_old_files(kit, step):
+    folder = kit.session("02_a", ["red green blue", "one two three"], "red green blue.")
+    part = folder / "part1.wav"
+    kit.run()
+    cleaned = kit.root / "cleaned" / "02_a"
+    before = {p.name: (p.read_bytes(), p.stat().st_mtime_ns) for p in cleaned.iterdir()}
+    assert set(before) == {"part1.wav", "part1.source.json", "rows.json"}
+    recording(part, "one two three.")
+    kit.denoised = []
+    with replace_while_denoising(kit, step, part, times=10):
+        with pytest.raises(SystemExit) as stopped:
+            process.main([])
+    assert stopped.value.code == "02_a/part1.wav: kept changing while it was being denoised"
+    assert kit.denoised == ["part1.wav"] * 3
+    assert {p.name: (p.read_bytes(), p.stat().st_mtime_ns) for p in cleaned.iterdir()} == before
+    assert [r["status"] for r in kit.run()] == ["MISSING", "OK"]
+    assert kit.denoised == ["part1.wav"]
 
 
 def test_clips_a_session_no_longer_makes_are_retired(kit):
