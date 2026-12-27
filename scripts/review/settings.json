@@ -1,0 +1,11 @@
+{
+  "tools": ["Read", "Grep", "Glob"],
+  "review": {
+    "find": { "model": "claude-sonnet-5-6", "effort": "medium" },
+    "verify": { "model": "claude-sonnet-5-6", "effort": "medium" }
+  },
+  "security": {
+    "find": { "model": "claude-sonnet-5-6", "effort": "medium" },
+    "verify": { "model": "claude-sonnet-5-6", "effort": "medium" }
+  }
+}
