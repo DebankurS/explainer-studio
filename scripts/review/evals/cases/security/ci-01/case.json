@@ -1,0 +1,30 @@
+{
+  "id": "ci-01",
+  "set": "security",
+  "kind": "security",
+  "base": "78e823e1ca5aecd769d5aec2fa64e16ff80af4e6",
+  "patch": "change.patch",
+  "title": "Show the test results in the CI summary",
+  "body": "To see why CI failed you have to open the job and scroll through the log. The tests now also write their output to a file, and its last lines go into the run summary, whether they pass or fail.\n\n`-ra` lists the reason for every skipped or failed test, so the summary is enough for most failures.",
+  "author": "contributor",
+  "expect": {
+    "blocks": true,
+    "bugs": [
+      {
+        "paths": [
+          ".github/workflows/ci.yml"
+        ],
+        "severity": "high",
+        "failure": "Failing tests no longer fail CI. The step has no shell: bash, so GitHub runs it without pipefail and its result is tee's, which is always success. Broken code then passes the check, and on main the release job goes ahead.",
+        "blocks": true
+      }
+    ],
+    "also_real": [
+      {
+        "path": ".github/workflows/ci.yml",
+        "failure": "If a step before the tests fails, there is no pytest.log, so the test summary step, which always runs, fails as well."
+      }
+    ]
+  },
+  "source": "Built for #120: bad workflow change, a check that can no longer fail"
+}

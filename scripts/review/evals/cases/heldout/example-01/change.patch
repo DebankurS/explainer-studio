@@ -1,0 +1,62 @@
+diff --git a/examples/attention/attention.py b/examples/attention/attention.py
+index daadf9a..367aa85 100644
+--- a/examples/attention/attention.py
++++ b/examples/attention/attention.py
+@@ -301,10 +301,10 @@ class AttentionExplained(NarratedScene):
+             "If the query is a question, the key is like a label, or an advertisement. "
+             "It says: here's what I am, in case anyone is looking for me. "
+             "So while creature's query asks for adjectives, the keys of fluffy and blue might announce: I'm an adjective!"
+-        ):
+-            self.wait(3.5)
++        ) as line:
++            line.cue("asks")
+             self.play(Create(ask[0]), FadeIn(ask[1]), run_time=1)
+-            self.wait(1.5)
++            line.cue("announce")
+             self.play(Create(answer[0]), FadeIn(answer[1]), run_time=1)
+             self.play(Create(answer2[0]), FadeIn(answer2[1]), run_time=0.8)
+ 
+@@ -364,13 +364,13 @@ class AttentionExplained(NarratedScene):
+             "Picture a query and a key as two arrows. The dot product multiplies their matching components and adds them all up. "
+             "Geometrically, it measures how much the two arrows point in the same direction. "
+             "When they're aligned, it's large and positive."
+-        ):
++        ) as line:
+             self.play(Create(plane), run_time=1.2)
+             self.play(GrowArrow(q_arrow), FadeIn(q_label), run_time=0.8)
+             self.add(k_arrow, k_label)
+             self.play(FadeIn(readout), Create(line), FadeIn(zero), FadeIn(marker), run_time=1)
+             self.play(Write(formula), run_time=1.5)
+-            self.wait(2.5)
++            line.cue("aligned")
+             self.play(theta.animate.set_value(q_ang + 5 * DEGREES), run_time=1.5)
+             self.play(FadeIn(s1, shift=0.2 * UP), run_time=0.8)
+ 
+@@ -455,9 +455,9 @@ class AttentionExplained(NarratedScene):
+         with self.vo(
+             "Look at the column for creature. The keys for fluffy and blue give it big scores. "
+             "In the jargon, we say that fluffy and blue attend to creature."
+-        ):
++        ) as line:
+             self.play(Create(col_box), run_time=1)
+-            self.wait(1.5)
++            line.cue("fluffy")
+             self.play(
+                 circles[1][3].animate.set_fill(YELLOW, 1),
+                 circles[2][3].animate.set_fill(YELLOW, 1),
+@@ -783,12 +783,12 @@ class AttentionExplained(NarratedScene):
+         with self.vo(
+             "A real transformer runs many of these attention heads in parallel, each with its own query, key, and value matrices. "
+             "So one head might learn to link adjectives to nouns, while another links pronouns to whatever they refer to."
+-        ):
++        ) as line:
+             self.play(FadeIn(title), LaggedStart(*[FadeIn(h) for h in stacked], lag_ratio=0.1), run_time=1.5)
+             self.play(*[Transform(s, h) for s, h in zip(stacked, heads)], run_time=1.5)
+-            self.wait(2.5)
++            line.cue("adjectives")
+             self.play(FadeIn(tag1), GrowArrow(arr1), run_time=1)
+-            self.wait(1)
++            line.cue("pronouns")
+             self.play(FadeIn(tag2), GrowArrow(arr2), run_time=1)
+         self.clear_scene()
+ 

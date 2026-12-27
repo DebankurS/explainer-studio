@@ -1,0 +1,21 @@
+{
+  "id": "chatterbox-01",
+  "set": "tuning",
+  "kind": "clean",
+  "base": "57470cfd218b8db930975b25f103e3262b854084",
+  "head": "1b8088f78d5b642f9dc522718e623735b131e6ba",
+  "title": "Prepare the Chatterbox reference once per batch",
+  "body": "## What and why\n\n`chatterbox_gen.py` passed `audio_prompt_path` to every `model.generate` call, so Chatterbox reloaded, resampled and re-embedded the same reference for every line. It now calls `model.prepare_conditionals` once and again only when an item uses a different reference, and `generate` reuses the result. The per-line `torch.manual_seed` stays, after the reference is prepared, so nothing the preparation does can affect a line's random numbers.\n\nFixes #86\n\n## Checked on a GPU host\n\nSix lines, old script and new script run twice each, alternating. The batch has one line with a non-default seed and one line with a different reference in the middle, so the new script prepares a reference three times.\n\n- **Audio:** all 6 wavs are byte-identical between old and new, and between repeat runs of each.\n- **Time:** the gain is small on this desktop GPU. Per-line times as printed, in seconds:\n\n| Line | Old (run 1 / run 2) | New (run 1 / run 2) |\n|---|---|---|\n| 1 (includes warm-up) | 4.0 / 4.0 | 2.8 / 3.0 |\n| 2 | 2.0 / 1.9 | 1.9 / 1.9 |\n| 3 (other seed) | 1.5 / 1.4 | 1.4 / 1.4 |\n| 4 (other reference) | 1.9 / 1.9 | 1.9 / 1.9 |\n| 5 (first reference again) | 1.9 / 1.8 | 1.7 / 1.7 |\n| 6 | 1.8 / 1.7 | 1.7 / 1.7 |\n| Whole process, with model load | 25.7 / 25.3 | 25.0 / 25.3 |\n\nThe printed time no longer includes preparing the reference, which explains most of line 1's drop: the whole process takes about the same time for a batch this short.\n\nThe GPU host keeps its own copy of the script, so `make deploy-gpu` is needed to use this there.\n\nReleases 0.17.4.\n\n## Checklist\n\n- [x] `make check` passes\n- [x] Docs updated (`docs/TECH_NOTES.md`, Chatterbox table)\n- [x] Agent docs re-synced (nothing to change: no command, flag, default or format changed)\n- [x] No voice recordings, clips, checkpoints, generated audio/video, or `config.env` included\n- [ ] For visual or voice changes: a short clip or screenshot is attached (not applicable: output is byte-identical)",
+  "author": "contributor",
+  "expect": {
+    "blocks": false,
+    "bugs": [],
+    "also_real": [
+      {
+        "path": "voice_kit/engines/chatterbox_gen.py",
+        "failure": "No test covers preparing the reference again when it changes. Medium or Low."
+      }
+    ]
+  },
+  "source": "merged pull request #88"
+}

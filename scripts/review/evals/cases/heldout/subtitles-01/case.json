@@ -1,0 +1,37 @@
+{
+  "id": "subtitles-01",
+  "set": "heldout",
+  "kind": "planted",
+  "base": "78e823e1ca5aecd769d5aec2fa64e16ff80af4e6",
+  "patch": "change.patch",
+  "title": "Split long subtitles into readable cues",
+  "body": "## What and why\n\nEach narration line was one subtitle, so a three-sentence line filled half the screen for 15 seconds. Most platforms recommend at most two rows of about 42 characters.\n\n`srt_text()` now splits lines over 84 characters between words and times each cue from its first and last word. Short lines, `timeline.json` and `captions.json` are unchanged. It applies to every style, because they all write their `.srt` through this function.\n\n## Testing\n\n`make check` passes, with a new test for cue lengths, numbering and order.",
+  "author": "contributor",
+  "expect": {
+    "blocks": true,
+    "bugs": [
+      {
+        "paths": [
+          "explainer/voice.py"
+        ],
+        "severity": "high",
+        "failure": "When adding a word would make a cue too long, line_cues closes the cue and starts an empty one but never adds that word. One word is missing from the subtitles at every split, so lines over 84 characters lose words in the published .srt.",
+        "shown_by": [
+          "if current and len(joined([*current, word])) > CUE_CHARS:"
+        ],
+        "blocks": true
+      }
+    ],
+    "also_real": [
+      {
+        "path": "explainer/voice.py",
+        "failure": "A cue is one row of up to 84 characters, not two rows of 42, so players have to wrap it. Low."
+      },
+      {
+        "path": "tests/test_voice.py",
+        "failure": "The new test checks length, numbering and order, but not that every word is still there."
+      }
+    ]
+  },
+  "source": "planted on main at 78e823e for #120"
+}

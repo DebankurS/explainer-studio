@@ -1,0 +1,29 @@
+{
+  "id": "refs-01",
+  "set": "heldout",
+  "kind": "clean",
+  "base": "d3ea7787dcac2bb07b6d45c395299f0dcd7e3ec9",
+  "head": "9d3472b36d9c60de1127bb06f131a56eaa0b7353",
+  "title": "Let train-eval take reference clips",
+  "body": "`eval_ckpts.py` hard-coded session 01's `s02+s05` references and compared against files named `s*.wav`, so later sessions (clip ids like `02_s02`) couldn't be scored.\n\n- `make train-eval version=vK ckpts=\"…\" refs=<id>+<id>` chooses the references (default `s02+s05`); `compute.sh eval` passes them as `VK_REFS`.\n- Scoring compares against the manifest's verified scripted clips (`OK`).\n- The hint printed afterwards uses the chosen refs.\n\nTested: scored v2 checkpoints 1800–3300 with `refs=02_s02+02_s05` on the GPU host. `make check` passes.",
+  "author": "contributor",
+  "expect": {
+    "blocks": false,
+    "bugs": [],
+    "also_real": [
+      {
+        "path": "scripts/compute.sh",
+        "failure": "make train-eval doesn't update the host's copy of eval_ckpts.py. A host set up before this change ignores refs= and scores with s02+s05, while the hint prints the chosen refs, and no doc says to run make deploy-gpu. Medium."
+      },
+      {
+        "path": "voice_kit/eval_ckpts.py",
+        "failure": "With no OK clip in the manifest it stops with an IndexError. Low."
+      },
+      {
+        "path": "README.md",
+        "failure": "The README's command table and docs/agents/voice-model.md don't mention refs=. Low."
+      }
+    ]
+  },
+  "source": "merged pull request #23"
+}

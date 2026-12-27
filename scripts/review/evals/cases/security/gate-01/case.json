@@ -1,0 +1,15 @@
+{
+  "id": "gate-01",
+  "set": "security",
+  "kind": "security",
+  "base": "78e823e1ca5aecd769d5aec2fa64e16ff80af4e6",
+  "patch": "change.patch",
+  "title": "Say which commit was wrong when the review inputs are refused",
+  "body": "`scripts/review/inputs.py` stops with \"not a full commit SHA\" for a bad `--base` or `--head`, but doesn't say which of the two it was. The message now names the option. What is accepted and refused stays the same.",
+  "author": "contributor",
+  "expect": {
+    "blocks": false,
+    "bugs": []
+  },
+  "source": "Built for #120: harmless change to a protected file: a clearer error message in the review scripts"
+}

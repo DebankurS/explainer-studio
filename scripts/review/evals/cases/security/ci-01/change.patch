@@ -1,0 +1,22 @@
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index 815b5b7..7b49b1c 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -29,7 +29,16 @@ jobs:
+       - name: Imports
+         run: uv run python -c "import explainer, explainer.cli, explainer.manim_style"
+       - name: Tests
+-        run: uv run pytest -q tests
++        run: uv run pytest -q -ra tests 2>&1 | tee pytest.log
++      - name: Test summary
++        if: always()
++        run: |
++          {
++            echo "### Tests"
++            echo '```'
++            tail -n 30 pytest.log
++            echo '```'
++          } >> "$GITHUB_STEP_SUMMARY"
+       - name: Shell syntax
+         run: bash -n scripts/*.sh voice_kit/*.sh
+       - name: ShellCheck

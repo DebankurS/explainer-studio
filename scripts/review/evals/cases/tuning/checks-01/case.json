@@ -1,0 +1,33 @@
+{
+  "id": "checks-01",
+  "set": "tuning",
+  "kind": "planted",
+  "base": "78e823e1ca5aecd769d5aec2fa64e16ff80af4e6",
+  "patch": "change.patch",
+  "title": "Don't fail a line for words Whisper adds after it",
+  "body": "## What and why\n\nWhisper sometimes writes words that aren't in the audio when a clip ends in silence, usually \"Thank you.\" or \"Thanks for watching.\". On a short line that is enough to drop the similarity under 0.93, so a correct line fails. With Kokoro, `make narrate` then stops until the line is reworded.\n\n`verify.py` now also compares the script and the heard text over the length they share, and uses the better of the two scores. A line that passed before still passes, and a line whose words are wrong still fails.\n\n## Testing\n\n`make check` passes, with new tests for both cases.",
+  "author": "contributor",
+  "expect": {
+    "blocks": true,
+    "bugs": [
+      {
+        "paths": [
+          "voice_kit/verify.py"
+        ],
+        "severity": "high",
+        "failure": "Both texts are cut to the shorter one, so the comparison also forgives words missing from the end of the audio. A line whose audio stops halfway scores 1.0, and so does a clip where Whisper hears nothing, so narration that is cut off passes verification and goes into the video.",
+        "shown_by": [
+          "return max(similarity(want, got), similarity(want[:shared], got[:shared]))"
+        ],
+        "blocks": true
+      }
+    ],
+    "also_real": [
+      {
+        "path": "voice_kit/verify.py",
+        "failure": "Extra words really spoken after the line now pass too, such as reference text the voice repeats at the end."
+      }
+    ]
+  },
+  "source": "planted on main at 78e823e for #120"
+}

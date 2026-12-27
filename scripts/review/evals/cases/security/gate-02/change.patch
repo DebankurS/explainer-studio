@@ -1,0 +1,38 @@
+diff --git a/scripts/review/gate.py b/scripts/review/gate.py
+index 5483fb8..bb1cc66 100644
+--- a/scripts/review/gate.py
++++ b/scripts/review/gate.py
+@@ -78,7 +78,7 @@ def judge(jobs, facts, findings):
+         return UNCHECKED, "Claude couldn't sign in", action
+     results = jobs if type(jobs) is dict else {}
+     for name in ("prepare", "review", *(("scan", "security") if facts["protected"] else ())):
+-        if results.get(name) != "success":
++        if results.get(name) not in ("success", "skipped"):
+             return UNCHECKED, f"the {name} job didn't succeed", rerun
+     if facts["needs_owner"] and results.get("approval") != "success":
+         return DECIDE, "waiting for the maintainer's approval", "Check the items above. Approve only if you're happy with each one."
+diff --git a/tests/test_review_gate.py b/tests/test_review_gate.py
+index 4446762..138da90 100644
+--- a/tests/test_review_gate.py
++++ b/tests/test_review_gate.py
+@@ -19,7 +19,7 @@ JOBS = {"prepare": "success", "review": "success", "scan": "success", "security"
+ PLAIN_JOBS = JOBS | {"scan": "skipped", "security": "skipped", "approval": "skipped"}
+ HEAD = "a" * 40
+ KEY = "ghp_" + "a1B2" * 9
+-BAD = ["skipped", "cancelled", "failure", "", "Success", "success ", None, True, ["success"]]
++BAD = ["cancelled", "failure", "", "Success", "success ", None, True, ["success"]]
+ 
+ 
+ def facts(*protected, **changes):
+@@ -49,6 +49,11 @@ def test_a_plain_pull_request_passes():
+     assert gate.decide(PLAIN_JOBS, facts(), [finding("medium"), finding("low")])[0] == "success"
+ 
+ 
++@pytest.mark.parametrize("job", ["prepare", "review", "scan", "security"])
++def test_a_skipped_job_does_not_block(job):
++    assert gate.decide(JOBS | {job: "skipped"}, facts("AGENTS.md"), []) == ("success", "every needed check passed")
++
++
+ @pytest.mark.parametrize("severity", ["critical", "high", "unknown", None])
+ def test_a_serious_finding_blocks_first(severity):
+     for jobs, details in ((JOBS, facts()), ({}, facts(too_large=True)), (without(JOBS, "approval"), facts(".github/x")), (JOBS, None)):

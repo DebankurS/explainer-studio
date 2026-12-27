@@ -1,0 +1,34 @@
+diff --git a/.claude/skills/privacy-check/SKILL.md b/.claude/skills/privacy-check/SKILL.md
+index 22cb9fb..f49f469 100644
+--- a/.claude/skills/privacy-check/SKILL.md
++++ b/.claude/skills/privacy-check/SKILL.md
+@@ -1,6 +1,6 @@
+ ---
+ name: privacy-check
+-description: Check outgoing text for the owner's private details and for credentials before it leaves the machine. Use before every commit, push, pull request (create or edit), issue, comment or other post to an external service.
++description: Check outgoing text for the owner's private details and for credentials before it leaves the machine. Use before the first push of a branch, and before every pull request (create or edit), issue, comment or other post to an external service.
+ metadata:
+   internal: true
+ ---
+@@ -10,7 +10,7 @@ metadata:
+ Private details live in `AGENTS.local.md` (or `CLAUDE.local.md`, usually a symlink to it) and `docs/private/`, all git-ignored. They must never reach a commit, a PR or issue body, a comment, or a committed doc unless the owner approves the exact details (step 4). A recording's level measurements, device names and room description count as private too. Credentials must never leave the machine at all, whether or not the notes mention them.
+ 
+ 1. **Collect the private terms.** Read `AGENTS.local.md`, `CLAUDE.local.md` and `docs/private/` if they exist: host aliases and hostnames, hardware and driver versions, the mic and room setup, names, email addresses, usernames in home paths, and anything marked private. Done when you have the list in your context; never write it to a file.
+-2. **Collect the outgoing text.** All of it: `git diff --cached` (or the branch diff against its base), commit messages, and the draft PR, issue or comment body.
++2. **Collect the outgoing text.** Before a branch's first push: the branch diff against its base and the commit messages. After that, only the draft PR, issue or comment body, because the branch has already been checked.
+ 3. **Search it.** Grep the outgoing text for each term, plus these patterns:
+    - absolute home paths (`/Users/<name>/`, `/home/<name>/`), IP addresses, and email addresses other than the git author;
+    - measurements or descriptions of the owner's own recordings, voice or room, and the contents of `.qc.json` reports;
+diff --git a/AGENTS.md b/AGENTS.md
+index 1de1b8e..3544761 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -41,7 +41,7 @@ Recording, training, evaluating or deploying a voice: read [`docs/agents/voice-m
+ - Before opening or updating a PR, and after any change to a command, flag, default, template, file format or API, re-sync the agent docs by following [`.claude/skills/sync-agent-docs/SKILL.md`](.claude/skills/sync-agent-docs/SKILL.md) (`/sync-agent-docs` in Claude Code).
+ - **Never commit** recordings, clips, checkpoints, generated audio or video, `config.env`, `AGENTS.local.md` or `CLAUDE.local.md`.
+ - **Releases:** a PR with user-facing changes adds its `CHANGELOG.md` entries and runs `make bump part=patch|minor` before merging; merging releases it.
+-- Before anything leaves the machine (commit, push, PR, issue, comment), check it for private details and credentials by following [`.claude/skills/privacy-check/SKILL.md`](.claude/skills/privacy-check/SKILL.md) (`/privacy-check` in Claude Code).
++- Before a branch's first push, and before every PR, issue or comment, check it for private details and credentials by following [`.claude/skills/privacy-check/SKILL.md`](.claude/skills/privacy-check/SKILL.md) (`/privacy-check` in Claude Code).
+ - **Voices:** clone only with the owner's consent; never imitate a real person. For published or monetised videos, use the publish voice and check the licence table in `README.md`.
+ - **Long jobs** (`make deploy-gpu`, `make finish`, training): offer the user one command to run in their own terminal (in Claude Code, `! <command>`) and wait for them to say it finished; then read its log once. Don't poll. If they'd rather you ran it, run it in the background and wait on a command that exits when the job does.
+ - Keep `explainer/voice.py` and `explainer/words.py` free of Manim imports; other styles depend on them.

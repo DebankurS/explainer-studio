@@ -24,7 +24,7 @@ CLEANUP = $(if $(keep),@echo "kept $(WORK)/ (keep=1)",@scripts/cleanup.sh $(vide
 export PYTHONDONTWRITEBYTECODE := 1
 NEED_VERSION = @[ -n "$(version)" ] || { echo "usage: make $@ version=v2 ..."; exit 1; }
 
-.PHONY: help setup models new draft narrate names render voiceover studio sheet redo finish migrate bump session record deploy-gpu voice-process train train-status train-eval lint format check
+.PHONY: help setup models new draft narrate names render voiceover studio sheet redo finish migrate bump session record deploy-gpu voice-process train train-status train-eval lint format check review-evals
 
 help:
 	@echo "Setup"
@@ -69,6 +69,8 @@ help:
 	@echo "  make train-eval version=v2 ckpts=\"1800 2400 3000\" [refs=02_s02+02_s05]   export + score; samples copied to voice_kit/generated/eval/"
 	@echo "Code"
 	@echo "  make lint | make format | make check"
+	@echo "  make review-evals [set=\"tuning heldout security\"|all] [case=\"<id> <id>\"] [runs=1] [model=<id>] [check=<id>] [effort=<level>] [grades=<file>]"
+	@echo "                                     test the pull request reviewer: prints an estimate, and calls Claude only with confirm=1"
 	@echo "  make bump part=patch|minor|major   raise the plugin version everywhere and date the changelog (merging releases it)"
 
 setup:
@@ -177,6 +179,9 @@ check:
 		if [ -n "$$gpu" ]; then echo "wsl2: $$gpu"; else echo "wsl2: no GPU found via nvidia-smi (install the NVIDIA driver on Windows, not inside WSL)"; fi; \
 		case "$(CURDIR)" in /mnt/*) echo "note: repo is under /mnt/; keep it in the WSL filesystem (~/...) for speed";; esac; \
 	fi
+
+review-evals:
+	@uv run python scripts/review/evals/run.py $(foreach option,model check effort set case runs grades,$(if $($(option)),--$(option) "$($(option))",)) $(if $(filter command,$(origin confirm)),$(if $(filter 1,$(confirm)),--confirm,),)
 
 train:
 	$(NEED_VERSION)

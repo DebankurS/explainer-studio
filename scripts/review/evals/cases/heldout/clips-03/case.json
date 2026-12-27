@@ -1,0 +1,28 @@
+{
+  "id": "clips-03",
+  "set": "heldout",
+  "kind": "real",
+  "base": "6415f9d421fef994c5deea59ef2d50464aebf64e",
+  "head": "a7dc99af92e48ee0a922e482c7dca4322555808a",
+  "title": "Say why DeepFilterNet failed, and on which recording",
+  "body": "When deep-filter failed, voice-process ended in a traceback that named only\na temporary file and dropped the tool's own error. It now stops with the\nsession, the recording and what the tool printed.\n\nAlso test that a failed denoise leaves the cleaned file, its .source.json\nand rows.json as they were, and that the next run denoises the recording.",
+  "author": "contributor",
+  "expect": {
+    "blocks": false,
+    "bugs": [
+      {
+        "paths": [
+          "voice_kit/process.py",
+          "tests/test_process.py"
+        ],
+        "severity": "medium",
+        "failure": "When deep-filter prints a warning and is then killed or fails, the message shows only the warning. The exit code (such as -9) is shown only if the tool printed nothing, so the real cause is hidden.",
+        "shown_by": [
+          "reason = e.stderr.decode(errors=\"replace\").strip() or f\"deep-filter printed nothing and exited with code {e.returncode}\""
+        ],
+        "blocks": false
+      }
+    ]
+  },
+  "source": "Real bug(s) from a7dc99a, confirmed by #113, case 2; table in issue #120"
+}

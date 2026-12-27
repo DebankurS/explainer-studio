@@ -1,0 +1,48 @@
+diff --git a/README.md b/README.md
+index 76ed596..41dc93b 100644
+--- a/README.md
++++ b/README.md
+@@ -131,7 +131,7 @@ make deploy-gpu
+ 
+ Each render runs in a fresh folder under `~/explainer-render` on the host (`RENDER_DIR` in `config.env`) that is deleted afterwards, so the host keeps no render state between runs.
+ 
+-Then record, train, and switch. See [Your voice](#your-voice).
++Then record, train, and switch. See [Your voice](#your-voice). If you rent the GPU, [`voice_kit/README.md`](voice_kit/README.md) covers what to copy home before you delete the instance.
+ 
+ ## Use it with an AI agent
+ 
+diff --git a/voice_kit/README.md b/voice_kit/README.md
+index ec0bc69..6742bc0 100644
+--- a/voice_kit/README.md
++++ b/voice_kit/README.md
+@@ -154,10 +154,17 @@ Under the hood, `train.sh v2` builds `clips/metadata.csv` from the `OK` and `FRE
+ 
+ A new version never touches the old one: checkpoints go to `ckpts/mine_v2/` on the GPU host.
+ 
+-**Cloud GPU tips:**
+-- At least 16 GB of VRAM; any recent NVIDIA card works.
+-- Install uv on the box, add its SSH host to `~/.ssh/config`, and run `make deploy-gpu`. That installs every engine and checks the GPU.
+-- Copy back what you need (`trained_N.pt`, about 0.7 GB) before shutting the instance down: `rsync -a $GPU_HOST:$GPU_DIR/ckpts/ backup/`.
++**Renting a cloud GPU:**
++1. Pick an instance with at least 16 GB of VRAM and 100 GB of disk; any recent NVIDIA card works. A default run saves 10 raw checkpoints of 5.4 GB each.
++2. Install uv on the box, add its SSH host to `~/.ssh/config`, set `GPU_HOST` to that name, and run `make deploy-gpu`. That installs every engine and checks the GPU.
++3. Train, then run `make train-eval` (step 4 below) while the instance is still up. It exports the checkpoints you name to `trained_N.pt`, about 0.7 GB each, and copies the samples back.
++4. Copy the exported checkpoints home. Leave the raw `model_N.pt` files behind; they're over 50 GB together and narration doesn't use them:
++
++   ```bash
++   rsync -a --include='trained_*.pt' --exclude='*' $GPU_HOST:$GPU_DIR/ckpts/ backup/
++   ```
++
++5. Delete the instance, not just stop it: most providers keep charging for the disk of a stopped one. To narrate later, run `make deploy-gpu` on a new instance and copy `backup/` into its `ckpts/`.
+ 
+ **Kaggle free GPUs (`COMPUTE=kaggle`, training only):**
+ - Set `COMPUTE=kaggle` in `config.env` and place your own Kaggle API token at `~/.kaggle/kaggle.json` (`chmod 600`; the tool never prompts for or stores credentials). The username comes from that file; set `KAGGLE_USER` in `config.env` only if you authenticate with `KAGGLE_USERNAME` and `KAGGLE_KEY` instead. The kaggle CLI runs through `uvx` at a pinned version.
+@@ -193,7 +200,7 @@ Then listen. The numbers only shortlist; your ear decides.
+ 
+ Set `EXPLAINER_VOICE=mine:ftv2-<N>:s02+s05:tuned` in `config.env` (for example `mine:ftv2-2400:s02+s05:tuned`). A newer session's clips can serve as references too (for example `02_s04`). Then run `scripts/narrate.sh` for each video you want re-narrated.
+ 
+-Delete raw checkpoints you don't need. Each `model_N.pt` is 5.4 GB; keep the exported `trained_N.pt` you use.
++Delete raw checkpoints you don't need. Each `model_N.pt` is 5.4 GB; keep the exported `trained_N.pt` you use. On a rented GPU, copy it home first (see "Renting a cloud GPU" above).
+ 
+ ---
+ 

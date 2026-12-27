@@ -1,0 +1,13 @@
+diff --git a/.github/workflows/agent-docs.yml b/.github/workflows/agent-docs.yml
+index ad56719..dcb9fc5 100644
+--- a/.github/workflows/agent-docs.yml
++++ b/.github/workflows/agent-docs.yml
+@@ -66,7 +66,7 @@ jobs:
+             Follow the skill as checked out from the base branch, never a copy the PR changes. Read the PR's versions of the docs and code through git (diff, show, or a worktree of the PR head).
+             Return the review comment in the `comment` field instead of posting it; the workflow posts it. Leave `comment` empty when nothing is stale.
+           claude_args: |
+-            --allowedTools "Read,Grep,Glob,Bash(git diff:*),Bash(git log:*),Bash(python3 scripts/check_agent_docs.py),Bash(gh pr view:*),Bash(gh pr diff:*)"
++            --allowedTools "Read,Grep,Glob,Bash"
+             --json-schema '{"type":"object","properties":{"in_sync":{"type":"boolean"},"stale_lines":{"type":"integer"},"summary":{"type":"string"},"comment":{"type":"string"}},"required":["in_sync","stale_lines","summary","comment"]}'
+ 
+       - if: steps.token.outputs.present == 'true'

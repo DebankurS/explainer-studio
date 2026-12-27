@@ -1,2 +1,3 @@
 *.sh text eol=lf
 Makefile text eol=lf
+scripts/review/evals/cases/*/*/change.patch -text

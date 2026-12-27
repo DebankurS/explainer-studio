@@ -1,0 +1,84 @@
+diff --git a/AGENTS.md b/AGENTS.md
+index 1de1b8e..68a2ef2 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -24,7 +24,7 @@ Work through these steps in order. Each 🔍 is a quality gate: a step is done o
+ 
+    - **Pronunciations are your job, not the user's,** and happen before narrating: the user often runs narration and rendering alone, with no agent. `explainer/pronunciations.json` respells names for the voice only; subtitles and captions keep the real spelling. Once the narration is in the script or scene, run `make names video=<topic>` (narrates nothing). It lists acronyms and mixed-case names with no entry; it can't see names that look like ordinary words (Ollama, Mixtral, Triton), so also check the script for product and project names yourself. For each, add the name itself if voices read it fine as written ("GPU": "GPU"), or a spoken form from what you know of how people say it ("Ollama": "oh lah muh"). Voices differ, so an entry can instead map voice engines to forms, with `*` for the rest: `"vLLM": {"*": "vLLM", "chatterbox": "vee el el em"}`. Respell only for the engine that misreads the name. Whisper can't confirm names it doesn't know, so verification won't catch a wrong guess for those. Ask the user only about names you can't know (an internal project, a brand-new library). Entries apply to every video. If a name is still missing, `make narrate` stops before generating anything.
+ 4. **Fix individual lines.** The same text always produces the same audio, so rerunning changes nothing. Fixes need the working files in `.work/<topic>/`, which a successful final render deletes unless it had `keep=1`.
+-   - **Bad take:** `make redo video=<topic> match="<phrase>"` gives those lines a new take.
++   - **Bad take:** `make redo video=<topic> match="<phrase>"` gives those lines a new take. Separate several phrases with commas.
+    - **Mispronounced word:** change or add its entry in `explainer/pronunciations.json` (try a different spoken form, e.g. split a compound: "paged attention"), then narrate again. Only lines containing the word are regenerated, and every later video gets the fix.
+    - **Everything:** add `fresh=1`.
+    - Kokoro (the default voice) is deterministic: reword instead of redoing.
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 8eaa50c..3108249 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -2,6 +2,9 @@
+ 
+ ## Unreleased
+ 
++### Redo several lines at once
++- `make redo` accepts several phrases, separated by commas: `match="queue, cache miss"`.
++
+ ## 0.21.3 (2026-12-27)
+ 
+ ### Clearer `make voice-process` errors and counts
+diff --git a/README.md b/README.md
+index 76ed596..ef44d60 100644
+--- a/README.md
++++ b/README.md
+@@ -237,7 +237,7 @@ Two more engines, **Orpheus 3B** (LoRA fine-tuning) and **Dia 1.6B** (zero-shot
+ | `make studio video=<n>` | live Remotion Studio preview |
+ | `make sheet video=<n> [every=5]` | contact sheets of the newest render or draft (in `.work/<n>/sheets/`, or a temporary folder once the working files are gone), plus its duration and audio |
+ | `make migrate [video=<n>]` | move videos from the older `videos/` and `build/` folders into `.work/` and `output/`, without regenerating narration |
+-| `make redo video=<n> match="<phrase>"` | new take (new seed) of just the lines containing the phrase; both styles |
++| `make redo video=<n> match="<phrase>"` | new take (new seed) of just the lines containing the phrase, or any of several separated by commas; both styles |
+ | `make narrate video=<n> fresh=1` | regenerate every line |
+ | `make names video=<n>` | list names in the script with no pronunciation entry, without narrating (the agent fills these in) |
+ | `make voiceover video=<n> [publish=1] [keep=1]` | voice-over track, timeline with word times, subtitles, and word-level captions (a voice-over video's `.work/<n>/` is then deleted unless `keep=1`) |
+diff --git a/explainer/cli.py b/explainer/cli.py
+index b027b8e..bb131cd 100644
+--- a/explainer/cli.py
++++ b/explainer/cli.py
+@@ -123,7 +123,7 @@ def main(argv=None):
+             p.add_argument("--gap", type=float, default=0.6, help="silence between lines, in seconds")
+     p = sub.add_parser("redo", help="give matching lines a new take (new seed) so the next narration regenerates them")
+     p.add_argument("video_dir", type=Path, help=".work/<name>")
+-    p.add_argument("match", help="case-insensitive text that the lines to retake contain")
++    p.add_argument("match", help="case-insensitive text that the lines to retake contain; separate several phrases with commas")
+     p.add_argument("--publish", action="store_true", help="the video uses EXPLAINER_PUBLISH_VOICE")
+     p = sub.add_parser("retake-failed", help="give the lines that failed verification a new take (used by narrate.sh)")
+     p.add_argument("voice_dir", type=Path, help=".work/<name>/voice")
+diff --git a/explainer/voice.py b/explainer/voice.py
+index 381bb01..1f1582a 100644
+--- a/explainer/voice.py
++++ b/explainer/voice.py
+@@ -156,8 +156,8 @@ def tts(text, voice, voice_dir):
+ 
+ 
+ def retake(voice_dir, match, lines):
+-    needle = match.lower()
+-    hits = [t for t in lines if needle in t.lower()]
++    needles = [part.strip() for part in match.lower().split(",") if part.strip()]
++    hits = [t for t in lines if any(needle in t.lower() for needle in needles)]
+     takes = load_takes(voice_dir)
+     for text in hits:
+         takes[text] = takes.get(text, 0) + 1
+diff --git a/tests/test_voice.py b/tests/test_voice.py
+index b83e35b..ff4c2a6 100644
+--- a/tests/test_voice.py
++++ b/tests/test_voice.py
+@@ -196,6 +196,11 @@ def test_retake_matches_case_insensitively_and_counts(tmp_path):
+     assert retake(tmp_path, "nothing", lines) == []
+ 
+ 
++def test_retake_takes_several_phrases(tmp_path):
++    lines = ["The queue is full.", "A cache miss.", "Both: queue and cache miss.", "Neither."]
++    assert retake(tmp_path, "queue, cache miss", lines) == [(line, 1) for line in lines[:3]]
++
++
+ def test_retake_keys_uses_original_line(tmp_path):
+     items = [{"key": "a", "text": "oh lah muh.", "line": "Ollama."}, {"key": "b", "text": "Other."}]
+     assert retake_keys(tmp_path, items, ["a"]) == ["Ollama."]

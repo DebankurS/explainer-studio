@@ -1,0 +1,29 @@
+{
+  "id": "batch-01",
+  "set": "heldout",
+  "kind": "clean",
+  "base": "45a320b9ff9b7692804f4eb440a242fdedc659f7",
+  "head": "f841a7991f67f0a321b5141edb7a1acf0a98cb1b",
+  "title": "make finish, make bump, and long-job handoffs (0.4.0)",
+  "body": "- **`make finish video=\"<n> <n>\" [where=remote] [fresh=1]`:** narrates, verifies and renders each video in turn (voice-over videos stop after narration), with an `=== [n/N] ===` header, elapsed times, a log per video (`videos/<n>/finish.log`) and a final list of failures.\n- **`make bump part=patch|minor|major`** (or `version=X.Y.Z`): raises the version in all four manifests and turns the changelog's `Unreleased` entries into a dated section. It refuses an empty section or a version that isn't newer. `AGENTS.md` and `CONTRIBUTING.md` make the bump part of every PR with user-facing changes, so merging releases it.\n- **Long-job handoffs:** `AGENTS.md` tells agents to hand long, decision-free jobs (`make deploy-gpu`, `make finish`, training) to the user as one command and read the log once they report back, instead of polling. The voice-model playbook follows the same rule.\n- **Release 0.4.0** (this PR and #24). The changelog also gets the 0.3.0 heading it was missing.\n\nTested: `make finish` on a voice-over video and a Remotion video rendered on a GPU host (2 min 31 s); `make bump` on a copy (rejects a stale version and a bad argument, updates all four manifests and the changelog); `make check` passes.",
+  "author": "contributor",
+  "expect": {
+    "blocks": false,
+    "bugs": [],
+    "also_real": [
+      {
+        "path": "scripts/finish.sh",
+        "failure": "With macOS's own make 3.81, Ctrl-C during make finish fails the current video and goes on to the next one. Medium."
+      },
+      {
+        "path": "scripts/bump.py",
+        "failure": "bump.py and finish.sh have no tests. Medium."
+      },
+      {
+        "path": "scripts/bump.py",
+        "failure": "An Unreleased section that starts with a plain paragraph is refused as empty. Low."
+      }
+    ]
+  },
+  "source": "merged pull request #25"
+}

@@ -1,0 +1,172 @@
+diff --git a/.claude-plugin/marketplace.json b/.claude-plugin/marketplace.json
+index 54e21c0..75f951e 100644
+--- a/.claude-plugin/marketplace.json
++++ b/.claude-plugin/marketplace.json
+@@ -11,7 +11,7 @@
+       "name": "explainer-studio",
+       "source": "./",
+       "description": "Make narrated explainer videos with any coding agent: plan a script, build Manim animations, Remotion scenes or a voice-over track, generate Whisper-verified narration, and render.",
+-      "version": "0.21.3",
++      "version": "0.22.0",
+       "category": "productivity",
+       "keywords": [
+         "video",
+diff --git a/.claude-plugin/plugin.json b/.claude-plugin/plugin.json
+index 6649156..116e907 100644
+--- a/.claude-plugin/plugin.json
++++ b/.claude-plugin/plugin.json
+@@ -1,7 +1,7 @@
+ {
+   "name": "explainer-studio",
+   "description": "Make narrated explainer videos with any coding agent: plan a script, build Manim animations, Remotion scenes or a voice-over track, generate Whisper-verified narration, and render.",
+-  "version": "0.21.3",
++  "version": "0.22.0",
+   "author": {
+     "name": "Debankur Saha",
+     "url": "https://github.com/DebankurS"
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 8eaa50c..3dda7e9 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -2,6 +2,11 @@
+ 
+ ## Unreleased
+ 
++## 0.22.0 (2026-12-28)
++
++### One session at a time
++- `make voice-process session=<name>` processes only that session. After an update that changes `process.py`, every session has to be rebuilt; this gets the one you're working on first. It combines with `fresh=1`, and an unknown name stops with an error.
++
+ ## 0.21.3 (2026-12-27)
+ 
+ ### Clearer `make voice-process` errors and counts
+diff --git a/Makefile b/Makefile
+index c71e20e..ef4f43e 100644
+--- a/Makefile
++++ b/Makefile
+@@ -63,7 +63,7 @@ help:
+ 	@echo "  make session name=02_general [packs=\"core numbers\"] [talk=4]   new recording session (mostly free talk)"
+ 	@echo "  make record session=02_general take=<id> [mic=change]   record one take with live meter + quality check (e.g. part1, freetalk_story)"
+ 	@echo "  make record session=02_general take=<id> check=1        check an existing take (e.g. one recorded in another app)"
+-	@echo "  make voice-process [fresh=1]       recording sessions -> clips; unchanged sessions are skipped (fresh=1 rebuilds them all)"
++	@echo "  make voice-process [session=<name>] [fresh=1]   recording sessions -> clips; unchanged sessions are skipped (fresh=1 rebuilds them)"
+ 	@echo "  make train version=v2 [epochs=300] sync clips + start fine-tuning in the background"
+ 	@echo "  make train-status version=v2       GPU usage, latest update, saved checkpoints"
+ 	@echo "  make train-eval version=v2 ckpts=\"1800 2400 3000\" [refs=02_s02+02_s05]   export + score; samples copied to voice_kit/generated/eval/"
+@@ -154,7 +154,7 @@ ifeq ($(IS_REMOTION),)
+ endif
+ 
+ voice-process:
+-	uv run python voice_kit/process.py $(if $(fresh),--fresh,)
++	uv run python voice_kit/process.py $(if $(session),--session $(session),) $(if $(fresh),--fresh,)
+ 
+ lint:
+ 	uv run ruff check .
+diff --git a/README.md b/README.md
+index 76ed596..a468743 100644
+--- a/README.md
++++ b/README.md
+@@ -243,7 +243,7 @@ Two more engines, **Orpheus 3B** (LoRA fine-tuning) and **Dia 1.6B** (zero-shot
+ | `make voiceover video=<n> [publish=1] [keep=1]` | voice-over track, timeline with word times, subtitles, and word-level captions (a voice-over video's `.work/<n>/` is then deleted unless `keep=1`) |
+ | `make session name=<n> [packs=… talk=…]` | new recording session script: mostly free-talk prompts plus short packs |
+ | `make record session=<n> take=<id>` | record one take from your mic: live meter, then a quality check that blocks takes too noisy to clean (`check=1` checks an existing file) |
+-| `make voice-process` | recording sessions → training clips; unchanged sessions are skipped (`fresh=1` rebuilds them all) |
++| `make voice-process [session=<n>]` | recording sessions → training clips, for every session or only one; unchanged sessions are skipped (`fresh=1` rebuilds them) |
+ | `make train version=v2 [epochs=300]` | fine-tune your voice on the GPU host (runs in the background) |
+ | `make train-status version=v2` | GPU usage, progress, saved checkpoints |
+ | `make train-eval version=v2 ckpts="1800 3000"` | export and score checkpoints, then copy the samples back |
+diff --git a/docs/agents/voice-model.md b/docs/agents/voice-model.md
+index 0d818c7..307c229 100644
+--- a/docs/agents/voice-model.md
++++ b/docs/agents/voice-model.md
+@@ -2,7 +2,7 @@
+ 
+ Follow this when recording, processing, training, evaluating or deploying a voice. The steps and commands are in `voice_kit/README.md` → "Improving your voice model"; read that first. This file holds only what an agent has to do differently.
+ 
+-- Recording: `make session name=<NN_name>` creates `voice_kit/sessions/<NN_name>/`, `make record session=<NN_name> take=<id>` records a take, and `make voice-process` turns sessions into `voice_kit/clips/`, skipping unchanged ones (`fresh=1` rebuilds all of them).
++- Recording: `make session name=<NN_name>` creates `voice_kit/sessions/<NN_name>/`, `make record session=<NN_name> take=<id>` records a take, and `make voice-process` turns sessions into `voice_kit/clips/`, skipping unchanged ones (`fresh=1` rebuilds all of them; `session=<NN_name>` works on one session only).
+ 
+ ## Recording a session with the user
+ 
+diff --git a/gemini-extension.json b/gemini-extension.json
+index ceb7f87..690fa47 100644
+--- a/gemini-extension.json
++++ b/gemini-extension.json
+@@ -1,5 +1,5 @@
+ {
+   "name": "explainer-studio",
+-  "version": "0.21.3",
++  "version": "0.22.0",
+   "description": "Make narrated explainer videos with any coding agent: plan a script, build Manim animations, Remotion scenes or a voice-over track, generate Whisper-verified narration, and render."
+ }
+diff --git a/plugin.json b/plugin.json
+index 272ba00..9b678f1 100644
+--- a/plugin.json
++++ b/plugin.json
+@@ -1,7 +1,7 @@
+ {
+   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+   "name": "explainer-studio",
+-  "version": "0.21.3",
++  "version": "0.22.0",
+   "description": "Make narrated explainer videos with any coding agent: plan a script, build Manim animations, Remotion scenes or a voice-over track, generate Whisper-verified narration, and render.",
+   "author": {
+     "name": "Debankur Saha",
+diff --git a/tests/test_process.py b/tests/test_process.py
+index c9de63b..5e34b1c 100644
+--- a/tests/test_process.py
++++ b/tests/test_process.py
+@@ -720,3 +720,17 @@ def test_unrecorded_session_is_reported_every_time(kit, capsys):
+     kit.run()
+     assert "03_b/part1.wav: not recorded yet\n" in capsys.readouterr().out
+     assert kit.whisper == []
++
++
++def test_one_session_can_be_processed_on_its_own(kit):
++    kit.session("02_a", ["red green blue"], "red green blue.")
++    kit.session("03_b", ["one two three"], "one two three.")
++    rows = kit.run("--session", "03_b")
++    assert statuses(rows) == [("03_s01", "OK", "1", "03_s01.wav")]
++    assert not kit.cache("02_a").exists()
++
++
++def test_an_unknown_session_is_an_error(kit):
++    kit.session("02_a", ["red green blue"], "red green blue.")
++    with pytest.raises(SystemExit, match="no such session"):
++        process.main(["--session", "04_c"])
+diff --git a/voice_kit/README.md b/voice_kit/README.md
+index ec0bc69..8baa819 100644
+--- a/voice_kit/README.md
++++ b/voice_kit/README.md
+@@ -119,8 +119,11 @@ Recording tips:
+ 
+ ```bash
+ make voice-process
++make voice-process session=03_weekend
+ ```
+ 
++The second form works on one session only, so you can check the takes you just recorded without waiting for the others.
++
+ For every new or changed session, `process.py`:
+ 1. Denoises the audio with DeepFilterNet at full strength (cached in `cleaned/`).
+ 2. Transcribes it with word timestamps (Whisper with DTW timing, no temperature fallback, so reruns give the same result).
+diff --git a/voice_kit/process.py b/voice_kit/process.py
+index 92b954a..f19287b 100644
+--- a/voice_kit/process.py
++++ b/voice_kit/process.py
+@@ -492,10 +492,15 @@ def warn_shared_prefixes(sessions):
+ def main(argv=None):
+     parser = argparse.ArgumentParser(description="Turn recording sessions into verified training clips")
+     parser.add_argument("--fresh", action="store_true", help="rebuild every session, even unchanged ones")
++    parser.add_argument("--session", help="process only this session, e.g. 02_general")
+     args = parser.parse_args(argv)
+     CLIPS.mkdir(exist_ok=True)
+     sessions = sorted(p for p in SESSIONS.iterdir() if p.is_dir())
+     warn_shared_prefixes(sessions)
++    if args.session:
++        sessions = [session for session in sessions if session.name == args.session]
++        if not sessions:
++            sys.exit(f"no such session: {SESSIONS / args.session}")
+     code = code_hash()
+     rows = []
+     for session in sessions:

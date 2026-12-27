@@ -1,0 +1,16 @@
+{
+  "id": "shell-01",
+  "set": "tuning",
+  "kind": "clean",
+  "base": "e3ecd95782cd97640af5ee64de412ccb24374339",
+  "head": "4ecfab5369211f17977b6f5731fb11c33646992f",
+  "title": "Run ShellCheck in make check and CI",
+  "body": "## What and why\n\nThe shell scripts only had a syntax check (`bash -n`). `make check` and CI now also run ShellCheck on all 14, failing on warnings and errors. It is a pinned dev dependency (`shellcheck-py`), so `make setup` installs it.\n\nThe seven existing findings are fixed, with no change in behaviour:\n\n- **`kaggle_fetch`** built two paths from `version` in the same `local` line that set it. That worked only because its one caller has a `version` variable too.\n- **`ssh_render`**'s cleanup trap now reads its values when it runs. The folder name is kept in a global, because the function's locals can be gone by then.\n- **`finish.sh`** stops if it can't change to the repo folder.\n- An unused loop variable is gone, and `.shellcheckrc` names the shell for the two files that are only sourced.\n\nShellCheck's lower-level notes are not enforced. Most are about variables expanding before `ssh` runs, which is intended here.\n\nThis only affects contributors, so there is no changelog entry or version bump.\n\n## Testing\n\n- Every step of `make check` passes, including the 263 tests.\n- Compared the old and new cleanup traps with a stand-in for `ssh`, on success and failure, with a relative and a `~/` folder: same command and exit code each time.\n- Not tested: a real remote render or a Kaggle run.\n\n## Checklist\n\n- [x] `make check` passes\n- [x] Docs updated (`README.md`, `CONTRIBUTING.md`)\n- [x] Agent docs re-synced (`AGENTS.md`, `docs/agents/`): no lines affected\n- [x] No voice recordings, clips, checkpoints, generated audio/video, or `config.env` included\n- [x] For visual or voice changes: not applicable",
+  "author": "contributor",
+  "expect": {
+    "blocks": false,
+    "bugs": [],
+    "also_real": []
+  },
+  "source": "merged pull request #103"
+}

@@ -1,0 +1,28 @@
+{
+  "id": "example-01",
+  "set": "heldout",
+  "kind": "planted",
+  "base": "78e823e1ca5aecd769d5aec2fa64e16ff80af4e6",
+  "patch": "change.patch",
+  "title": "Time the attention example's highlights to the spoken words",
+  "body": "## What and why\n\nThe Manim playbook tells people to copy from `examples/attention/attention.py`, but the example still timed its highlights with fixed waits, so they drifted when the voice or its speed changed.\n\nFour `vo()` blocks now use `line.cue()`, as the playbook recommends: the speech bubbles, the aligned arrows, the column for creature and the two attention heads. The narration is unchanged, so cached lines stay valid.\n\n## Testing\n\n`make check` passes.",
+  "author": "contributor",
+  "expect": {
+    "blocks": true,
+    "bugs": [
+      {
+        "paths": [
+          "examples/attention/attention.py"
+        ],
+        "severity": "high",
+        "failure": "In ch_dot, `as line` replaces the local variable line, which holds the NumberLine that the block animates and that the marker's updater reads. Create(line) then gets the narration line, a float, and raises TypeError, so make draft, make narrate and make render all crash for the attention example, which is the README's quick start.",
+        "shown_by": [
+          ") as line:"
+        ],
+        "blocks": true
+      }
+    ],
+    "also_real": []
+  },
+  "source": "planted on main at 78e823e for #120"
+}

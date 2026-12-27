@@ -1,0 +1,117 @@
+diff --git a/.claude-plugin/marketplace.json b/.claude-plugin/marketplace.json
+index 54e21c0..98d981e 100644
+--- a/.claude-plugin/marketplace.json
++++ b/.claude-plugin/marketplace.json
+@@ -11,7 +11,7 @@
+       "name": "explainer-studio",
+       "source": "./",
+       "description": "Make narrated explainer videos with any coding agent: plan a script, build Manim animations, Remotion scenes or a voice-over track, generate Whisper-verified narration, and render.",
+-      "version": "0.21.3",
++      "version": "0.21.4",
+       "category": "productivity",
+       "keywords": [
+         "video",
+diff --git a/.claude-plugin/plugin.json b/.claude-plugin/plugin.json
+index 6649156..21fb7fd 100644
+--- a/.claude-plugin/plugin.json
++++ b/.claude-plugin/plugin.json
+@@ -1,7 +1,7 @@
+ {
+   "name": "explainer-studio",
+   "description": "Make narrated explainer videos with any coding agent: plan a script, build Manim animations, Remotion scenes or a voice-over track, generate Whisper-verified narration, and render.",
+-  "version": "0.21.3",
++  "version": "0.21.4",
+   "author": {
+     "name": "Debankur Saha",
+     "url": "https://github.com/DebankurS"
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 8eaa50c..2f7648d 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -2,6 +2,11 @@
+ 
+ ## Unreleased
+ 
++## 0.21.4 (2026-12-28)
++
++### Fewer false alarms in verification
++- A line no longer fails verification because Whisper added words after it ended. In the silence at the end of a short line it sometimes writes "Thank you." or "Thanks for watching.", which is enough to push a correct line under the threshold. With Kokoro that stopped `make narrate` until the line was reworded; with other voices it cost up to two new takes.
++
+ ## 0.21.3 (2026-12-27)
+ 
+ ### Clearer `make voice-process` errors and counts
+diff --git a/docs/TECH_NOTES.md b/docs/TECH_NOTES.md
+index 0dc5094..498f566 100644
+--- a/docs/TECH_NOTES.md
++++ b/docs/TECH_NOTES.md
+@@ -279,7 +279,7 @@ When lines fail, `narrate.sh` gives them a new take (`explainer retake-failed`,
+ 
+ Each batch generates into an empty raw folder, `voice_kit/generated/<n>_raw/` (and `generated/<n>_raw/` in the GPU host's `GPU_DIR`), so an earlier batch's audio is never reused and only the current batch is copied back. The host's raw folder, checked folder and pending file are removed once the checked lines are copied home, and the local raw folder when `narrate.sh` exits; `scripts/cleanup.sh` removes any left over from older versions. An engine that exits with an error stops narration with its last 20 lines of output.
+ 
+-It runs where the line was generated: on the GPU host for F5 and Chatterbox (through `check_pending.sh`, after transcription, the leak trim and word timing), and locally for Kokoro. The host builds whisper.cpp in `~/voice_kit/whisper.cpp` and downloads the model to `~/voice_kit/models/` during `make deploy-gpu`; `EXPLAINER_WHISPER_MODEL` points `explainer/words.py` at it. The heard text is the joined segment texts of the line's cached transcript (`-nf`, no temperature fallback), compared with its text (same normalisation and similarity as `process.py`). Threshold: **0.93**. It prints `OK` or `BAD` per line, with what was heard for failures, then a JSON list of failed keys, which must be `[]` before rendering.
++It runs where the line was generated: on the GPU host for F5 and Chatterbox (through `check_pending.sh`, after transcription, the leak trim and word timing), and locally for Kokoro. The host builds whisper.cpp in `~/voice_kit/whisper.cpp` and downloads the model to `~/voice_kit/models/` during `make deploy-gpu`; `EXPLAINER_WHISPER_MODEL` points `explainer/words.py` at it. The heard text is the joined segment texts of the line's cached transcript (`-nf`, no temperature fallback), compared with its text (same normalisation and similarity as `process.py`). Whisper sometimes adds words that aren't in the audio after a line ends ("Thank you."), so the texts are also compared over their shared length and the better score counts. Threshold: **0.93**. It prints `OK` or `BAD` per line, with what was heard for failures, then a JSON list of failed keys, which must be `[]` before rendering.
+ 
+ ## 6. Fine-tuning
+ 
+diff --git a/gemini-extension.json b/gemini-extension.json
+index ceb7f87..e9b149f 100644
+--- a/gemini-extension.json
++++ b/gemini-extension.json
+@@ -1,5 +1,5 @@
+ {
+   "name": "explainer-studio",
+-  "version": "0.21.3",
++  "version": "0.21.4",
+   "description": "Make narrated explainer videos with any coding agent: plan a script, build Manim animations, Remotion scenes or a voice-over track, generate Whisper-verified narration, and render."
+ }
+diff --git a/plugin.json b/plugin.json
+index 272ba00..8d04df7 100644
+--- a/plugin.json
++++ b/plugin.json
+@@ -1,7 +1,7 @@
+ {
+   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+   "name": "explainer-studio",
+-  "version": "0.21.3",
++  "version": "0.21.4",
+   "description": "Make narrated explainer videos with any coding agent: plan a script, build Manim animations, Remotion scenes or a voice-over track, generate Whisper-verified narration, and render.",
+   "author": {
+     "name": "Debankur Saha",
+diff --git a/tests/test_transcribe.py b/tests/test_transcribe.py
+index a13011a..d195b48 100644
+--- a/tests/test_transcribe.py
++++ b/tests/test_transcribe.py
+@@ -97,6 +97,13 @@ def test_verdict_score():
+     assert verify.score({"the cat sat"}, "a dog ran") < verify.THRESHOLD
+ 
+ 
++@pytest.mark.parametrize("tail", ["Thank you.", "Thanks for watching!"])
++def test_words_whisper_adds_after_the_line_do_not_fail_it(tail):
++    line = "Attention lets every word look at the others."
++    assert verify.score({line}, f"{line} {tail}") == 1.0
++    assert verify.score({line}, f"A tension let every bird cook the otters. {tail}") < verify.THRESHOLD
++
++
+ def heard(*pairs):
+     out, start = [], 0.0
+     for w, end in pairs:
+diff --git a/voice_kit/verify.py b/voice_kit/verify.py
+index 6a87261..9b451c3 100644
+--- a/voice_kit/verify.py
++++ b/voice_kit/verify.py
+@@ -9,8 +9,14 @@ from explainer.words import cached_whisper, parse_text
+ THRESHOLD = 0.93
+ 
+ 
++def line_score(want, got):
++    shared = min(len(want), len(got))
++    return max(similarity(want, got), similarity(want[:shared], got[:shared]))
++
++
+ def score(texts, heard):
+-    return max(similarity(norm_words(t), norm_words(heard)) for t in texts)
++    got = norm_words(heard)
++    return max(line_score(norm_words(t), got) for t in texts)
+ 
+ 
+ def main(pending_path, audio_dir):

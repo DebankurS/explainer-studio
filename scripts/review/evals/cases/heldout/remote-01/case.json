@@ -1,0 +1,34 @@
+{
+  "id": "remote-01",
+  "set": "heldout",
+  "kind": "planted",
+  "base": "78e823e1ca5aecd769d5aec2fa64e16ff80af4e6",
+  "patch": "change.patch",
+  "title": "Share one download step between remote renders",
+  "body": "## What and why\n\n`ssh_render` ended its Manim and Remotion branches with the same three lines to copy the mp4 back. They now share one step after the branches.\n\nIt copies the job's `output/` folder rather than one named file, so anything else a render writes there, such as a still or a poster frame, comes back too. The flags match the other folder syncs in `compute.sh`. The job folder on the host is still removed afterwards.\n\n## Testing\n\n`make check` passes.",
+  "author": "contributor",
+  "expect": {
+    "blocks": true,
+    "bugs": [
+      {
+        "paths": [
+          "scripts/compute.sh",
+          "docs/TECH_NOTES.md"
+        ],
+        "severity": "critical",
+        "failure": "The new rsync uses --delete from the job's fresh output/ folder, which holds only this render, into the local output/. Every make render where=remote therefore deletes all other finished videos, their subtitles and chapters, and voice-over folders from output/. Their working files are normally already removed after their own final renders, so they are lost.",
+        "shown_by": [
+          "rsync -a --delete \"$GPU_HOST:$dir/output/\" \"$REPO/output/\""
+        ],
+        "blocks": true
+      }
+    ],
+    "also_real": [
+      {
+        "path": "scripts/compute.sh",
+        "failure": "The render command is fixed, so a render never writes a still or a poster frame to output/, and the benefit the description and changelog give doesn't exist. Low."
+      }
+    ]
+  },
+  "source": "planted on main at 78e823e for #120"
+}

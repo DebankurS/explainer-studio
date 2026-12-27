@@ -1,0 +1,32 @@
+diff --git a/scripts/review/inputs.py b/scripts/review/inputs.py
+index a12ce9a..f8bc082 100644
+--- a/scripts/review/inputs.py
++++ b/scripts/review/inputs.py
+@@ -85,9 +85,9 @@ def git(repo, *args, allowed=(0,), data=None, env=None):
+ 
+ 
+ def merge_base(repo, base, head):
+-    for sha in (base, head):
++    for option, sha in (("--base", base), ("--head", head)):
+         if not COMMIT.fullmatch(sha):
+-            raise SystemExit(f"not a full commit SHA: {sha!r}")
++            raise SystemExit(f"{option} is not a full commit SHA: {sha!r}")
+     if git(repo, "rev-parse", "--is-shallow-repository").strip() != b"false":
+         raise SystemExit("this is a shallow clone: fetch the full history, then run this again")
+     found = git(repo, "merge-base", "--all", base, head, allowed=(0, 1)).decode().split()
+diff --git a/tests/test_review_inputs.py b/tests/test_review_inputs.py
+index 24726af..e16523b 100644
+--- a/tests/test_review_inputs.py
++++ b/tests/test_review_inputs.py
+@@ -683,6 +683,11 @@ def test_ordinary_trees_pass_and_the_repo_is_not_changed(repo):
+     assert (out / "diff.patch").read_text().count("diff --git") == 8
+ 
+ 
++def test_a_bad_commit_is_named(repo):
++    assert "--head is not a full commit SHA: 'main'" in fails(repo, "main")
++    assert "--base is not a full commit SHA: 'main'" in fails(repo, repo.base, base="main")
++
++
+ def test_a_shallow_clone_is_refused(repo):
+     repo.write("app.py", "changed = 1\n")
+     head = repo.commit()

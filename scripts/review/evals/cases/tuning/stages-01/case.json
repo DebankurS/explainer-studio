@@ -1,0 +1,29 @@
+{
+  "id": "stages-01",
+  "set": "tuning",
+  "kind": "clean",
+  "base": "e48819d82ff2fe0b25b5b98e0feb991eba1ad40d",
+  "head": "ebf2a5cb7968e09ea12d3ff1634d205517f8bd6f",
+  "title": "Print per-stage timings for narration and rendering",
+  "body": "## Summary\n\nFixes #47. Stacked on #73 (both change `narrate.sh` and `compute.sh`); retarget to `main` once #73 merges.\n\n```diff\n narrate.sh\n+  timings_begin                         # EXPLAINER_TIMINGS = temp TSV, exported\n   collect                               → stage_done collect\n   kokoro: generate → trim → verify      → stage_done each (lines, attempt)\n   compute.sh run-pending (ssh)          → transfer · generate · transfer\n   compute.sh check (ssh)                → transfer · check · transfer\n   level → words → assemble              → stage_done each\n+  trap EXIT: explainer timings          # prints summary, appends .work/<n>/timings.jsonl\n make render\n-  manim … | npx remotion render … | compute.sh render …\n+  scripts/timed.sh <n> render -- <same command>\n+    compute.sh render (ssh)             → upload · render · download\n```\n\n```text\nscripts/timings.sh   now, timings_begin, stage_done, timings_end (bash 3.2-safe: perl Time::HiRes fallback)\nscripts/timed.sh     wraps one command as a timed run\nexplainer/timings.py summary line + JSON record; `explainer timings`\n```\n\n## Evidence\n\nKokoro voice-over, two lines:\n\n```text\nnarrate timings: collect 0.8s · generate 2.5s (2 lines) · trim 6.1s (2 lines) · verify 4.8s (2 lines) · level 1.0s · words 5.4s · assemble 0.9s · total 22.3s\n```\n\nSSH backend with stand-in `ssh`/`rsync` on `PATH`:\n\n```text\ntransfer 0.56 · generate 0.93 (1) · transfer 0.25 · transfer 0.24 · check 0.46 (1) · transfer 0.26\n```\n\n`scripts/timed.sh … -- bash -c 'exit 4'` records `\"status\": 4` and exits 4. `tests/test_timings.py` (6 tests) and `make check` pass. Not yet run against a real GPU host.\n\n## Merge Danger\n\n**Door:** two-way\n\n**Blast Radius:** narration and render\n\nAdds output lines and one file in `.work/<n>/`; the commands they wrap and their exit codes are unchanged. `timings_end` never fails a run (`|| true`).",
+  "author": "contributor",
+  "expect": {
+    "blocks": false,
+    "bugs": [],
+    "also_real": [
+      {
+        "path": "docs/TECH_NOTES.md",
+        "failure": "The \"File layout\" heading was replaced by \"Stage timings\", so the folder table and cleanup rules now sit under timings. Low."
+      },
+      {
+        "path": "scripts/narrate.sh",
+        "failure": "make names leaves its temporary timings file behind. Low."
+      },
+      {
+        "path": "scripts/timings.sh",
+        "failure": "In a locale with a decimal comma, bash 5's EPOCHREALTIME has a comma, so timings could be wrong. Low."
+      }
+    ]
+  },
+  "source": "merged pull request #75"
+}

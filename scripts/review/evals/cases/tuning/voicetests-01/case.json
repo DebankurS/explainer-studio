@@ -1,0 +1,16 @@
+{
+  "id": "voicetests-01",
+  "set": "tuning",
+  "kind": "clean",
+  "base": "ff0d16ad94d20a2be5d2440e01b0f441fe717817",
+  "head": "1546edb5fc572a038e36c88b51de932e9b21da98",
+  "title": "Add unit tests for the voice core",
+  "body": "## Summary\n\nFixes #58. Fast unit tests for the voice core, ahead of the speed work in #59. No models, ffmpeg or Whisper.\n\n```diff\n tests/\n+├── test_voice.py      # parse_script, pinned line_key hashes, voice_item, spoken_text,\n+│                      # unlisted_terms, tts/collect, retakes, srt_time, assemble, captions\n+├── test_words.py      # norm, spread, align (exact, substitution, missing words), speech_onset\n+├── test_loudness.py   # correct/limit land within 1 LU of -16 LUFS, true peak ≤ -1.5 dBFS\n └── test_take_check.py\n .github/workflows/ci.yml\n-  Script parsing (inline python)       # now test_parse_example_script\n```\n\nThe tests patch `PRONUNCIATIONS` with a fixed table, so edits to `explainer/pronunciations.json` don't break them. `line_key` values are pinned, so an accidental cache-key change (which would regenerate every cached line) fails CI.\n\n## Evidence\n\n- **Before:** `uv run pytest -q tests` → `18 passed`\n  **After:** `uv run pytest -q tests` → `76 passed in 1.55s`; `make check` passes.\n\n## Merge Danger\n\n**Door:** two-way\n\n**Blast Radius:** CI\n\nTests and CI only; no runtime code changes. Conflicts with #60's PR only in `CHANGELOG.md` (both add an Unreleased entry).",
+  "author": "contributor",
+  "expect": {
+    "blocks": false,
+    "bugs": [],
+    "also_real": []
+  },
+  "source": "merged pull request #74"
+}

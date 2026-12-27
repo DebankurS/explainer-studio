@@ -1,0 +1,92 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 8eaa50c..bd91e9a 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -2,6 +2,9 @@
+ 
+ ## Unreleased
+ 
++### Numbered earlier takes
++- `make record` numbers earlier and blocked takes in `sessions/<session>/prev/` (`part1.1.wav`, `part1.2.wav`) instead of dating them. The date stays in each take's `.qc.json`.
++
+ ## 0.21.3 (2026-12-27)
+ 
+ ### Clearer `make voice-process` errors and counts
+diff --git a/docs/TECH_NOTES.md b/docs/TECH_NOTES.md
+index 0dc5094..d68afc8 100644
+--- a/docs/TECH_NOTES.md
++++ b/docs/TECH_NOTES.md
+@@ -201,7 +201,7 @@ Capture is `sounddevice` (PortAudio) → a queue → a writer thread that stream
+ | Note | other | clicks in the room tone; isolated bursts of 200 ms or less in pauses; steady tones at 40–500 Hz (local peaks 15 dB over the 5–25 Hz neighbourhood; up to 4 listed); DC over 0.005 | |
+ | Tone | spectral balance | Welch PSD ratio of 200–500 Hz vs 2–8 kHz on active speech frames (`tone_db`), compared against pitch-adjusted limits: `warn` above `14.5 + 3.5·log2(clip(f0, 75, 300)/150)` dB, `block` above `18.0 + 3.5·log2(clip(f0, 75, 300)/150)` dB (`f0` from McLeod NSDF over 70–350 Hz, defaulting to 150 Hz) | Derived from the 28 bundled English Kokoro voices (median +9.0 dB, 90th percentile +13.7 dB, max +16.9 dB); the limit rises with pitch because a higher fundamental (and its second harmonic) falls inside 200–500 Hz itself: on synthetic harmonic voices with the same spectral tilt, `tone_db` rises about 2.7 dB from 150 to 250 Hz. The slope (+3.5 dB per octave) comes from that sweep and the limits from synthetic voices, so `block` is reported but not enforced (`TONE_ENFORCED = False`) until they are checked on real recordings. Close-mic proximity and small-room modes boost 200–500 Hz and starve 2–8 kHz |
+ | Format (`check=1`) | file | mono, 48 kHz, WAV PCM_24 or float | blocks exports from other apps that `process.py` would treat differently |
+-| Files | takes | earlier and blocked takes move to `prev/<take>.<timestamp>.wav` with their `.qc.json` | nothing is deleted; `process.py` doesn't read `prev/` |
++| Files | takes | earlier and blocked takes move to `prev/<take>.<number>.wav` with their `.qc.json` | nothing is deleted; `process.py` doesn't read `prev/` |
+ 
+ ### `process.py` (sessions → clips)
+ 
+diff --git a/tests/test_record.py b/tests/test_record.py
+new file mode 100644
+index 0000000..6853d77
+--- /dev/null
++++ b/tests/test_record.py
+@@ -0,0 +1,22 @@
++import sys
++from pathlib import Path
++
++sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "voice_kit"))
++
++import record  # noqa: E402
++
++
++def test_earlier_takes_are_numbered(tmp_path):
++    prev = tmp_path / "prev"
++    assert record.free_name(prev, "part1") == prev / "part1.1"
++    (prev / "part1.1.wav").touch()
++    (prev / "part10.1.wav").touch()
++    assert record.free_name(prev, "part1") == prev / "part1.2"
++
++
++def test_the_current_take_is_archived_with_its_report(tmp_path):
++    (tmp_path / "part1.wav").write_text("audio")
++    (tmp_path / "part1.qc.json").write_text("{}")
++    record.archive_take(tmp_path, "part1", tmp_path / "prev")
++    assert sorted(path.name for path in (tmp_path / "prev").iterdir()) == ["part1.1.qc.json", "part1.1.wav"]
++    assert not (tmp_path / "part1.wav").exists()
+diff --git a/voice_kit/record.py b/voice_kit/record.py
+index 59107b3..291065a 100644
+--- a/voice_kit/record.py
++++ b/voice_kit/record.py
+@@ -202,12 +202,9 @@ def play_cleaned(sd, path, seconds=20):
+     play(sd, cleaned, sr)
+ 
+ 
+-def free_name(prev, take, stamp):
++def free_name(prev, take):
+     prev.mkdir(exist_ok=True)
+-    name, n = f"{take}.{stamp}", 1
+-    while (prev / f"{name}.wav").exists() or (prev / f"{name}.qc.json").exists():
+-        name, n = f"{take}.{stamp}-{n}", n + 1
+-    return prev / name
++    return prev / f"{take}.{len(list(prev.glob(f'{take}.*.wav'))) + 1}"
+ 
+ 
+ def sibling(base, suffix):
+@@ -218,7 +215,7 @@ def archive_take(session, take, prev):
+     wav, qc = session / f"{take}.wav", session / f"{take}.qc.json"
+     if not wav.exists():
+         return
+-    base = free_name(prev, take, datetime.fromtimestamp(wav.stat().st_mtime).strftime("%Y%m%d-%H%M%S"))
++    base = free_name(prev, take)
+     wav.rename(sibling(base, ".wav"))
+     if qc.exists():
+         qc.rename(sibling(base, ".qc.json"))
+@@ -249,7 +246,7 @@ def record_loop(sd, session, take, mic, index, notes):
+             print(f"note: {note}")
+         input(f"\nPress Enter to start. Stay silent {ROOM_TONE_SECONDS} s, speak (peaks near {PEAK_TARGET} dB), then press Enter to stop.")
+         started = datetime.now().strftime("%Y%m%d-%H%M%S")
+-        base = free_name(prev, take, started)
++        base = free_name(prev, take)
+         raw = sibling(base, ".wav")
+         overflows = capture(sd, index, raw)
+         report = check_file(raw, overflows)

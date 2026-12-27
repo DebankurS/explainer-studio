@@ -1,0 +1,126 @@
+diff --git a/.claude-plugin/marketplace.json b/.claude-plugin/marketplace.json
+index 54e21c0..98d981e 100644
+--- a/.claude-plugin/marketplace.json
++++ b/.claude-plugin/marketplace.json
+@@ -11,7 +11,7 @@
+       "name": "explainer-studio",
+       "source": "./",
+       "description": "Make narrated explainer videos with any coding agent: plan a script, build Manim animations, Remotion scenes or a voice-over track, generate Whisper-verified narration, and render.",
+-      "version": "0.21.3",
++      "version": "0.21.4",
+       "category": "productivity",
+       "keywords": [
+         "video",
+diff --git a/.claude-plugin/plugin.json b/.claude-plugin/plugin.json
+index 6649156..21fb7fd 100644
+--- a/.claude-plugin/plugin.json
++++ b/.claude-plugin/plugin.json
+@@ -1,7 +1,7 @@
+ {
+   "name": "explainer-studio",
+   "description": "Make narrated explainer videos with any coding agent: plan a script, build Manim animations, Remotion scenes or a voice-over track, generate Whisper-verified narration, and render.",
+-  "version": "0.21.3",
++  "version": "0.21.4",
+   "author": {
+     "name": "Debankur Saha",
+     "url": "https://github.com/DebankurS"
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 8eaa50c..39f1181 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -2,6 +2,12 @@
+ 
+ ## Unreleased
+ 
++## 0.21.4 (2026-12-28)
++
++### Faster transcription without a GPU
++- Whisper now uses up to 8 CPU threads instead of its default of 4, so `make narrate`, `make voiceover` and `make voice-process` spend less time transcribing on machines with more cores. It counts only the CPUs the process may use, so a limited container isn't overloaded.
++- The first `make voice-process` after this update rebuilds every session, because `explainer/words.py` changed. Cleaned audio is reused. Run `make deploy-gpu` to update the GPU host.
++
+ ## 0.21.3 (2026-12-27)
+ 
+ ### Clearer `make voice-process` errors and counts
+diff --git a/docs/TECH_NOTES.md b/docs/TECH_NOTES.md
+index 0dc5094..4b9defd 100644
+--- a/docs/TECH_NOTES.md
++++ b/docs/TECH_NOTES.md
+@@ -106,6 +106,7 @@ The package is installed editable through `[build-system]` hatchling in `pyproje
+ 
+ - `tts()` records `voice/index.json` (`{key: text}`), so every cached clip knows its text. `explainer words <voice_dir>` (run at the end of `scripts/narrate.sh`) adds `<key>.words.json` to clips that lack it.
+ - **Transcript cache.** Each line is transcribed once: `<key>.whisper.json`, next to the wav in `voice/`, is the raw `-ojf` output of `whisper-cli -l en -nf -ojf -np -nfa -dtw large.v3.turbo`. The `transcribe` stage (`voice_kit/transcribe.py`, timed in `scripts/narrate.sh`; the first step of `check_pending.sh` on a GPU worker) copies each new wav from the raw folder into `voice/`, writes its cache and deletes any old `<key>.words.json`, so `fresh=1` and retakes never keep stale word times. `trim_leak.py`, `verify.py` and `explainer words` read the cache (`explainer.words.cached_whisper`) and run Whisper only when it's missing; a trimmed line is transcribed again. `parse_words` turns the cache into timed words and `parse_text` into the heard text. Speech onset is measured from the current wav when the cache is read, since levelling changes only gain. `voice_kit/process.py` calls `run_whisper` directly and caches its results per session instead (see `process.py` below).
++- **Threads.** `whisper-cli` uses 4 threads unless told otherwise. It gets `-t` with the number of CPUs this process may use, at most 8 (`MAX_THREADS`). `os.process_cpu_count()` respects a container's or `taskset`'s CPU affinity, which `os.cpu_count()` ignores.
+ - **One Whisper call per batch.** `explainer.words.run_whisper` passes every wav to a single `whisper-cli` call (`-f` per file), so the model loads once for the `transcribe` stage and once more for the lines `trim_leak.py` cut (none if nothing was cut). Wavs go in as they are (whisper.cpp decodes 24 kHz itself). There is no `-of`: each transcript lands at `<input>.json` beside its wav, is read and deleted. With `-of`, a failed input shifts the remaining transcripts onto the wrong names (whisper.cpp 1.9.6). Inputs must exist; a line whose transcript is missing or unreadable is transcribed again on its own, and fails the stage if that call does too. Progress comes from the `output_json: saving output to` lines on `whisper-cli`'s stderr, so if that message changes upstream the bar only jumps to the end.
+ - `explainer level <voice_dir>` (run by `scripts/narrate.sh` just before `explainer words`) levels each clip to -16 LUFS (true peak -1.5 dBFS) without ffmpeg, keeping its length: it measures the clip with pyloudnorm, applies a gain toward the target, and a light lookahead limiter (4x oversampled) holds the true peak under the ceiling. It repeats up to 4 times, stopping once the clip is within 0.1 LU of the target and under the ceiling. When 4 or more clips need levelling they run in a thread pool (80% of the CPU cores, at most 8), since NumPy and SciPy release the GIL for the heavy steps and threads start instantly (a process pool spent longer starting up than levelling 10 lines); results are identical to a serial run. This replaced single-pass ffmpeg `loudnorm` plus the same correction: on 43 test files (Kokoro lines, F5 lines and recordings) it took 5.6 s instead of 15.1 s serially, every file landed within 0.1 LU of the target at or under -1.7 dBTP, and scored against the original line it was no worse (PESQ-WB median 4.61 for both; worst file 4.50 against 4.27; STOI 1.00). The limiter touches about 3% of samples. Clips within 1 LU of the target with peaks under the ceiling are skipped, so reruns don't process audio twice and older videos get levelled on their next `make narrate` without regenerating anything. Before this, narration kept whatever level the engine produced, often far below the -14 to -16 LUFS that video platforms use.
+ - Whisper's default segment timestamps (`-ml 1`) lag by about one word, so token-level DTW times are used instead. A word's end is its last token's DTW time, its start is the previous word's end, and the first word starts where the audio first rises above -50 dBFS.
+diff --git a/explainer/words.py b/explainer/words.py
+index c9eede5..f809dcf 100644
+--- a/explainer/words.py
++++ b/explainer/words.py
+@@ -10,6 +10,7 @@ import numpy as np
+ import soundfile as sf
+ 
+ DTW_PRESET = "large.v3.turbo"
++MAX_THREADS = 8
+ WHISPER_MODEL = Path(
+     os.environ.get("EXPLAINER_WHISPER_MODEL") or Path(__file__).resolve().parents[1] / "voice_kit" / "models" / "ggml-large-v3-turbo.bin"
+ )
+@@ -45,12 +46,16 @@ def whisper_path(wav):
+     return wav.with_name(wav.stem + ".whisper.json")
+ 
+ 
++def threads():
++    return str(min(MAX_THREADS, os.process_cpu_count() or 4))
++
++
+ def whisper_call(wavs, saved, check=False):
+     outs = [Path(f"{wav}.json") for wav in wavs]
+     for out in outs:
+         out.unlink(missing_ok=True)
+     cmd = ["whisper-cli", "-m", str(WHISPER_MODEL), *(a for wav in wavs for a in ("-f", str(wav)))]
+-    cmd += ["-l", "en", "-nf", "-ojf", "-np", "-nfa", "-dtw", DTW_PRESET]
++    cmd += ["-l", "en", "-nf", "-ojf", "-np", "-nfa", "-dtw", DTW_PRESET, "-t", threads()]
+     log = []
+     with subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True) as proc:
+         for line in proc.stderr:
+diff --git a/gemini-extension.json b/gemini-extension.json
+index ceb7f87..e9b149f 100644
+--- a/gemini-extension.json
++++ b/gemini-extension.json
+@@ -1,5 +1,5 @@
+ {
+   "name": "explainer-studio",
+-  "version": "0.21.3",
++  "version": "0.21.4",
+   "description": "Make narrated explainer videos with any coding agent: plan a script, build Manim animations, Remotion scenes or a voice-over track, generate Whisper-verified narration, and render."
+ }
+diff --git a/plugin.json b/plugin.json
+index 272ba00..8d04df7 100644
+--- a/plugin.json
++++ b/plugin.json
+@@ -1,7 +1,7 @@
+ {
+   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+   "name": "explainer-studio",
+-  "version": "0.21.3",
++  "version": "0.21.4",
+   "description": "Make narrated explainer videos with any coding agent: plan a script, build Manim animations, Remotion scenes or a voice-over track, generate Whisper-verified narration, and render.",
+   "author": {
+     "name": "Debankur Saha",
+diff --git a/tests/test_transcribe.py b/tests/test_transcribe.py
+index a13011a..6dcdeef 100644
+--- a/tests/test_transcribe.py
++++ b/tests/test_transcribe.py
+@@ -210,6 +210,12 @@ def test_one_whisper_call_for_all_new_lines(tmp_path, fake_whisper, capsys):
+     assert [p.name for p in voice.iterdir() if p.name.endswith(".wav.json")] == []
+ 
+ 
++@pytest.mark.parametrize("cpus, expected", [(2, "2"), (8, "8"), (32, "8"), (None, "4")])
++def test_whisper_uses_the_cpus_it_may_use(monkeypatch, cpus, expected):
++    monkeypatch.setattr("os.process_cpu_count", lambda: cpus)
++    assert words.threads() == expected
++
++
+ def test_one_more_call_for_the_trimmed_lines(tmp_path, fake_whisper):
+     voice = narrate(
+         tmp_path,

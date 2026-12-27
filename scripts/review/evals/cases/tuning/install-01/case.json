@@ -1,0 +1,16 @@
+{
+  "id": "install-01",
+  "set": "tuning",
+  "kind": "clean",
+  "base": "0abeb38559067bf277cfaf863a9f3838b7677fa3",
+  "head": "0c2e4911e60a1c43734621624d0acd3d58b01f8a",
+  "title": "Install only the make-explainer-video skill with npx skills add",
+  "body": "Adds `--skill make-explainer-video` to the install command in the README and CHANGELOG, so `npx skills add` installs just this skill.\n\nIt's the only skill in the repo today, so nothing changes yet. It stops the CLI from offering other skills that might be picked up later (for example `.claude/skills/` wrappers).",
+  "author": "contributor",
+  "expect": {
+    "blocks": false,
+    "bugs": [],
+    "also_real": []
+  },
+  "source": "merged pull request #1"
+}

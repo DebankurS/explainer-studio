@@ -1,0 +1,21 @@
+{
+  "id": "manifest-01",
+  "set": "tuning",
+  "kind": "clean",
+  "base": "184de2f942d8ac909859c5aaf180aa808fb15aa7",
+  "head": "d3ea7787dcac2bb07b6d45c395299f0dcd7e3ec9",
+  "title": "Describe the verified clip statuses in TECH_NOTES",
+  "body": "Follow-up to #21: fixes the three lines its agent-docs review flagged.\n\n- `status`: OK, FREE and CHECK now come from verifying each clip; only OK and FREE are trained on.\n- `score`: picks the take and doesn't decide the status.\n- `explainer/words.py`: Whisper runs with `-nf`.\n\n`make check` passes.",
+  "author": "contributor",
+  "expect": {
+    "blocks": false,
+    "bugs": [],
+    "also_real": [
+      {
+        "path": "docs/TECH_NOTES.md",
+        "failure": "\"It picks the take\" is loose: takes are tried in score order and the first that verifies is kept; if none does, the row holds the last one tried. Low."
+      }
+    ]
+  },
+  "source": "merged pull request #22"
+}

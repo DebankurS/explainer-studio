@@ -1,0 +1,203 @@
+diff --git a/.claude-plugin/marketplace.json b/.claude-plugin/marketplace.json
+index 54e21c0..98d981e 100644
+--- a/.claude-plugin/marketplace.json
++++ b/.claude-plugin/marketplace.json
+@@ -11,7 +11,7 @@
+       "name": "explainer-studio",
+       "source": "./",
+       "description": "Make narrated explainer videos with any coding agent: plan a script, build Manim animations, Remotion scenes or a voice-over track, generate Whisper-verified narration, and render.",
+-      "version": "0.21.3",
++      "version": "0.21.4",
+       "category": "productivity",
+       "keywords": [
+         "video",
+diff --git a/.claude-plugin/plugin.json b/.claude-plugin/plugin.json
+index 6649156..21fb7fd 100644
+--- a/.claude-plugin/plugin.json
++++ b/.claude-plugin/plugin.json
+@@ -1,7 +1,7 @@
+ {
+   "name": "explainer-studio",
+   "description": "Make narrated explainer videos with any coding agent: plan a script, build Manim animations, Remotion scenes or a voice-over track, generate Whisper-verified narration, and render.",
+-  "version": "0.21.3",
++  "version": "0.21.4",
+   "author": {
+     "name": "Debankur Saha",
+     "url": "https://github.com/DebankurS"
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 8eaa50c..d88f203 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -2,6 +2,11 @@
+ 
+ ## Unreleased
+ 
++## 0.21.4 (2026-12-28)
++
++### Kokoro shares long lines between workers
++- Kokoro lines are generated sentence by sentence, so one long paragraph no longer keeps a single worker busy while the others wait. It helps most with short scripts and `make redo`, where there are fewer lines than workers. Sentences are joined with 0.2 s of silence. Cached lines keep their audio; use `fresh=1` to narrate them the new way.
++
+ ## 0.21.3 (2026-12-27)
+ 
+ ### Clearer `make voice-process` errors and counts
+diff --git a/docs/TECH_NOTES.md b/docs/TECH_NOTES.md
+index 0dc5094..7873055 100644
+--- a/docs/TECH_NOTES.md
++++ b/docs/TECH_NOTES.md
+@@ -231,7 +231,7 @@ Capture is `sounddevice` (PortAudio) → a queue → a writer thread that stream
+ | Where it runs | locally, in the main uv project. `narrate.sh` never contacts the GPU host for Kokoro. |
+ | Speed | about 0.3–1 s per line on Apple Silicon |
+ | Threads | each onnxruntime session uses exactly 2 intra-op threads (`THREADS`) on every machine. Kokoro's output bytes depend on the thread count, so a fixed count makes the worker count change only the speed, never the audio. Raising the thread count was slower in tests, not faster. Lines made before this setting can differ in the last bits from new ones; cached lines keep their keys and aren't regenerated. Audio can still differ between machines with different CPUs. |
+-| Workers | lines are spread over a pool of worker processes, each loading its own model (about 300 MB). Default `clamp(floor(0.8 × cores) // 2, 1, 4)`, so workers × 2 threads stays within 80% of the cores: 1 on 4 cores, 3 on 8, 4 from 10 up. `KOKORO_JOBS` (environment or `config.env`) overrides the worker count; empty or invalid means automatic, `1` runs in one process. On WSL2 the core count is the VM's share. |
++| Workers | lines are split into sentences, which are spread over a pool of worker processes and joined with 0.2 s of silence (`SENTENCE_GAP`), each loading its own model (about 300 MB). Default `clamp(floor(0.8 × cores) // 2, 1, 4)`, so workers × 2 threads stays within 80% of the cores: 1 on 4 cores, 3 on 8, 4 from 10 up. `KOKORO_JOBS` (environment or `config.env`) overrides the worker count; empty or invalid means automatic, `1` runs in one process. On WSL2 the core count is the VM's share. |
+ | Progress | prints `PROGRESS generate i n` in the order lines finish, counting lines whose wav already exists; `narrate.sh` draws it as a bar |
+ | Output | 24 kHz, 16-bit WAV; then the same transcription, leak trim (a no-op here) and verification as other engines |
+ 
+diff --git a/gemini-extension.json b/gemini-extension.json
+index ceb7f87..e9b149f 100644
+--- a/gemini-extension.json
++++ b/gemini-extension.json
+@@ -1,5 +1,5 @@
+ {
+   "name": "explainer-studio",
+-  "version": "0.21.3",
++  "version": "0.21.4",
+   "description": "Make narrated explainer videos with any coding agent: plan a script, build Manim animations, Remotion scenes or a voice-over track, generate Whisper-verified narration, and render."
+ }
+diff --git a/plugin.json b/plugin.json
+index 272ba00..8d04df7 100644
+--- a/plugin.json
++++ b/plugin.json
+@@ -1,7 +1,7 @@
+ {
+   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+   "name": "explainer-studio",
+-  "version": "0.21.3",
++  "version": "0.21.4",
+   "description": "Make narrated explainer videos with any coding agent: plan a script, build Manim animations, Remotion scenes or a voice-over track, generate Whisper-verified narration, and render.",
+   "author": {
+     "name": "Debankur Saha",
+diff --git a/tests/test_kokoro_gen.py b/tests/test_kokoro_gen.py
+index b7a5f0f..0f209d2 100644
+--- a/tests/test_kokoro_gen.py
++++ b/tests/test_kokoro_gen.py
+@@ -3,6 +3,7 @@ from pathlib import Path
+ 
+ import numpy as np
+ import pytest
++import soundfile as sf
+ 
+ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "voice_kit" / "engines"))
+ 
+@@ -93,3 +94,18 @@ def test_real_model_same_bytes_for_one_and_three_workers(tmp_path):
+     for item in lines:
+         name = f"{item['key']}.wav"
+         assert (tmp_path / "one" / name).read_bytes() == (tmp_path / "three" / name).read_bytes()
++
++
++def test_a_line_is_spoken_sentence_by_sentence_and_joined(tmp_path):
++    FakeKokoro.calls = []
++    line = {"key": "a", "text": "Is it 3.5? Yes! Read on.", "voice": "af_heart"}
++    kokoro_gen.generate([line], tmp_path, 1, make_fake)
++    assert [c[0] for c in FakeKokoro.calls] == ["Is it 3.5?", "Yes!", "Read on."]
++    assert sf.info(tmp_path / "a.wav").frames == 3 * 2400 + 2 * int(kokoro_gen.SENTENCE_GAP * 24000)
++
++
++def test_workers_share_the_sentences_of_one_line(tmp_path, capsys):
++    line = {"key": "a", "text": "One. Two. Three.", "voice": "af_heart"}
++    kokoro_gen.generate([line], tmp_path, 3, make_fake)
++    assert sf.info(tmp_path / "a.wav").frames == 3 * 2400 + 2 * int(kokoro_gen.SENTENCE_GAP * 24000)
++    assert progress(capsys.readouterr().out) == ["PROGRESS generate 1 1"]
+diff --git a/voice_kit/engines/kokoro_gen.py b/voice_kit/engines/kokoro_gen.py
+index 16ce5c0..2bf6223 100644
+--- a/voice_kit/engines/kokoro_gen.py
++++ b/voice_kit/engines/kokoro_gen.py
+@@ -1,6 +1,7 @@
+ import json
+ import multiprocessing
+ import os
++import re
+ import sys
+ from concurrent.futures import ProcessPoolExecutor, as_completed
+ from pathlib import Path
+@@ -10,6 +11,7 @@ LANGS = {"a": "en-us", "b": "en-gb"}
+ THREADS = 2
+ MAX_WORKERS = 4
+ BUDGET = 0.8
++SENTENCE_GAP = 0.2
+ 
+ _kokoro = None
+ 
+@@ -41,16 +43,27 @@ def _start(make):
+     _kokoro = make()
+ 
+ 
+-def _speak(item, out):
+-    import soundfile as sf
++def sentences(text):
++    return re.split(r"(?<=[.!?])\s+", text.strip())
++
+ 
++def _speak(item, sentence):
+     voice = item["voice"]
+-    samples, sr = _kokoro.create(item["text"], voice=voice, speed=float(item.get("speed", 1.0)), lang=LANGS.get(voice[0], "en-us"))
+-    sf.write(Path(out) / f"{item['key']}.wav", samples, sr, subtype="PCM_16")
+-    return item["key"]
++    return _kokoro.create(sentence, voice=voice, speed=float(item.get("speed", 1.0)), lang=LANGS.get(voice[0], "en-us"))
++
++
++def join(pieces):
++    import numpy as np
++
++    sr = pieces[0][1]
++    gap = np.zeros(int(SENTENCE_GAP * sr), dtype=pieces[0][0].dtype)
++    parts = [part for samples, _ in pieces for part in (samples, gap)]
++    return np.concatenate(parts[:-1]), sr
+ 
+ 
+ def generate(items, out_dir, jobs, make_kokoro):
++    import soundfile as sf
++
+     out = Path(out_dir)
+     out.mkdir(parents=True, exist_ok=True)
+     total = len(items)
+@@ -60,20 +73,30 @@ def generate(items, out_dir, jobs, make_kokoro):
+         print(f"PROGRESS generate {i} {total}", flush=True)
+     if not pending:
+         return
+-    workers = min(jobs, len(pending))
+-    if workers <= 1:
+-        _start(make_kokoro)
+-        for item in pending:
+-            _speak(item, out)
++    tasks = [(item, sentence) for item in pending for sentence in sentences(item["text"])]
++    pieces = {item["key"]: [] for item in pending}
++
++    def add(item, piece):
++        nonlocal done
++        spoken = pieces[item["key"]]
++        spoken.append(piece)
++        if len(spoken) == len(sentences(item["text"])):
++            samples, sr = join(pieces.pop(item["key"]))
++            sf.write(out / f"{item['key']}.wav", samples, sr, subtype="PCM_16")
+             done += 1
+             print(f"PROGRESS generate {done} {total}", flush=True)
++
++    workers = min(jobs, len(tasks))
++    if workers <= 1:
++        _start(make_kokoro)
++        for item, sentence in tasks:
++            add(item, _speak(item, sentence))
+         return
+     context = multiprocessing.get_context("spawn")
+     with ProcessPoolExecutor(workers, mp_context=context, initializer=_start, initargs=(make_kokoro,)) as pool:
+-        for future in as_completed([pool.submit(_speak, item, str(out)) for item in pending]):
+-            future.result()
+-            done += 1
+-            print(f"PROGRESS generate {done} {total}", flush=True)
++        speaking = {pool.submit(_speak, item, sentence): item for item, sentence in tasks}
++        for future in as_completed(speaking):
++            add(speaking[future], future.result())
+ 
+ 
+ def main(items_path, out_dir):
