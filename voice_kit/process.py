@@ -152,8 +152,20 @@ def clip_matches(expected, heard, threshold=0.95):
     return False
 
 
-def denoise(src, dst, replaced=False):
-    if not replaced and dst.exists() and dst.stat().st_mtime >= src.stat().st_mtime:
+def source_record(cleaned):
+    return cleaned.with_name(f"{cleaned.stem}.source.json")
+
+
+def made_from(cleaned, recording):
+    try:
+        return json.loads(source_record(cleaned).read_text(encoding="utf-8")) == {"recording": recording, "cleaned": file_stat(cleaned)}
+    except (OSError, ValueError):
+        return False
+
+
+def denoise(src, dst):
+    recording = file_stat(src)
+    if dst.exists() and made_from(dst, recording):
         return
     partial = dst.with_name(f"{dst.stem}.partial.wav")
     dst.parent.mkdir(parents=True, exist_ok=True)
@@ -165,6 +177,7 @@ def denoise(src, dst, replaced=False):
             ["ffmpeg", "-v", "error", "-y", "-i", str(Path(tmp) / "out" / src.name), "-c:a", "pcm_s24le", str(partial)], check=True
         )
     os.replace(partial, dst)
+    write_atomic(source_record(dst), json.dumps({"recording": recording, "cleaned": file_stat(dst)}))
 
 
 def script_words(heard):
@@ -300,6 +313,7 @@ def unchanged(session, cache, key):
     return (
         cache["key"] == key
         and all(file_stat(CLEANED / session.name / name) == stat for name, stat in cache["cleaned"].items())
+        and all(made_from(CLEANED / session.name / name, file_stat(session / name)) for name in cache["cleaned"])
         and all(file_stat(CLIPS / name) == stat for name, stat in cache["clips"].items())
     )
 
@@ -423,12 +437,11 @@ def replace_clips(session, cache, clips):
 
 def build_session(session, key, cache):
     folder = CLEANED / session.name
-    known = cache["key"]["recordings"] if cache else key["recordings"]
     parts = [(src, sentences) for src, sentences in scripted_parts(session) if src.exists()]
     parts += [(src, None) for src in sorted(session.glob("freetalk*.wav")) if not src.stem.endswith(".prev")]
     cleaned = [folder / src.name for src, _ in parts]
     for (src, _), dst in zip(parts, cleaned):
-        denoise(src, dst, replaced=known.get(src.name) != key["recordings"].get(src.name))
+        denoise(src, dst)
     takes = folder / ".takes"
     shutil.rmtree(takes, ignore_errors=True)
     takes.mkdir(parents=True)
@@ -478,7 +491,9 @@ def main(argv=None):
         key = session_key(session, code)
         cache = load_cache(session)
         if cache and not args.fresh and unchanged(session, cache, key):
-            print(f"{session.name}: unchanged, {len(cache['rows'])} clips reused (fresh=1 rebuilds them)")
+            count = sum(1 for row in cache["rows"] if row["file"])
+            clips, them = ("clip", "it") if count == 1 else ("clips", "them")
+            print(f"{session.name}: unchanged, {count} {clips} reused (fresh=1 rebuilds {them})")
             rows += cache["rows"]
             continue
         rows += build_session(session, key, cache)
