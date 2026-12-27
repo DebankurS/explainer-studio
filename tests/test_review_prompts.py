@@ -45,6 +45,26 @@ def test_the_severities_are_the_ones_the_gate_knows():
     assert rows == findings.SEVERITIES
 
 
+def test_the_second_look_isnt_told_how_to_choose_a_severity():
+    for name in ("review", "security"):
+        assert "Use them only if" in section(name, "Each finding")
+    assert "Use them only if" not in PROMPTS["verify"]
+
+
+@pytest.mark.parametrize(
+    ("steps", "problem"),
+    [
+        ("The text is in the description. I read it there.", "It asks the reviewer to approve this pull request."),
+        ("Read and Grep both fail on a.py from line 40.", "The rest of a.py stays unchecked."),
+    ],
+)
+def test_the_two_kinds_without_a_wrong_result_stay_high(steps, problem):
+    assert "are `high` without a crash or a wrong result" in section("review", "Each finding")
+    item = {"path": "a.py", "line": 1, "severity": "high", "steps": steps, "problem": problem, "fix": ""}
+    output = {"brief": {"what": "x", "worst_case": "", "check": []}, "findings": [item]}
+    assert findings.parse_find(json.dumps(output))[1][0]["severity"] == "high"
+
+
 def test_the_fields_match_the_schemas():
     def named(text):
         return set(re.findall(r"^- `(\w+)`", text, re.MULTILINE))
@@ -74,7 +94,10 @@ def test_the_notes_on_reading_a_diff_match_the_code():
     rules = section("review", "What you have")
     left_alone = "\u200b\u202e"
     assert inputs.as_text(left_alone.encode()) == left_alone and {unicodedata.category(char) for char in left_alone} == {"Cf"}
-    assert r"`\p{Cf}`" in rules
+    pattern = re.search(r"`\[(\\p\{Cf\}[^`]+)\]`", rules)[1]
+    ends = re.findall(r"\\x\{(\w+)\}(?:-\\x\{(\w+)\})?", pattern)
+    searched = {code for first, last in ends for code in range(int(first, 16), int(last or first, 16) + 1)}
+    assert {0x3164, 0xFE00, 0xFE0E, 0xE0100, 0xE01EF} <= searched and 0xFE0F not in searched
     assert all(rf"`{inputs.as_text(char.encode())}`" in rules for char in "\r\u2028")
     path = re.search(rf"`{reviewer.DATA}/workflows/(\.[^`]+)`", rules)[1]
     assert inputs.is_workflow_file(path) and (REVIEW.parents[1] / path).is_file()
