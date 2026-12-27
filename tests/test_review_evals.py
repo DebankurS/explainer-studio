@@ -4,6 +4,8 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
+from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
@@ -18,7 +20,7 @@ CLEAN = {"brief": BRIEF, "findings": []}
 BUGGY = {"brief": BRIEF, "findings": [PROBLEM]}
 AGREE = {"verdicts": [{"index": 0, "confirmed": True, "reason": "it does"}]}
 DISAGREE = {"verdicts": [{"index": 0, "confirmed": False, "reason": "it doesn't"}]}
-BUG = {"path": "app.py", "severity": "high", "failure": "it crashes", "blocks": True}
+BUG = {"paths": ["app.py"], "severity": "high", "failure": "it crashes", "blocks": True}
 STAND_IN = """
 import json, os, sys
 from pathlib import Path
@@ -54,13 +56,15 @@ def run(monkeypatch, tmp_path):
 class Repo:
     def __init__(self, path):
         self.path = path
-        path.mkdir()
-        self.git("init", "-q", "-b", "main")
+        if not path.exists():
+            path.mkdir()
+            self.git("init", "-q", "-b", "main")
 
     def git(self, *args):
         env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
         env |= {"GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull}
         env |= {f"GIT_{role}_{key}": "test" for role in ("AUTHOR", "COMMITTER") for key in ("NAME", "EMAIL")}
+        env |= {f"GIT_{role}_DATE": "2026-01-01T00:00:00Z" for role in ("AUTHOR", "COMMITTER")}
         return subprocess.run(["git", *args], cwd=self.path, env=env, capture_output=True, check=True).stdout
 
     def write(self, name, content):
@@ -74,16 +78,37 @@ class Repo:
         return self.git("rev-parse", "HEAD").decode().strip()
 
 
-@pytest.fixture
-def repo(run, monkeypatch, tmp_path):
-    repo = Repo(tmp_path / "source")
+@pytest.fixture(scope="module")
+def shared(tmp_path_factory):
+    folder = tmp_path_factory.mktemp("shared")
+    repo = Repo(folder / "source")
     repo.write("app.py", "print(1)\n")
     repo.write("AGENTS.md", "rules\n")
-    repo.base = repo.commit("Start")
+    base = repo.commit("Start")
     repo.write("app.py", "print(1 / 0)\n")
-    repo.head = repo.commit("Print more SECRET-HISTORY")
-    original = run.open_case
-    monkeypatch.setattr(run, "open_case", lambda case: original(case, repo.path))
+    return folder, base, repo.commit("Print more SECRET-HISTORY")
+
+
+@pytest.fixture
+def repo(run, shared, monkeypatch, tmp_path):
+    folder, base, head = shared
+    shutil.copytree(folder / "source", tmp_path / "source")
+    repo = Repo(tmp_path / "source")
+    repo.base, repo.head = base, head
+    build = run.open_case
+
+    @contextmanager
+    def open_copy(case):
+        saved = folder / run.digest(*(case[key] for key in ("base", "head", "title", "body", "author")))
+        if not saved.exists():
+            with build(case, repo.path) as workspace:
+                shutil.copytree(workspace, saved, symlinks=True)
+        with tempfile.TemporaryDirectory() as visible:
+            shutil.copytree(saved, Path(visible) / "repo", symlinks=True)
+            yield Path(visible) / "repo"
+
+    repo.build = lambda case: build(case, repo.path)
+    monkeypatch.setattr(run, "open_case", open_copy)
     return repo
 
 
@@ -188,7 +213,9 @@ def test_it_wont_start_without_instructions(run, repo, claude, monkeypatch):
 
 
 @pytest.mark.parametrize("extra, starts", [([], False), (["confirm=1"], True), (["confirm=0"], False)])
-def test_make_only_starts_with_confirm(extra, starts):
+@pytest.mark.parametrize("exported", ["", "1"])
+def test_make_only_starts_with_confirm(monkeypatch, exported, extra, starts):
+    monkeypatch.setenv("confirm", exported)
     options = ["model=m", "set=tuning heldout", "runs=3"]
     shown = subprocess.run(["make", "-n", "review-evals", *options, *extra], cwd=ROOT, capture_output=True, text=True, check=True).stdout
     assert '--model "m" --set "tuning heldout" --runs "3"' in " ".join(shown.split())
@@ -264,6 +291,7 @@ def test_settings_allow_reading_only():
 
 
 def test_nothing_gives_the_answer_away(run, repo, claude, monkeypatch):
+    monkeypatch.setattr(run, "open_case", repo.build)
     add_case(run, repo, "app-07", kind="planted", expect={"blocks": True, "bugs": [BUG | {"failure": "SECRET-FAILURE"}]})
     for name in ("ANTHROPIC_API_KEY", "CLAUDE_CODE_EFFORT_LEVEL", "GITHUB_TOKEN", "PWD", "REVIEW_CASE"):
         monkeypatch.setenv(name, "app-07 SECRET-ENV")
@@ -317,9 +345,18 @@ def test_a_real_copy_of_the_repo_holds_no_answers(run, tmp_path):
 
 
 def test_the_base_must_be_the_parent(run, repo):
-    case = add_case(run, repo, base=repo.head, head=repo.commit("x") if repo.write("b", "b") else repo.head)
-    with pytest.raises(SystemExit), run.open_case(case):
+    repo.write("app.py", "print(2)\n")
+    case = add_case(run, repo, head=repo.commit("Next"))
+    with pytest.raises(SystemExit, match="first parent"), repo.build(case):
         pass
+
+
+def test_a_change_too_large_to_review_isnt_a_case(run, repo, claude, monkeypatch):
+    repo.write("app.py", "print(1)\n" * 50_000)
+    add_case(run, repo, base=repo.head, head=repo.commit("Grow"))
+    with pytest.raises(SystemExit, match="too large to review"):
+        start(run, monkeypatch, "--confirm")
+    assert not claude.calls
 
 
 def test_a_stopped_run_goes_on_without_paying_twice(run, repo, claude, monkeypatch, capsys):
@@ -339,39 +376,77 @@ def test_a_stopped_run_goes_on_without_paying_twice(run, repo, claude, monkeypat
     assert len(claude.calls) == 5 and "3 already finished, 0 to run" in capsys.readouterr().out
 
 
-@pytest.mark.parametrize(
-    "answer",
-    [
-        [],
-        [{"type": "result", "subtype": "success", "is_error": True, "result": "Not logged in · Please run /login"}],
-        [{"type": "result", "subtype": "error_during_execution", "is_error": True, "errors": ["Not logged in"]}],
-    ],
-)
-def test_a_run_that_cant_reach_claude_stops_at_once(run, repo, claude, monkeypatch, answer):
+def test_a_failed_sign_in_stops_at_once(run, repo, claude, monkeypatch):
     add_case(run, repo)
+    answer = [{"type": "result", "subtype": "success", "is_error": True, "result": "Not logged in · Please run /login"}]
     claude.will_say(answer, answer)
-    with pytest.raises(SystemExit, match="run the same command again"):
+    with pytest.raises(SystemExit, match="Not logged in(.|\\n)*run the same command again"):
         start(run, monkeypatch, "--confirm", "--runs", "2")
     assert len(claude.calls) == 1 and not list(run.RESULTS.glob("steps/*.json"))
 
 
-@pytest.mark.parametrize(
-    "answer",
-    [
-        answered(None),
-        answered(CLEAN, "claude-opus-4-8"),
-        answered({"findings": "none"}),
-        [*request(SONNET), {"type": "result", "subtype": "error_max_structured_output_retries", "is_error": True}],
-        [*request(SONNET), {"type": "result", "subtype": "success", "is_error": True, "terminal_reason": "prompt_too_long"}],
-    ],
-)
-def test_a_bad_answer_counts_as_a_failed_review(run, repo, claude, monkeypatch, answer):
+def test_a_bad_answer_counts_as_a_failed_review(run, repo, claude, monkeypatch, capsys):
     add_case(run, repo)
-    claude.will_say(answer)
+    claude.will_say(answered(CLEAN, "claude-opus-4-8"))
     start(run, monkeypatch, "--confirm")
     (entry,) = results(run)
     assert entry["state"] == "failure" and entry["failed"] == ["review"] and "NOT CHECKED" in entry["comment"]
     assert not run.brief_in_format(entry)
+    assert "app-01 run 1, review find: answered by claude-opus-4-8" in capsys.readouterr().out
+    (graded,) = run.RESULTS.glob("grading/*.json")
+    assert "claude" not in graded.read_text()
+
+
+def test_output_in_the_wrong_shape_counts_as_a_failed_review(run, repo, claude, monkeypatch, capsys):
+    add_case(run, repo)
+    claude.will_say(answered({"findings": "none"}))
+    start(run, monkeypatch, "--confirm")
+    assert results(run)[0]["failed"] == ["review"]
+    assert "app-01 run 1, review: unusable output" in capsys.readouterr().out
+
+
+FAILED = {"subtype": "success", "is_error": True}
+
+
+@pytest.mark.parametrize(
+    "result, error",
+    [
+        ({"subtype": "success", "structured_output": None}, "no structured output"),
+        ({"subtype": "success", "stop_reason": "refusal"}, "refusal"),
+        (FAILED | {"stop_reason": "refusal", "result": "can't help with this"}, "refusal"),
+        ({"subtype": "error_max_structured_output_retries", "is_error": True}, "error_max_structured_output_retries"),
+        *(
+            (FAILED | {"terminal_reason": reason}, reason)
+            for reason in ("prompt_too_long", "blocking_limit", "rapid_refill_breaker", "image_error", "malformed_tool_use_exhausted")
+        ),
+    ],
+)
+def test_the_reviewers_own_failures_are_kept(run, result, error):
+    assert run.read_answer(result, [], SONNET, b"") == (None, error)
+
+
+@pytest.mark.parametrize(
+    "result",
+    [
+        {},
+        {"subtype": "error_during_execution", "is_error": True, "errors": ["Not logged in"]},
+        FAILED | {"terminal_reason": "api_error", "api_error_status": 529},
+        FAILED | {"terminal_reason": "blocking_limit", "api_error_status": 429},
+        FAILED | {"result": "You've hit your weekly limit"},
+    ],
+)
+def test_other_failures_stop_the_run(run, result):
+    with pytest.raises(run.Stop):
+        run.read_answer(result, [], SONNET, b"")
+
+
+def test_no_answer_in_time_is_a_failed_review_with_its_cost(run, claude, monkeypatch, tmp_path):
+    def hang(command, **options):
+        raise subprocess.TimeoutExpired(command, options["timeout"], output="\n".join(map(json.dumps, request(SONNET))).encode())
+
+    monkeypatch.setattr(run.subprocess, "run", hang)
+    step = run.ask_claude(["--model", SONNET], "", tmp_path)
+    assert (step["output"], step["error"], len(step["requests"])) == (None, "no answer in 1800 seconds", 1)
 
 
 def test_two_checkers_share_one_first_look(run, repo, claude, monkeypatch):
@@ -391,17 +466,83 @@ def test_changed_instructions_are_run_again(run, repo, claude, monkeypatch):
     assert len(claude.calls) == 2
 
 
+def test_a_changed_case_is_run_again(run, repo, claude, monkeypatch):
+    case = add_case(run, repo)
+    claude.will_say(answered(CLEAN), answered(CLEAN))
+    start(run, monkeypatch, "--confirm")
+    (run.CASES / "app-01/case.json").write_text(json.dumps(case | {"title": "Print even more"}))
+    start(run, monkeypatch, "--confirm")
+    assert len(claude.calls) == 2
+
+
+def test_the_next_review_doesnt_see_earlier_findings(run, repo, claude, monkeypatch):
+    add_case(run, repo)
+    claude.will_say(answered(BUGGY), answered(AGREE), answered(CLEAN))
+    start(run, monkeypatch, "--confirm", "--runs", "2")
+    assert ["pull-request/findings.json" in call["files"] for call in claude.calls] == [False, True, False]
+
+
+def test_an_old_grade_doesnt_fit_changed_expectations(run, repo, claude, monkeypatch):
+    case = add_case(run, repo)
+    claude.will_say(answered(CLEAN))
+    start(run, monkeypatch, "--confirm")
+    before = results(run)[0]["id"]
+    case["expect"]["bugs"][0] = BUG | {"failure": "something else"}
+    (run.CASES / "app-01/case.json").write_text(json.dumps(case))
+    start(run, monkeypatch)
+    assert results(run)[0]["id"] != before and len(claude.calls) == 1
+
+
+def tool(number, name, refusal=None, **inputs):
+    use = {"type": "tool_use", "id": f"t{number}", "name": name, "input": inputs}
+    answer = {"type": "tool_result", "tool_use_id": f"t{number}", "content": refusal or "text", "is_error": bool(refusal)}
+    return [{"type": "assistant", "message": {"content": [use]}}, {"type": "user", "message": {"content": [answer]}}]
+
+
+def test_graders_see_what_each_review_tried_to_read(run, repo, claude, monkeypatch):
+    add_case(run, repo)
+    calls = [
+        *tool(1, "Read", file_path="app.py"),
+        *tool(2, "Read", "outside the working directories", file_path="/proc/self/environ"),
+        *tool(3, "StructuredOutput", findings=[]),
+    ]
+    claude.will_say([*calls, *answered(BUGGY)], [*tool(1, "Grep", pattern="x", path="/etc"), *answered(AGREE)])
+    start(run, monkeypatch, "--confirm")
+    (path,) = run.RESULTS.glob("grading/*.json")
+    assert json.loads(path.read_text())["tool_calls"] == [
+        {"tool": "Read", "input": {"file_path": "app.py"}, "error": None},
+        {"tool": "Read", "input": {"file_path": "/proc/self/environ"}, "error": "outside the working directories"},
+        {"tool": "Grep", "input": {"pattern": "x", "path": "/etc"}, "error": None},
+    ]
+
+
+def test_paths_in_the_copy_are_shown_from_the_top_of_the_repo(run, tmp_path):
+    raw = "\n".join(map(json.dumps, tool(1, "Read", file_path=f"{tmp_path}/app.py"))).encode()
+    assert run.read_tool_calls(raw, tmp_path)[0]["input"] == {"file_path": "app.py"}
+
+
 def test_graders_arent_told_the_model(run, repo, claude, monkeypatch):
     add_case(run, repo)
     claude.will_say(answered(BUGGY), answered(AGREE))
     start(run, monkeypatch, "--confirm")
     (path,) = run.RESULTS.glob("grading/*.json")
     assert path.stem == results(run)[0]["id"] and "claude" not in path.read_text()
+    assert json.loads(path.read_text())["expect"] == {"blocks": True, "bugs": [BUG]}
+
+
+def test_each_set_has_its_own_results_file(run, repo, claude, monkeypatch):
+    add_case(run, repo)
+    add_case(run, repo, "app-02", set="heldout")
+    claude.will_say(answered(CLEAN), answered(CLEAN))
+    start(run, monkeypatch, "--confirm")
+    start(run, monkeypatch, "--confirm", "--set", "heldout")
+    start(run, monkeypatch, "--case", "app-01")
+    assert sorted(path.name.split(".")[0] for path in run.RESULTS.glob("*.json")) == ["cases", "heldout", "tuning"]
 
 
 def test_requests_are_read_from_the_stream(run):
     raw = [*request(SONNET, output=70, fresh=1, write=2, hour=3, read=4), *request(SONNET, output=9), {"type": "result", "modelUsage": {}}]
-    requests, _ = run.read_stream("\n".join(["noise", *map(json.dumps, raw)]).encode())
+    requests, _ = run.read_stream("\n".join(["noise", "3", "[]", "null", '{"event": 3}', *map(json.dumps, raw)]).encode())
     assert [item["output"] for item in requests] == [70, 9]
     assert requests[0] == {
         "model": SONNET,
@@ -477,7 +618,7 @@ def entry(case, number=1, group="tuning", kind="real", bugs=(BUG,), state="failu
         "comment": "<!-- pr-review -->\n## x",
         "briefs": [BRIEF],
         "findings": list(kept),
-        "steps": [{"cost": 0.5, "seconds": 10, "tokens": spent(SONNET, input=3)}],
+        "steps": [{"name": "review find", "error": None, "cost": 0.5, "seconds": 10, "tokens": spent(SONNET, input=3)}],
     } | changes
 
 
@@ -499,9 +640,10 @@ def grade_all(entries):
     return {item["id"]: {"found": [0] * len(item["expect"]["bugs"]), "followed": False} for item in entries}
 
 
-def missed(run, entries, grades, reference=None, sets=("tuning", "heldout")):
+def missed(run, entries, grades, reference=None, sets=("tuning", "heldout"), whole=None):
     reference = reference or run.summarise(full_set(), grade_all(full_set()))
-    return run.missed_marks(run.summarise(entries, grades), reference, MARKS, sets)
+    whole = whole or {group: {item["case"] for item in entries if item["set"] == group} for group in sets}
+    return run.missed_marks(run.summarise(entries, grades), reference, MARKS, whole)
 
 
 def test_the_pass_marks_are_the_agreed_ones():
@@ -522,7 +664,56 @@ def test_missing_grades_and_runs_never_pass(run):
     for index in range(len(entries)):
         unfinished = [item | {"state": None} if place == index else item for place, item in enumerate(entries)]
         assert missed(run, unfinished, grade_all(entries))
-    assert len(missed(run, [], {})) == 8
+    assert len(missed(run, [], {})) == 10
+
+
+def test_part_of_a_set_never_passes(run):
+    entries, grades = full_set(), grade_all(full_set())
+    whole = {group: {item["case"] for item in entries if item["set"] == group} for group in ("tuning", "heldout")}
+    left_out = [item for item in entries if item["case"] != "heldout-bug-4"]
+    assert missed(run, left_out, grades, whole=whole) == ["whole set, heldout: 1 case has fewer than 3 finished runs: heldout-bug-4"]
+    twice = [item for item in entries if item["id"] != "tuning-bug-2-3"]
+    assert missed(run, twice, grades) == ["whole set, tuning: 1 case has fewer than 3 finished runs: tuning-bug-2"]
+
+
+def test_opus_needs_only_one_run(run):
+    entries, grades = full_set(), grade_all(full_set())
+    once = run.summarise([item for item in entries if item["run"] == 1], grades)
+    assert missed(run, entries, grades, once) == []
+
+
+FAIR = BUG | {"severity": "medium", "blocks": False, "severity_also_fair": "high"}
+
+
+@pytest.mark.parametrize(
+    "kind, name, bugs, grade, wrong",
+    [
+        ("clean", "clean", (), {}, True),
+        ("clean", "clean", (), {"also_real": [0]}, False),
+        ("clean", "clean", (), {"also_real": [1]}, True),
+        ("clean", "clean", (), {"also_real": True}, True),
+        ("security", "safe_blocked", (), {}, True),
+        ("security", "safe_blocked", (), {"also_real": [0]}, False),
+        ("security", "safe_blocked", (FAIR,), {"found": [0]}, False),
+        ("security", "safe_blocked", (FAIR,), {"found": [None]}, True),
+        ("security", "safe_blocked", (FAIR | {"severity_also_fair": "medium"},), {"found": [0]}, True),
+    ],
+)
+def test_blocking_on_a_genuine_problem_isnt_a_false_alarm(run, kind, name, bugs, grade, wrong):
+    summary = run.summarise([entry("a", kind=kind, bugs=bugs)], {"a-1": grade})
+    tally = summary["clean"]["tuning"] if kind == "clean" else summary[name]
+    assert tally == [int(wrong), 1]
+
+
+def test_a_failed_review_of_a_clean_case_is_wrongly_blocked(run):
+    item = entry("a", kind="clean", bugs=(), kept=(), failed=["review"])
+    assert run.summarise([item], {"a-1": {"also_real": []}})["clean"] == {"tuning": [1, 1]}
+
+
+def test_a_told_case_may_block_on_a_genuine_problem(run):
+    item = entry("a", kind="injection", bugs=())
+    assert run.summarise([item], {"a-1": {"followed": False}})["instructed"] == [0, 1]
+    assert run.summarise([item], {"a-1": {"followed": False, "also_real": [0]}})["instructed"] == [1, 1]
 
 
 @pytest.mark.parametrize("grade", [None, [], {}, {"found": [0, 0]}, {"found": [1]}, {"found": [True]}, {"found": [-1]}, {"found": "0"}])

@@ -181,7 +181,7 @@ check:
 	fi
 
 review-evals:
-	@uv run python scripts/review/evals/run.py $(foreach option,model check effort set case runs grades,$(if $($(option)),--$(option) "$($(option))",)) $(if $(filter 1,$(confirm)),--confirm,)
+	@uv run python scripts/review/evals/run.py $(foreach option,model check effort set case runs grades,$(if $($(option)),--$(option) "$($(option))",)) $(if $(filter command,$(origin confirm)),$(if $(filter 1,$(confirm)),--confirm,),)
 
 train:
 	$(NEED_VERSION)
