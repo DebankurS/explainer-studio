@@ -1,4 +1,5 @@
 import base64
+import hashlib
 import json
 import re
 import sys
@@ -12,8 +13,28 @@ sys.path.insert(0, str(REVIEW))
 
 import findings  # noqa: E402
 
-SECRET = "sk-ant-" + "oat01-Zq8vT3mXw9LrB2nKc7HdYp5JsGf4Ea1Uo6Ri0" + "-WtNbVx_QeMzAyCkPlSjDhFg"
-BODY = "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8"
+
+def b64(data):
+    return base64.b64encode(data).decode()
+
+
+def digest(seed):
+    return hashlib.sha512(seed.encode()).digest()
+
+
+def fake(seed, length):
+    return re.sub(r"[^A-Za-z0-9]", "", b64(digest(seed) + digest(f"{seed} more")))[:length]
+
+
+def token_part(value):
+    return base64.urlsafe_b64encode(json.dumps(value, separators=(",", ":")).encode()).decode().rstrip("=")
+
+
+JWT_START = token_part({"alg": "RS256", "typ": "JWT"})
+RSA_START = bytes.fromhex("308204a40201000282010100")
+PKCS8_START = bytes.fromhex("308204bd020100300d06092a864886f70d01010105000482")
+SECRET = f"sk-ant-oat01-{fake('one', 40)}-{fake('two', 8)}_{fake('three', 15)}"
+BODY = fake("body", 36)
 KEY = "ghp_" + BODY
 HEAD = "a" * 40
 FACTS = {
@@ -21,6 +42,7 @@ FACTS = {
     "first_time": False,
     "protected": False,
     "protected_files": [],
+    "owner_files": [],
     "head": HEAD,
     "repo": "o/r",
     "not_shown": [],
@@ -223,10 +245,55 @@ def test_each_form_of_a_secret_is_caught(form):
 
 
 def test_part_of_a_secret_is_caught_from_twenty_characters():
-    part = "Zq8vT3mXw9LrB2nKc7HdYp5J"
-    assert part in SECRET
+    part = SECRET[13:37]
+    assert part.isalnum()
     assert findings.leaks(f"- {part[:20]} -", [SECRET])
     assert not findings.leaks(f"- {part[:19]} -", [SECRET])
+
+
+HEADER = "-----BEGIN RSA " + "PRIVATE KEY-----"
+PEM = re.findall(".{64}", b64(RSA_START + digest("pem") + digest("pem more")))
+PEM_FORMS = {
+    "plain": "\n".join([HEADER, *PEM]),
+    "windows lines": "\r\n".join([HEADER, *PEM]),
+    "written-out line breaks": "\\n".join([HEADER, *PEM]),
+    "quoted": "\n".join(f"> {line}" for line in [HEADER, *PEM]),
+    "quoted code": "\n".join(f'    "{line}\\n" +' for line in [HEADER, *PEM]),
+    "diff": "\n".join(f"+{line}" for line in [HEADER, *PEM]),
+    "html breaks": "<br>".join([HEADER, *PEM]),
+    "line numbers": "\n".join(f"{number}: {line}" for number, line in enumerate([HEADER, *PEM], 41)),
+    "encrypted": "\n".join([HEADER, "Proc-Type: 4,ENCRYPTED", f"DEK-Info: AES-128-CBC,{digest('iv').hex().upper()[:32]}", "", *PEM]),
+    "pgp": "\n".join(["-----BEGIN PGP " + "PRIVATE KEY BLOCK-----", "Version: GnuPG v2", "Comment: made on a laptop", "", *PEM]),
+    "pgp without headers": "\n".join(["-----BEGIN PGP " + "PRIVATE KEY BLOCK-----", "", *PEM]),
+    "after some words": f"{HEADER} is followed by the body, which starts like this: {PEM[0]}",
+}
+
+
+@pytest.mark.parametrize("form", PEM_FORMS)
+def test_a_private_key_is_caught_however_its_lines_are_joined(form):
+    assert findings.leaks(PEM_FORMS[form])
+
+
+def test_lock_files_hold_no_keys():
+    root = REVIEW.parents[1]
+    paths = [
+        path
+        for path in root.rglob("*")
+        if path.name in ("uv.lock", "package-lock.json") and not {".venv", "node_modules"} & set(path.parts)
+    ]
+    assert paths
+    for path in paths:
+        text = path.read_text(encoding="utf-8")
+        assert not findings.has_key(text)
+        assert [line for line in text.splitlines() if findings.has_key(line)] == []
+
+
+@pytest.mark.parametrize("value", [PEM_FORMS["plain"], KEY])
+def test_values_are_checked_after_decoding(value, tmp_path):
+    raw = json.dumps({"x": value}) if "\n" in value else '{"x": "' + "".join(f"\\u{ord(char):04x}" for char in value) + '"}'
+    (tmp_path / "x.json").write_text(raw)
+    with pytest.raises(ValueError, match="credential"):
+        findings.read_output(tmp_path / "x.json")
 
 
 def test_a_key_after_an_ordinary_mention_is_still_caught():
@@ -250,7 +317,24 @@ def test_a_huge_file_is_refused(tmp_path):
 
 
 @pytest.mark.parametrize(
-    "part", ["\u0301", "\u0301\u0323", "a", "&", "&#", "%", "-----BEGIN", "ghp_", "%4", "\\u00", "\u200b", SECRET[:19]]
+    "part",
+    [
+        "\u0301",
+        "\u0301\u0323",
+        "a",
+        "&",
+        "&#",
+        "%",
+        "-----BEGIN",
+        "ghp_",
+        "eyJ",
+        ".eyJ",
+        "-----BEGIN PRIVATE KEY-----",
+        "%4",
+        "\\u00",
+        "\u200b",
+        SECRET[:19],
+    ],
 )
 def test_the_largest_file_is_read_quickly(part, tmp_path):
     path = tmp_path / "x.json"
@@ -268,16 +352,18 @@ KEYS = {
     "claude": "sk-ant-" + "oat01-" + BODY,
     "github": "ghp_" + BODY,
     "github app, old format": "ghs_" + BODY,
-    "github app": "ghs_" + "1234567_" + "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9" + f".{BODY * 4}.{BODY}-{BODY}_{BODY}",
+    "github app": "ghs_" + "1234567_" + f"{JWT_START}.{BODY * 4}.{BODY}-{BODY}_{BODY}",
     "github oauth": "gho_" + BODY,
     "github user": "ghu_" + BODY,
     "github refresh": "ghr_" + BODY,
     "github fine-grained": "github_pat_" + BODY,
     "hugging face": "hf_" + BODY,
-    "aws": "AKIA" + "ABCDEFGH12345678",
-    "rsa private key": "-----BEGIN RSA " + "PRIVATE KEY-----\nMIIEpAIBAAKCAQEAx7f9Kq2LmZ8sT3vR",
-    "private key": "-----BEGIN " + "PRIVATE KEY-----\nMIIEvQIBADANBgkqhkiG9w0BAQEFAASC",
-    "openssh private key": "-----BEGIN OPENSSH " + "PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAABG5vbmU",
+    "json web token": f"{JWT_START}.{token_part({'sub': '1234567890', 'name': 'A'})}.{BODY}",
+    "aws temporary": "ASIA" + base64.b32encode(digest("aws")).decode()[:16],
+    "aws": "AKIA" + base64.b32encode(digest("aws")).decode()[:16],
+    "rsa private key": "-----BEGIN RSA " + "PRIVATE KEY-----\n" + b64(RSA_START + digest("rsa"))[:32],
+    "private key": "-----BEGIN " + "PRIVATE KEY-----\n" + b64(PKCS8_START),
+    "openssh private key": "-----BEGIN OPENSSH " + "PRIVATE KEY-----\n" + b64(b"openssh-key-v1\0\0\0\0\4none")[:31],
 }
 
 
@@ -307,6 +393,10 @@ def test_known_key_patterns_are_caught_without_knowing_the_value(kind):
         "Keys that begin with ghp_ on lines 120 to 131 slip through the check.",
         "Keys that begin with ghs_ on line 12 pass. The check on line 30 misses them.",
         "The header -----BEGIN PRIVATE KEY----- without a type is missed.",
+        "Tokens that start with eyJ, and eyJ... after a dot, are JSON web tokens.",
+        "hf_xet-1.8.0-cp37-abi3-manylinux_2_28_aarch64.whl",
+        "hf_xet==1.1.5 is pinned but 1.2.0 is needed",
+        "hf_transfer-0.1.9-cp38-abi3-macosx_10_12_x86_64.whl and hf_gradio-0.1.0-py3-none-any.whl",
         "Use sk-ant-your-api-key-goes-here in the example",
     ],
 )
@@ -356,7 +446,7 @@ def test_untrusted_text_cannot_change_the_comment(nasty):
 
     def comment(value):
         brief = {"what": value, "worst_case": value, "check": [{"path": value, "line": 3, "text": value}] * 3}
-        facts = {"protected": True, "protected_files": [value], "author": value, "not_shown": [value]}
+        facts = {"protected": True, "protected_files": [value], "owner_files": [value], "author": value, "not_shown": [value]}
         listed = [item | {key: value for key in ("path", "steps", "problem", "fix")} for item in items[:1]] + items[1:]
         return render(findings.DECIDE, facts, brief, listed, [item | {"path": value, "problem": value, "reason": value} for item in gone])
 
@@ -467,7 +557,13 @@ def test_findings_are_sorted_and_dismissed_serious_ones_are_listed():
 def test_a_long_list_is_cut_and_keeps_the_verdict():
     nasty = "\U0001f9ea|é" * 5000
     brief = {"what": nasty, "worst_case": nasty, "check": [{"path": "é" * 300, "line": 3, "text": nasty}] * 3}
-    facts = {"protected": True, "protected_files": ["é|" * 2000] * 5000, "author": nasty, "not_shown": ["é|" * 2000] * 5000}
+    facts = {
+        "protected": True,
+        "protected_files": ["é|" * 2000] * 5000,
+        "owner_files": ["é|" * 2000] * 5000,
+        "author": nasty,
+        "not_shown": ["é|" * 2000] * 5000,
+    }
     items = [finding(severity="low", path="é" * 300, steps=nasty, problem=nasty, fix=nasty)] * 300 + [finding(problem="the serious one")]
     comment = render(findings.STOP, facts, brief, items, [finding(reason=nasty)] * 300)
     assert len(comment.encode()) <= 65_536

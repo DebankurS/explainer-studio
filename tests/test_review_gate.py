@@ -1,4 +1,5 @@
 import copy
+import hashlib
 import json
 import re
 import sys
@@ -293,10 +294,11 @@ def test_the_security_brief_wins_a_tie(severity, tmp_path):
 
 
 def test_approval_changes_the_verdict_and_the_result_together(tmp_path):
-    run = Run(tmp_path, ".claude/a", ".github/workflows/ci.yml")
+    run = Run(tmp_path, ".claude/a", ".github/workflows/ci.yml", "AGENTS.md", "scripts/review/gate.py")
     comment, state, _ = run.build(without(JOBS, "approval"))
     assert verdict_of(comment) == [findings.DECIDE] and state == "failure"
-    assert "Files that need your approval: .github/workflows/ci.yml" in comment and "claude/a<br>" not in comment
+    assert "| **Check this** | Files that need your approval: .github/workflows/ci.yml, scripts/review/gate.py |\n" in comment
+    assert "- **Protected files:** .github/workflows/ci.yml, scripts/review/gate.py, .claude/a, AGENTS.md\n" in comment
     comment, state, _ = run.build()
     assert verdict_of(comment) == [findings.CLEAR] and state == "success"
 
@@ -349,6 +351,41 @@ def test_anything_unreadable_blocks_and_says_so(name, tmp_path):
     comment, state, _ = run.build()
     assert verdict_of(comment) == [findings.UNCHECKED] and state == "failure"
     assert "a1B2" not in comment and "a1B2" not in findings.html.unescape(comment)
+
+
+HEADER = "The header -----BEGIN PRIVATE KEY----- without a type is missed."
+COMMIT = hashlib.sha1(b"commit").hexdigest()
+
+
+def quoting_run(path, header):
+    run = Run(path)
+    run.facts(head=COMMIT)
+    check = [{"path": "voice_kit/process.py", "line": 3, "text": header}, {"path": "scripts/finish.sh", "line": 4, "text": "Is it fine?"}]
+    items = [finding("low", steps=header, problem=header, fix=header), finding("low", path="voice_kit/process.py")]
+    verdicts = [{"index": 0, "confirmed": True, "reason": "real"}]
+    run.review("review", *items, verdicts=verdicts, what=header, worst_case=header, check=check)
+    run.review("security", finding("high", problem=header), verdicts=[verdicts[0]], check=check)
+    return run
+
+
+def test_our_own_links_are_not_taken_for_a_key(tmp_path):
+    run = quoting_run(tmp_path, HEADER)
+    for jobs in (PLAIN_JOBS, JOBS):
+        comment = gate.build(jobs, run.inputs, run.outputs, "DebankurS/explainer-studio")[0]
+        assert "looks like a credential" not in comment
+        assert comment.count(COMMIT) >= 3 and "without a type is missed" in comment
+
+
+@pytest.mark.parametrize("name", [KEY, "PRIVATE"])
+def test_a_key_in_the_finished_comment_is_refused(name, tmp_path):
+    run = Run(tmp_path)
+    header = "-----BEGIN " + "PRIVATE KEY-----"
+    name = f"{header} {'aB3dE6' * 6}" if name == "PRIVATE" else name
+    run.facts(f"AGENTS.md/{name}", head=COMMIT)
+    run.review("review", what="ordinary text")
+    comment, state, reason = run.build()
+    assert state == "failure" and reason == "something here looks like a credential, so it isn't shown"
+    assert name not in findings.html.unescape(comment) and COMMIT not in comment
 
 
 def test_output_of_a_failed_job_is_not_shown(tmp_path):

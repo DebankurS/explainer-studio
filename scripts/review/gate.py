@@ -109,9 +109,10 @@ def read_facts(folder, repo):
     author = pull.get("author") if type(pull) is dict else None
     if type(author) is not str or not plain(author):
         raise ValueError("the author is missing")
-    files = sorted(facts["protected_files"], key=lambda path: not needs_owner(path))
+    owned = [path for path in facts["protected_files"] if needs_owner(path)]
+    others = [path for path in facts["protected_files"] if not needs_owner(path)]
     not_shown = [] if facts["too_large"] else read_not_shown(folder / "diff.patch")
-    return facts | {"author": author, "protected_files": files, "not_shown": not_shown, "repo": repo}
+    return facts | {"author": author, "protected_files": owned + others, "owner_files": owned, "not_shown": not_shown, "repo": repo}
 
 
 def read_review(folder, name):
@@ -163,7 +164,7 @@ def build(jobs, inputs, outputs, repo):
     dismissed = [item for review in reviews for item in review[2]]
     verdict, reason, action = judge(jobs, facts, findings)
     comment = render(verdict, reason, action, facts, join_briefs(reviews), findings, dismissed)
-    if leaks(comment):
+    if leaks(comment.replace(facts["head"], "")):
         reason = "something here looks like a credential, so it isn't shown"
         return render(UNCHECKED, reason, f"Run the check again. {BLOCKING}", None, None, [], []), "failure", reason
     return comment, "success" if verdict == CLEAR else "failure", reason

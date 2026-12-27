@@ -37,10 +37,12 @@ SPECIAL = re.compile(r"[^\w ,.;()'…/-]|(?<![^\W_])[/_-]|[/_-](?![^\W_])")
 
 MAX_OUTPUT = 1_000_000
 SECRET_WINDOW = 20
-KEY_START = re.compile(
-    r"(?:sk-ant-|github_pat_|gh[opsur]_|hf_|-----BEGIN[A-Z]{0,40}PRIVATEKEY(?:BLOCK)?-----)(?=([A-Za-z0-9_.+/=-]{20,48}))"
-    r"|AKIA[0-9A-Z]{16}"
+TOKEN = re.compile(
+    r"(?:sk-ant-|github_pat_|ghs_)(?=([A-Za-z0-9_.+/=-]{20,48}))|(?:gh[opur]_|hf_)(?=([A-Za-z0-9]{20,48}))"
+    r"|[A-Za-z0-9_-]\.eyJ(?=([A-Za-z0-9_-]{10,48}))|A[KS]IA[0-9A-Z]{16}"
 )
+PRIVATE_KEY = re.compile(r"-----BEGIN[A-Z]{0,40}PRIVATEKEY(?:BLOCK)?-----(?=(.{0,400}))")
+KEY_BODY = re.compile(r"[A-Za-z0-9+/=]{20,48}")
 CHARACTER_RUN = re.compile(r"[a-z]+|[A-Z]+|[0-9]+")
 
 
@@ -132,7 +134,10 @@ def looks_random(body):
 
 def has_key(text):
     hidden = {ord(char): None for char in set(text) if char.isspace() or unicodedata.category(char) == "Cf"}
-    return any(found[1] is None or looks_random(found[1]) for found in KEY_START.finditer(text.translate(hidden)))
+    text = text.translate(hidden)
+    if any(not found.lastindex or looks_random(found[found.lastindex]) for found in TOKEN.finditer(text)):
+        return True
+    return any(looks_random(body) for found in PRIVATE_KEY.finditer(text) for body in KEY_BODY.findall(found[1]))
 
 
 def leaks(text, secrets=()):
@@ -212,7 +217,7 @@ def table(verdict, action, facts, brief, findings):
         risk = "Not known" if verdict == UNCHECKED else "None found" if worst is None else SEVERITIES[worst].capitalize()
         checks = [f"{sentence(item['text'])} ({link(facts, item['path'], item['line'])})" for item in brief["check"]] if brief else []
         if verdict == DECIDE:
-            checks.insert(0, f"Files that need your approval: {file_list(facts['protected_files'])}")
+            checks.insert(0, f"Files that need your approval: {file_list(facts['owner_files'])}")
         rows += [
             ("Risk", risk),
             ("Worst case", (brief and sentence(brief["worst_case"])) or "None given."),
