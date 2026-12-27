@@ -32,9 +32,15 @@ GIT_ENV = {key: value for key, value in os.environ.items() if not key.startswith
     "GIT_ATTR_NOSYSTEM": "1",
     "GIT_NO_REPLACE_OBJECTS": "1",
     "GIT_LITERAL_PATHSPECS": "1",
-    "GIT_CONFIG_COUNT": "1",
+    "GIT_CONFIG_COUNT": "4",
     "GIT_CONFIG_KEY_0": "core.precomposeunicode",
     "GIT_CONFIG_VALUE_0": "false",
+    "GIT_CONFIG_KEY_1": "core.hooksPath",
+    "GIT_CONFIG_VALUE_1": os.devnull,
+    "GIT_CONFIG_KEY_2": "core.fsmonitor",
+    "GIT_CONFIG_VALUE_2": "false",
+    "GIT_CONFIG_KEY_3": "core.splitIndex",
+    "GIT_CONFIG_VALUE_3": "false",
 }
 
 
@@ -82,6 +88,8 @@ def merge_base(repo, base, head):
     for sha in (base, head):
         if not COMMIT.fullmatch(sha):
             raise SystemExit(f"not a full commit SHA: {sha!r}")
+    if git(repo, "rev-parse", "--is-shallow-repository").strip() != b"false":
+        raise SystemExit("this is a shallow clone: fetch the full history, then run this again")
     found = git(repo, "merge-base", "--all", base, head, allowed=(0, 1)).decode().split()
     if not found:
         raise SystemExit("the pull request shares no history with main")

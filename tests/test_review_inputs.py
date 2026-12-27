@@ -681,3 +681,25 @@ def test_ordinary_trees_pass_and_the_repo_is_not_changed(repo):
     _, out = build(repo, head)
     assert state() == before
     assert (out / "diff.patch").read_text().count("diff --git") == 8
+
+
+def test_a_shallow_clone_is_refused(repo):
+    repo.write("app.py", "changed = 1\n")
+    head = repo.commit()
+    (repo.path / ".git/shallow").write_text(f"{repo.base}\n")
+    assert "fetch the full history" in fails(repo, head)
+
+
+def test_local_config_and_hooks_do_not_affect_the_tree_check(repo):
+    ran = repo.path.parent / "ran"
+    script = f"#!/bin/sh\ntouch '{ran}'\n"
+    for name in ("hooks/post-index-change", "monitor"):
+        repo.write(f".git/{name}", script)
+        (repo.path / ".git" / name).chmod(0o755)
+    head = repo.git("commit-tree", f"{repo.base}^{{tree}}", "-p", repo.base, "-m", "change").decode()
+    repo.git("config", "core.fsmonitor", str(repo.path / ".git/monitor"))
+    repo.git("config", "core.splitIndex", "true")
+    ran.unlink(missing_ok=True)
+    build(repo, head)
+    assert not ran.exists()
+    assert not list((repo.path / ".git").glob("sharedindex.*"))
