@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## 0.21.3 (2026-12-27)
+
+### Clearer `make voice-process` errors and counts
+- When DeepFilterNet can't denoise a recording, the run now stops with the session, the recording and what the tool printed, or its exit code if it printed nothing (#108). Before, it ended in a traceback that named only a temporary file.
+- A recording replaced while it was being denoised could have the new take's audio cleaned but recorded as the old take's, so putting the old take back cut its clips from the wrong audio (#109). The recording is now denoised again straight away if it changed; if it changes during three attempts in a row, the run stops, names it and leaves the old cleaned file as it was. A cleaned file already mixed up this way isn't detected: if you put a take back after replacing it during a run, delete its file from `voice_kit/cleaned/<session>/` once.
+- The last line, "N of M clips verified for training", counts only sentences that have a clip in its total; before, it also counted `MISSING` ones (#110). Clips marked `CHECK` or `TONE` still count.
+- The first run after this update rebuilds every session, because `process.py` changed, but doesn't denoise unchanged recordings again if you're coming from 0.21.2.
+
 ## 0.21.2 (2026-12-27)
 
 ### Replaced recordings are always denoised again
