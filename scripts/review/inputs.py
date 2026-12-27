@@ -10,6 +10,17 @@ MAX_DIFF_BYTES = 400_000
 OWNER_PATHS = (".github", "scripts/review")
 PROTECTED_PATHS = (*OWNER_PATHS, ".claude", "agents.md", "claude.md", "contributing.md")
 WORKFLOW_FILE = re.compile(r"\.github/workflows/[^/]+\.ya?ml|(.*/)?action\.ya?ml", re.DOTALL)
+IMAGE_OR_FONT = {
+    "png": rb"\x89PNG\r\n\x1a\n",
+    "jpg": rb"\xff\xd8\xff",
+    "jpeg": rb"\xff\xd8\xff",
+    "gif": rb"GIF8[79]a",
+    "webp": rb"RIFF.{4}WEBP",
+    "ttf": rb"\x00\x01\x00\x00",
+    "otf": rb"OTTO",
+    "woff": rb"wOFF",
+    "woff2": rb"wOF2",
+}
 COMMIT = re.compile(r"[0-9a-f]{40}")
 DIFF = ["diff-tree", "-r", "--no-renames", "--ignore-submodules=none", "--submodule=short"]
 PATCH = [*DIFF, "-p", "-W", "--text", "--no-ext-diff", "--no-textconv", "--no-color"]
@@ -43,9 +54,9 @@ def as_text(data):
     return data.decode(errors="backslashreplace").replace("\0", "\\x00")
 
 
-def git(repo, *args):
+def git(repo, *args, allowed=(0,)):
     result = subprocess.run(["git", *args], cwd=repo, env=GIT_ENV, capture_output=True)
-    if result.returncode:
+    if result.returncode not in allowed:
         raise SystemExit(f"git {args[0]} failed: {result.stderr!r}")
     return result.stdout
 
@@ -54,26 +65,58 @@ def merge_base(repo, base, head):
     for sha in (base, head):
         if not COMMIT.fullmatch(sha):
             raise SystemExit(f"not a full commit SHA: {sha!r}")
-    found = git(repo, "merge-base", "--all", base, head).decode().split()
-    if len(found) != 1:
+    found = git(repo, "merge-base", "--all", base, head, allowed=(0, 1)).decode().split()
+    if not found:
+        raise SystemExit("the pull request shares no history with main")
+    if len(found) > 1:
         raise SystemExit("more than one merge base: merge the latest main into the branch, then run this again")
     return found[0]
 
 
-def changed_paths(repo, start, head):
-    return git(repo, *DIFF, "--name-only", "-z", start, head).split(b"\0")[:-1]
+def changed_files(repo, start, head):
+    fields = git(repo, *DIFF, "--raw", "--no-abbrev", "-z", start, head).split(b"\0")[:-1]
+    return [(name, as_text(name), details.decode()[1:].split()) for details, name in zip(fields[::2], fields[1::2], strict=True)]
 
 
-def write_patch(repo, start, head, out, paths=()):
-    command = ["git", *PATCH, start, head, "--", *paths]
+def binary_summary(repo, path, details):
+    magic = IMAGE_OR_FONT.get(path.casefold().rpartition(".")[2])
+    if magic is None or is_protected(path):
+        return None
+    sides = []
+    for mode, sha in zip(details[:2], details[2:4], strict=True):
+        if mode == "000000":
+            sides.append("none")
+            continue
+        if mode != "100644":
+            return None
+        data = git(repo, "cat-file", "blob", sha)
+        if not re.match(magic, data, re.DOTALL):
+            return None
+        sides.append(f"{len(data)} bytes, blob {sha}")
+    return f"Content not shown: binary image or font {json.dumps(path)}, old: {sides[0]}, new: {sides[1]}\n"
+
+
+def read_diff(repo, start, head, names):
+    if sum(len("diff --git a/ b/\n") + 2 * len(name) for name in names) > MAX_DIFF_BYTES:
+        return None
+    if not names:
+        return b""
+    command = ["git", "-c", "core.precomposeunicode=false", *PATCH, start, head, "--", *names]
     with subprocess.Popen(command, cwd=repo, env=GIT_ENV, stdout=subprocess.PIPE) as process:
         data = process.stdout.read(MAX_DIFF_BYTES + 1)
         if len(data) > MAX_DIFF_BYTES:
             process.kill()
-            return False
+            return None
     if process.returncode:
         raise SystemExit(f"git diff-tree failed with exit code {process.returncode}")
-    text = as_text(data).encode()
+    return data
+
+
+def write_patch(repo, start, head, out, names, summaries=()):
+    data = read_diff(repo, start, head, names)
+    if data is None:
+        return False
+    text = ("".join(summaries) + as_text(data)).encode()
     if len(text) > MAX_DIFF_BYTES:
         return False
     out.write_bytes(text)
@@ -91,9 +134,13 @@ def write_workflow_files(repo, head, folder):
         if any(part in ("", ".", "..") for part in path.split("/")):
             raise SystemExit(f"unsafe path: {path!r}")
         target = folder / path
-        target.parent.mkdir(parents=True, exist_ok=True)
-        with target.open("xb") as file:
-            file.write(git(repo, "cat-file", "blob", sha))
+        content = git(repo, "cat-file", "blob", sha)
+        try:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with target.open("xb") as file:
+                file.write(content)
+        except OSError as error:
+            raise SystemExit(f"can't write {path[:200]!r}: {error.strerror}") from None
 
 
 def read_pull(path):
@@ -108,8 +155,7 @@ def read_pull(path):
 
 
 def clear(out):
-    out.mkdir(parents=True, exist_ok=True)
-    for name in ("facts.json", "facts.json.part", "pr.json", "diff.patch", "protected.patch"):
+    for name in ("facts.json.part", "pr.json", "diff.patch", "protected.patch"):
         (out / name).unlink(missing_ok=True)
     workflows = out / "workflows"
     if workflows.is_symlink() or workflows.is_file():
@@ -119,20 +165,20 @@ def clear(out):
 
 
 def write_inputs(base, head, pr_file, out):
-    clear(out)
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "facts.json").unlink(missing_ok=True)
     pull = read_pull(pr_file)
+    clear(out)
     repo = os.fsdecode(git(Path.cwd(), "rev-parse", "--show-toplevel").removesuffix(b"\n"))
     start = merge_base(repo, base, head)
-    paths = [(raw, as_text(raw)) for raw in changed_paths(repo, start, head)]
-    protected = [(raw, path) for raw, path in paths if is_protected(path)]
+    files = changed_files(repo, start, head)
+    protected = [(name, path) for name, path, _ in files if is_protected(path)]
+    summaries = {name: summary for name, path, details in files if (summary := binary_summary(repo, path, details))}
+    shown = [name for name, _, _ in files if name not in summaries]
     (out / "pr.json").write_text(json.dumps(pull, indent=2) + "\n")
     write_workflow_files(repo, head, out / "workflows")
-    fits = write_patch(repo, start, head, out / "diff.patch")
-    if protected:
-        protected_fits = write_patch(repo, start, head, out / "protected.patch", [raw for raw, _ in protected])
-    else:
-        (out / "protected.patch").touch()
-        protected_fits = True
+    fits = write_patch(repo, start, head, out / "diff.patch", shown, summaries.values())
+    protected_fits = write_patch(repo, start, head, out / "protected.patch", [name for name, _ in protected])
     facts = {
         "head": head,
         "protected_files": [path for _, path in protected],
@@ -153,7 +199,10 @@ def main():
     parser.add_argument("--pr-file", required=True, type=Path)
     parser.add_argument("--out", required=True, type=Path)
     args = parser.parse_args()
-    write_inputs(args.base, args.head, args.pr_file, args.out)
+    try:
+        write_inputs(args.base, args.head, args.pr_file, args.out)
+    except OSError as error:
+        raise SystemExit(f"stopped: {error.strerror}") from None
 
 
 if __name__ == "__main__":

@@ -9,6 +9,7 @@ import pytest
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts/review/inputs.py"
 CI = ".github/workflows/ci.yml"
+PNG = b"\x89PNG\r\n\x1a\n\0\0"
 FACTS = {"head", "protected_files", "protected", "needs_owner", "too_large", "protected_too_large"}
 
 
@@ -367,7 +368,7 @@ def test_two_merge_bases_are_refused(repo):
 
 
 def test_unrelated_history_is_refused(repo):
-    fails(repo, repo.git("commit-tree", f"{repo.base}^{{tree}}", "-m", "orphan").decode())
+    assert "shares no history" in fails(repo, repo.git("commit-tree", f"{repo.base}^{{tree}}", "-m", "orphan").decode())
 
 
 @pytest.mark.parametrize("sha", ["HEAD", "main", "", "--output=owned", "0" * 40, "0" * 39, "0" * 40 + "\n"])
@@ -409,3 +410,132 @@ def test_links_left_in_the_output_folder_are_not_followed(repo):
     build(repo, repo.base)
     assert [p.name for p in outside.iterdir()] == ["keep"]
     assert (outside / "keep").read_text() == "keep"
+
+
+@pytest.mark.parametrize(
+    "name, start",
+    [
+        ("a.png", PNG),
+        ("a.JPG", b"\xff\xd8\xff\xe0"),
+        ("a.jpeg", b"\xff\xd8\xff\xe0"),
+        ("a.gif", b"GIF89a"),
+        ("a.webp", b"RIFF\n\0\0\0WEBP"),
+        ("a.ttf", b"\0\1\0\0"),
+        ("a.otf", b"OTTO"),
+        ("a.woff", b"wOFF"),
+        ("a.woff2", b"wOF2"),
+    ],
+)
+def test_large_images_and_fonts_are_summarised(repo, name, start):
+    data = start + b"\xfe" * 500_000
+    repo.write(f"docs/{name}", data)
+    repo.write("app.py", "changed = 1\n")
+    facts, out = build(repo, repo.commit())
+    assert not facts["too_large"]
+    patch = (out / "diff.patch").read_text()
+    line = f'Content not shown: binary image or font "docs/{name}", old: none, new: {len(data)} bytes, blob {repo.blob(data)}\n'
+    assert patch.startswith(line)
+    assert "+changed = 1" in patch and "\\xfe" not in patch
+
+
+def test_changed_and_deleted_images_show_both_sides(repo):
+    old, new = PNG + b"old", PNG + b"newer"
+    repo.write("a.png", old)
+    repo.write("b.png", old)
+    base = repo.commit()
+    repo.write("a.png", new)
+    (repo.path / "b.png").unlink()
+    _, out = build(repo, repo.commit(), base=base)
+    before, after = (f"{len(data)} bytes, blob {repo.blob(data)}" for data in (old, new))
+    assert (out / "diff.patch").read_text() == (
+        f'Content not shown: binary image or font "a.png", old: {before}, new: {after}\n'
+        f'Content not shown: binary image or font "b.png", old: {before}, new: none\n'
+    )
+
+
+@pytest.mark.parametrize(
+    "name, old, new",
+    [
+        ("a.png", None, b"#!/bin/sh\0 shown\n"),
+        ("a.png", b"was text\n", PNG + b"shown\n"),
+        ("a.png", PNG, b"now text shown\n"),
+        ("a.gif", None, PNG + b"shown\n"),
+        ("run.sh", None, PNG + b"shown\n"),
+        ("a.svg", None, b"<svg>shown</svg>\n"),
+        (".claude/a.png", None, PNG + b"shown\n"),
+        (".GitHub/a.png", None, PNG + b"shown\n"),
+    ],
+)
+def test_anything_else_is_shown_in_full(repo, name, old, new):
+    if old:
+        repo.write(name, old)
+    base = repo.commit()
+    repo.write(".gitattributes", "* binary\n")
+    repo.write(name, new)
+    _, out = build(repo, repo.commit(), base=base)
+    patch = (out / "diff.patch").read_text()
+    assert "shown" in patch and "Content not shown" not in patch
+
+
+@pytest.mark.parametrize("mode", ["120000", "100755"])
+def test_links_and_executables_named_like_images_are_shown(repo, mode):
+    repo.git("update-index", "--add", "--cacheinfo", f"{mode},{repo.blob(PNG + b'shown')},a.png")
+    _, out = build(repo, repo.commit_index())
+    patch = (out / "diff.patch").read_text()
+    assert f"new file mode {mode}" in patch and "shown" in patch and "Content not shown" not in patch
+
+
+def test_an_image_name_cannot_forge_a_line(repo):
+    repo.git("update-index", "-z", "--add", "--index-info", data=f"100644 {repo.blob(PNG)}\tx\n+forged.png\0".encode())
+    _, out = build(repo, repo.commit_index())
+    assert len((out / "diff.patch").read_text().splitlines()) == 1
+
+
+def test_decomposed_names_are_not_dropped(repo):
+    repo.git("config", "core.precomposeunicode", "true")
+    data = f"100644 {repo.blob(b'content')}\t.claude/e\u0301.md\0".encode()
+    repo.git("update-index", "-z", "--add", "--index-info", data=data)
+    _, out = build(repo, repo.commit_index())
+    assert "+content" in (out / "protected.patch").read_text()
+    assert "+content" in (out / "diff.patch").read_text()
+
+
+def test_very_many_long_protected_paths_are_too_large(repo):
+    blob = repo.blob(b"x\n")
+    names = [f".claude/{'d' * 200}/{'e' * 200}/{i}" for i in range(6000)]
+    repo.git("update-index", "-z", "--add", "--index-info", data="".join(f"100644 {blob}\t{name}\0" for name in names).encode())
+    facts, out = build(repo, repo.commit_index())
+    assert facts["too_large"] and facts["protected_too_large"]
+    assert len(facts["protected_files"]) == 6000
+    assert not (out / "protected.patch").exists()
+
+
+@pytest.mark.parametrize("names", [[b"\xff/action.yml", b"\\xff/action.yml"], [b"a" * 300 + b"/action.yml"]])
+def test_workflow_files_that_cannot_be_written_stop_the_script(repo, names):
+    data = b"".join(f"100644 {repo.blob(b'x')}\t".encode() + name + b"\0" for name in names)
+    repo.git("update-index", "-z", "--add", "--index-info", data=data)
+    error = fails(repo, repo.commit_index())
+    assert error.startswith("can't write") and error.count("\n") == 1
+
+
+def test_an_output_folder_that_cannot_be_used_gives_one_line(repo):
+    (repo.path.parent / "out").write_text("a file")
+    result, _ = run(repo, repo.base)
+    assert result.returncode == 1
+    assert result.stderr.count("\n") == 1
+
+
+def test_the_pull_request_file_may_be_in_the_output_folder(repo):
+    out = repo.path.parent / "out"
+    out.mkdir()
+    (out / "pr.json").write_text(json.dumps(pull()))
+    command = [sys.executable, str(SCRIPT), "--base", repo.base, "--head", repo.base, "--pr-file", str(out / "pr.json"), "--out", str(out)]
+    assert subprocess.run(command, cwd=repo.path, env=repo.env, capture_output=True).returncode == 0
+    assert json.loads((out / "pr.json").read_text())["author"] == "someone"
+
+
+def test_a_mode_change_to_a_protected_file_counts(repo):
+    repo.git("update-index", "--chmod=+x", CI)
+    facts, out = build(repo, repo.commit_index())
+    assert facts["protected_files"] == [CI] and facts["needs_owner"]
+    assert "old mode 100644\nnew mode 100755\n" in (out / "protected.patch").read_text()
