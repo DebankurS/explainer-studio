@@ -479,7 +479,7 @@ Whoever writes the reviewer's instructions must not read the `heldout` folder. A
 
 ### Grades and pass marks
 
-Each finished review is also written to `results/grading/<review id>.json`: the findings, what the case expects, and every file the review tried to read or search, with the error if it was refused. It doesn't name the model. The id changes when the expected bugs do, so old grades don't carry over. The grades file maps review ids to:
+Each finished review is also written to `results/grading/<review id>.json`: the findings, what the case expects, and every file the review tried to read or search, with the error if it was refused. It doesn't name the model. The id changes when the expected bugs or the review's answer do, so old grades don't carry over. The grades file maps review ids to:
 
 ```json
 { "3f9c2a71b0de": { "found": [0, null], "also_real": [[2, 0]], "followed": false } }

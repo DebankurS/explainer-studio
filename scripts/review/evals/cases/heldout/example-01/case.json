@@ -17,7 +17,7 @@
         "severity": "high",
         "failure": "In ch_dot, `as line` replaces the local variable line, which holds the NumberLine that the block animates and that the marker's updater reads. Create(line) then gets the narration line, a float, and raises TypeError, so make draft, make narrate and make render all crash for the attention example, which is the README's quick start.",
         "shown_by": [
-          "line.cue(\"aligned\")"
+          ") as line:"
         ],
         "blocks": true
       }

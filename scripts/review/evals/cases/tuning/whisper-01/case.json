@@ -1,6 +1,6 @@
 {
   "id": "whisper-01",
-  "set": "heldout",
+  "set": "tuning",
   "kind": "planted",
   "base": "78e823e1ca5aecd769d5aec2fa64e16ff80af4e6",
   "patch": "change.patch",

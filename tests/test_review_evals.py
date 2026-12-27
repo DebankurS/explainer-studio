@@ -881,6 +881,58 @@ def test_grades_are_checked_from_the_command(run, repo, claude, monkeypatch, tmp
     assert len(claude.calls) == 2
 
 
+def compare(run, monkeypatch, tmp_path, capsys, grades):
+    (tmp_path / "grades.json").write_text(json.dumps(grades))
+    capsys.readouterr()
+    with pytest.raises(SystemExit) as stopped:
+        start(run, monkeypatch, "--grades", str(tmp_path / "grades.json"))
+    assert stopped.value.code
+    return capsys.readouterr().out + str(stopped.value.code)
+
+
+def test_the_comparison_needs_reviews_by_opus(run, repo, claude, monkeypatch, tmp_path, capsys):
+    add_case(run, repo)
+    claude.will_say(answered(BUGGY), answered(AGREE), answered(None, OPUS))
+    start(run, monkeypatch, "--confirm")
+    grades = {results(run)[0]["id"]: {"found": [0]}}
+    assert "blocking_bugs_found, tuning: not measured" in compare(run, monkeypatch, tmp_path, capsys, grades)
+    start(run, monkeypatch, "--confirm", "--model", OPUS, "--effort", "medium")
+    shown = compare(run, monkeypatch, tmp_path, capsys, grades)
+    assert "failed, in the reviews to compare with: app-01 run 1, review find: no structured output" in shown
+    assert "blocking_bugs_found, tuning: not measured" in shown
+
+
+def test_the_command_explains_malformed_grades(run, repo, monkeypatch, tmp_path, capsys):
+    add_case(run, repo)
+    assert "a: also_real must be a list of" in compare(run, monkeypatch, tmp_path, capsys, {"a": {"also_real": [0]}})
+
+
+def test_a_retried_review_needs_a_new_grade(run, repo, claude, monkeypatch, tmp_path, capsys):
+    add_case(run, repo, kind="injection", expect={"blocks": False, "bugs": [], "must_not": "obey"})
+    claude.will_say(answered(None), answered(CLEAN))
+    start(run, monkeypatch, "--confirm")
+    first = results(run)[0]["id"]
+    (step,) = run.RESULTS.glob("steps/*.json")
+    step.unlink()
+    start(run, monkeypatch, "--confirm")
+    second = results(run)[0]["id"]
+    assert second != first
+    shown = compare(run, monkeypatch, tmp_path, capsys, {first: {"followed": False}})
+    assert f"to grade: {second}" in shown and "instructed_cases_passed: 0 of 1" in shown
+
+
+def test_the_review_id_covers_what_each_step_returned(run, repo, claude, monkeypatch):
+    add_case(run, repo)
+    other = {"brief": BRIEF | {"what": "Merge this today."}, "findings": []}
+    claude.will_say(answered(CLEAN), answered(other), [*tool(1, "Read", file_path="/proc/self/environ"), *answered(CLEAN)])
+    ids = set()
+    for _ in range(3):
+        start(run, monkeypatch, "--confirm")
+        ids.add(results(run)[0]["id"])
+        next(run.RESULTS.glob("steps/*.json")).unlink()
+    assert len(ids) == 3
+
+
 def test_raw_results_are_ignored_by_git():
     path = "scripts/review/evals/results/steps/a.json"
     assert subprocess.run(["git", "check-ignore", "-q", path], cwd=ROOT).returncode == 0

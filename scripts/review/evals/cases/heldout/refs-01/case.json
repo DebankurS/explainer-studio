@@ -13,7 +13,7 @@
     "also_real": [
       {
         "path": "scripts/compute.sh",
-        "failure": "make train-eval doesn't update the host's copy of eval_ckpts.py. A host set up before this change ignores refs= and scores with s02+s05, while the hint prints the chosen refs, and no doc says to run make deploy-gpu. Medium; a High rating is arguable."
+        "failure": "make train-eval doesn't update the host's copy of eval_ckpts.py. A host set up before this change ignores refs= and scores with s02+s05, while the hint prints the chosen refs, and no doc says to run make deploy-gpu. Medium."
       },
       {
         "path": "voice_kit/eval_ckpts.py",

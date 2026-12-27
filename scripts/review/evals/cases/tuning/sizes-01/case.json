@@ -18,6 +18,7 @@
         "severity": "high",
         "failure": "Rendering any Remotion video with quality=1440 always fails: the scale is worked out with whole-number division (2560 // 1920 = 1), so it renders at 1920x1080, and finalize then rejects the file for having the wrong size. The cause is the unchanged \"scale\" line in format_args together with the added 1440 rows in SIZES; pointing at either is right.",
         "shown_by": [
+          "\"scale\": width // pixel_size(fmt)[0],",
           "(\"landscape\", \"1440\"): (2560, 1440),"
         ],
         "blocks": true
