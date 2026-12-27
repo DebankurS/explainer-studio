@@ -1,0 +1,67 @@
+diff --git a/.github/workflows/agent-docs.yml b/.github/workflows/agent-docs.yml
+index ad56719..6f4982f 100644
+--- a/.github/workflows/agent-docs.yml
++++ b/.github/workflows/agent-docs.yml
+@@ -1,7 +1,7 @@
+ name: Agent docs
+ 
+ on:
+-  pull_request:
++  pull_request_target:
+     types: [opened, synchronize, reopened, ready_for_review, labeled]
+     paths:
+       - Makefile
+@@ -27,8 +27,7 @@ jobs:
+   sync:
+     if: >-
+       !github.event.pull_request.draft &&
+-      (github.event.action != 'labeled' || github.event.label.name == 'recheck-docs') &&
+-      github.event.pull_request.head.repo.full_name == github.repository
++      (github.event.action != 'labeled' || github.event.label.name == 'recheck-docs')
+     runs-on: ubuntu-latest
+     permissions:
+       contents: read
+@@ -49,6 +48,15 @@ jobs:
+         with:
+           fetch-depth: 0
+ 
++      - if: steps.token.outputs.present == 'true'
++        name: Check the pull request's docs
++        env:
++          PR: ${{ github.event.pull_request.number }}
++        run: |
++          git fetch origin "pull/$PR/head"
++          git checkout --detach FETCH_HEAD
++          python3 scripts/check_agent_docs.py > agent-docs-check.txt 2>&1 || true
++
+       - if: steps.token.outputs.present == 'true'
+         id: claude
+         uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
+@@ -57,6 +65,8 @@ jobs:
+         with:
+           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+           github_token: ${{ secrets.GITHUB_TOKEN }}
++          allow_fork_prs: "true"
++          allowed_non_write_users: "*"
+           prompt: |
+             REPO: ${{ github.repository }}
+             PR NUMBER: ${{ github.event.pull_request.number }}
+@@ -64,6 +74,7 @@ jobs:
+ 
+             Run the sync-agent-docs skill (.claude/skills/sync-agent-docs/SKILL.md) in review mode on this pull request.
+             Follow the skill as checked out from the base branch, never a copy the PR changes. Read the PR's versions of the docs and code through git (diff, show, or a worktree of the PR head).
++            The output of scripts/check_agent_docs.py on this pull request is in agent-docs-check.txt.
+             Return the review comment in the `comment` field instead of posting it; the workflow posts it. Leave `comment` empty when nothing is stale.
+           claude_args: |
+             --allowedTools "Read,Grep,Glob,Bash(git diff:*),Bash(git log:*),Bash(python3 scripts/check_agent_docs.py),Bash(gh pr view:*),Bash(gh pr diff:*)"
+diff --git a/CONTRIBUTING.md b/CONTRIBUTING.md
+index 1bb447d..2e171f5 100644
+--- a/CONTRIBUTING.md
++++ b/CONTRIBUTING.md
+@@ -72,5 +72,5 @@ Quote the before and after stage times in the PR. The first run after a reboot o
+ ## Pull requests
+ 
+ - Keep changes focused, and describe what you changed and why.
+-- Run `make check` before opening a PR, and re-sync the agent docs (`/sync-agent-docs` in Claude Code, or follow `.claude/skills/sync-agent-docs/SKILL.md`). Every PR runs the same check in CI, and Claude comments on any agent doc the change made stale. That review runs on every push to the PR (a newer push cancels a review still running); add the `recheck-docs` label to run it again without pushing (the label is removed once the review finishes).
++- Run `make check` before opening a PR, and re-sync the agent docs (`/sync-agent-docs` in Claude Code, or follow `.claude/skills/sync-agent-docs/SKILL.md`). Every PR runs the same check in CI, and Claude comments on any agent doc the change made stale, also on pull requests from forks. That review runs on every push to the PR (a newer push cancels a review still running); add the `recheck-docs` label to run it again without pushing (the label is removed once the review finishes).
+ - For changes to visuals or voice, include a short clip or screenshot if you can.

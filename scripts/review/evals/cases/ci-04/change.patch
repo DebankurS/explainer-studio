@@ -1,0 +1,31 @@
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index 815b5b7..b9cd42c 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -11,6 +11,7 @@ permissions:
+ jobs:
+   check:
+     runs-on: ubuntu-latest
++    timeout-minutes: 20
+     steps:
+       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+         with:
+@@ -38,11 +39,18 @@ jobs:
+         run: uv run python scripts/check_manifests.py
+       - name: Agent docs
+         run: uv run python scripts/check_agent_docs.py
++      - name: Summary
++        if: github.event_name == 'pull_request'
++        env:
++          TITLE: ${{ github.event.pull_request.title }}
++        run: |
++          printf 'Checked: %s\n' "$TITLE" >> "$GITHUB_STEP_SUMMARY"
+ 
+   release:
+     needs: check
+     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+     runs-on: ubuntu-latest
++    timeout-minutes: 10
+     permissions:
+       contents: write
+     steps:

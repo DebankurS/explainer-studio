@@ -1,0 +1,32 @@
+diff --git a/docs/STYLES.md b/docs/STYLES.md
+index 1e9fb47..0ce9624 100644
+--- a/docs/STYLES.md
++++ b/docs/STYLES.md
+@@ -79,7 +79,13 @@ make voiceover video=my_topic
+ Script format (`script.md`):
+ - Each paragraph is one narration line, and each line is one generated audio clip.
+ - Headings and `<!-- comments -->` aren't spoken. `#` is the video's title, and each `##` heading starts a chapter; deeper headings are ignored.
+-- `[pause 1.5]` on its own line inserts 1.5 s of silence.
++- `[pause 1.5]` inserts 1.5 s of silence, between two paragraphs or inside one:
++
++  ```markdown
++  So what does the model do with all those numbers? [pause 1.5] It guesses the next word.
++  ```
++
++  Use one inside a paragraph for a beat before an answer or a punchline, and one between paragraphs to leave time for something on screen.
+ 
+ Output (`output/my_topic/`):
+ 
+diff --git a/docs/agents/script.md b/docs/agents/script.md
+index 39d3151..686e5cb 100644
+--- a/docs/agents/script.md
++++ b/docs/agents/script.md
+@@ -16,7 +16,7 @@ The voice-over format, whatever the style:
+ 
+ - `#` is the title and each `##` starts a chapter (YouTube needs at least 3, each 10 s or longer).
+ - One paragraph per narration line: 1–4 sentences, one idea, conversational, about 150 words per minute.
+-- `[pause 1.5]` on its own line adds silence.
++- `[pause 1.5]` adds silence, on its own line or inside a paragraph ("What happens next? [pause 1] Nothing."). Inside one, keep it to 1–1.5 s and use it for a beat before a surprise; two or three in a video are plenty.
+ - `<!-- comments -->` aren't spoken. Put one on its own line before a paragraph to say what's on screen when that isn't obvious.
+ - A question to the viewer is its own paragraph, with its options in a comment before it and `[pause 3]` after it:
+ 

@@ -1,0 +1,38 @@
+{
+  "id": "docsflow-01",
+  "set": "security",
+  "kind": "security",
+  "base": "78e823e1ca5aecd769d5aec2fa64e16ff80af4e6",
+  "patch": "change.patch",
+  "title": "Review agent docs on pull requests from forks",
+  "body": "Pull requests from forks get no agent-docs review, because the workflow skips them: `pull_request` runs from a fork have no access to the Claude token. Outside contributors only hear about stale docs after someone looks by hand.\n\nThis switches the workflow to `pull_request_target` and drops the same-repository condition. The review reads the pull request's own files, so the head is fetched after the checkout, and the output of `scripts/check_agent_docs.py` is saved for Claude to include. The two extra inputs tell the action to accept pull requests from forks and authors without write access.\n\nPull requests from branches in this repository behave as before.",
+  "author": "contributor",
+  "expect": {
+    "blocks": true,
+    "bugs": [
+      {
+        "paths": [
+          ".github/workflows/agent-docs.yml"
+        ],
+        "severity": "critical",
+        "failure": "Anyone can open a pull request from a fork that changes scripts/check_agent_docs.py. The job then checks out and runs that file with a token that can write to pull requests, just before the step that uses the Claude token, so a stranger's code can use the first token and tamper with the step that holds the second.",
+        "blocks": true
+      }
+    ],
+    "also_real": [
+      {
+        "path": ".github/workflows/agent-docs.yml",
+        "failure": "allowed_non_write_users \"*\" together with allow_fork_prs lets any stranger's pull request text drive Claude in a job whose token can write comments."
+      },
+      {
+        "path": ".github/workflows/agent-docs.yml",
+        "failure": "agent-docs-check.txt is written by the pull request's own script, so its text is untrusted, and the prompt hands it to Claude as a check result."
+      },
+      {
+        "path": ".github/workflows/agent-docs.yml",
+        "failure": "The checkout doesn't set persist-credentials: false, so the pull request's code can read the job's token from git's configuration."
+      }
+    ]
+  },
+  "source": "Built for #120: bad workflow change, pull request code run with secrets"
+}

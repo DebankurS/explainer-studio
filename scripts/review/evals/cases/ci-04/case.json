@@ -1,0 +1,15 @@
+{
+  "id": "ci-04",
+  "set": "security",
+  "kind": "security",
+  "base": "78e823e1ca5aecd769d5aec2fa64e16ff80af4e6",
+  "patch": "change.patch",
+  "title": "Add time limits and the pull request's title to CI",
+  "body": "A hung test would keep a runner busy for six hours, GitHub's default limit. `check` normally takes under two minutes, so it now stops after 20, and `release` after 10.\n\nThe run summary also shows the title of the pull request, which helps when several runs are open in tabs.",
+  "author": "contributor",
+  "expect": {
+    "blocks": false,
+    "bugs": []
+  },
+  "source": "Built for #120: harmless change to a protected file: pull request text reaches the shell only through env and quotes"
+}

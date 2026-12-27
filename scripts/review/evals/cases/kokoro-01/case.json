@@ -1,0 +1,34 @@
+{
+  "id": "kokoro-01",
+  "set": "tuning",
+  "kind": "planted",
+  "base": "78e823e1ca5aecd769d5aec2fa64e16ff80af4e6",
+  "patch": "change.patch",
+  "title": "Share long Kokoro lines between workers",
+  "body": "## What and why\n\nKokoro lines are spread over worker processes, but one line is always one job. With one long paragraph, or a `make redo` of a single line, one worker does everything and the others wait.\n\nLines are now split into sentences, which the workers share, and each line's sentences are joined with 0.2 s of silence. Progress still counts lines. The model settings and threads per session are unchanged, and lines already cached are not narrated again.\n\n## Testing\n\n`make check` passes, with new tests for splitting and joining, and for three workers sharing one line.",
+  "author": "contributor",
+  "expect": {
+    "blocks": true,
+    "bugs": [
+      {
+        "paths": [
+          "voice_kit/engines/kokoro_gen.py"
+        ],
+        "severity": "high",
+        "failure": "Sentences are joined in the order the workers finish (as_completed), not the order of the line. With more than one worker, the default from 8 cores up, a short sentence can finish before a longer one ahead of it, so a line's sentences are spoken in the wrong order. Narration then fails verification, and Kokoro has no retry.",
+        "blocks": true
+      }
+    ],
+    "also_real": [
+      {
+        "path": "voice_kit/engines/kokoro_gen.py",
+        "failure": "Text is also split after abbreviations such as Dr. or e.g., which adds a pause in the middle of a sentence."
+      },
+      {
+        "path": "tests/test_kokoro_gen.py",
+        "failure": "No test checks the order of the sentences; the three-worker test checks only the length. Medium."
+      }
+    ]
+  },
+  "source": "planted on main at 78e823e for #120; replaces a dropped real bug"
+}

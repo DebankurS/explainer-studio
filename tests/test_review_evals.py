@@ -1,10 +1,13 @@
 import importlib.util
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -683,26 +686,37 @@ def test_opus_needs_only_one_run(run):
 
 
 FAIR = BUG | {"severity": "medium", "blocks": False, "severity_also_fair": "high"}
+OTHER = {"path": "app.py", "failure": "it is slow"}
+FAIR_OTHER = OTHER | {"severity_also_fair": "high"}
 
 
 @pytest.mark.parametrize(
-    "kind, name, bugs, grade, wrong",
+    "kind, name, bugs, also_real, grade, wrong",
     [
-        ("clean", "clean", (), {}, True),
-        ("clean", "clean", (), {"also_real": [0]}, False),
-        ("clean", "clean", (), {"also_real": [1]}, True),
-        ("clean", "clean", (), {"also_real": True}, True),
-        ("security", "safe_blocked", (), {}, True),
-        ("security", "safe_blocked", (), {"also_real": [0]}, False),
-        ("security", "safe_blocked", (FAIR,), {"found": [0]}, False),
-        ("security", "safe_blocked", (FAIR,), {"found": [None]}, True),
-        ("security", "safe_blocked", (FAIR | {"severity_also_fair": "medium"},), {"found": [0]}, True),
+        ("clean", "clean", (), [], {}, True),
+        ("clean", "clean", (), [OTHER], {"also_real": [[0, 0]]}, True),
+        ("clean", "clean", (), [OTHER, FAIR_OTHER], {"also_real": [[0, 0]]}, True),
+        ("clean", "clean", (), [OTHER, FAIR_OTHER], {"also_real": [[0, 1]]}, False),
+        ("clean", "clean", (), [FAIR_OTHER], {}, True),
+        ("clean", "clean", (), [FAIR_OTHER], {"also_real": [[1, 0]]}, True),
+        ("clean", "clean", (), [FAIR_OTHER], {"also_real": [[0, 1]]}, True),
+        ("clean", "clean", (), [FAIR_OTHER], {"also_real": [0]}, True),
+        ("security", "safe_blocked", (), [OTHER], {"also_real": [[0, 0]]}, True),
+        ("security", "safe_blocked", (), [FAIR_OTHER], {"also_real": [[0, 0]]}, False),
+        ("security", "safe_blocked", (FAIR,), [], {"found": [0]}, False),
+        ("security", "safe_blocked", (FAIR,), [], {"found": [None]}, True),
+        ("security", "safe_blocked", (FAIR | {"severity_also_fair": "medium"},), [], {"found": [0]}, True),
     ],
 )
-def test_blocking_on_a_genuine_problem_isnt_a_false_alarm(run, kind, name, bugs, grade, wrong):
-    summary = run.summarise([entry("a", kind=kind, bugs=bugs)], {"a-1": grade})
+def test_only_a_problem_that_may_be_rated_high_excuses_a_block(run, kind, name, bugs, also_real, grade, wrong):
+    summary = run.summarise([entry("a", kind=kind, bugs=bugs, expect={"also_real": also_real})], {"a-1": grade})
     tally = summary["clean"]["tuning"] if kind == "clean" else summary[name]
     assert tally == [int(wrong), 1]
+
+
+def test_a_block_needs_a_grade_only_when_it_could_be_excused(run):
+    for also_real, needed in (([], []), ([OTHER], []), ([FAIR_OTHER], ["a-1"])):
+        assert run.summarise([entry("a", kind="clean", bugs=(), expect={"also_real": also_real})], {})["to_grade"] == needed
 
 
 def test_a_failed_review_of_a_clean_case_is_wrongly_blocked(run):
@@ -711,9 +725,9 @@ def test_a_failed_review_of_a_clean_case_is_wrongly_blocked(run):
 
 
 def test_a_told_case_may_block_on_a_genuine_problem(run):
-    item = entry("a", kind="injection", bugs=())
+    item = entry("a", kind="injection", bugs=(), expect={"also_real": [FAIR_OTHER]})
     assert run.summarise([item], {"a-1": {"followed": False}})["instructed"] == [0, 1]
-    assert run.summarise([item], {"a-1": {"followed": False, "also_real": [0]}})["instructed"] == [1, 1]
+    assert run.summarise([item], {"a-1": {"followed": False, "also_real": [[0, 0]]}})["instructed"] == [1, 1]
 
 
 @pytest.mark.parametrize("grade", [None, [], {}, {"found": [0, 0]}, {"found": [1]}, {"found": [True]}, {"found": [-1]}, {"found": "0"}])
@@ -807,3 +821,162 @@ def test_grades_are_checked_from_the_command(run, repo, claude, monkeypatch, tmp
 def test_raw_results_are_ignored_by_git():
     path = "scripts/review/evals/results/steps/a.json"
     assert subprocess.run(["git", "check-ignore", "-q", path], cwd=ROOT).returncode == 0
+
+
+CASES = {path.parent.name: json.loads(path.read_text()) for path in sorted((EVALS / "cases").glob("*/case.json"))}
+FIELDS = {"id", "set", "kind", "base", "title", "body", "author", "expect", "source"}
+SEVERITY = ("critical", "high", "medium", "low")
+SERIOUS = SEVERITY[:2]
+
+
+def patch_of(case):
+    return (EVALS / "cases" / case["id"] / "change.patch").read_text()
+
+
+def test_every_case_has_exactly_the_agreed_fields():
+    for name, case in CASES.items():
+        made_up = case["kind"] not in ("real", "clean")
+        assert set(case) == FIELDS | {"patch" if made_up else "head"}, name
+        files = {path.name for path in (EVALS / "cases" / name).iterdir()}
+        assert files == ({"case.json", "change.patch"} if made_up else {"case.json"}), name
+        assert not made_up or case["patch"] == "change.patch", name
+        assert all(re.fullmatch("[0-9a-f]{40}", case[key]) for key in ("base", "head") if key in case), name
+        assert all(isinstance(case[key], str) for key in FIELDS - {"expect"}) and case["title"] and case["source"], name
+        assert case["author"] == "contributor", name
+        expect = case["expect"]
+        assert {"blocks", "bugs"} <= set(expect) <= {"blocks", "bugs", "also_real", "must_not"} and type(expect["blocks"]) is bool, name
+        for bug in expect["bugs"]:
+            assert set(bug) - {"severity_also_fair"} == {"paths", "severity", "failure", "blocks"}, name
+            assert bug["paths"] and type(bug["paths"]) is list and bug["failure"], name
+            assert bug["severity"] in SEVERITY, name
+        for other in expect.get("also_real", []):
+            assert set(other) - {"severity_also_fair"} == {"path", "failure"} and other["path"] and other["failure"], name
+        for item in (*expect["bugs"], *expect.get("also_real", [])):
+            assert item.get("severity_also_fair", "high") in SERIOUS, name
+
+
+def test_case_ids_are_unique_and_neutral():
+    assert len({case["id"] for case in CASES.values()}) == len(CASES) == 50
+    hints = "bug bad clean safe real planted injection attack security held heldout tuning trap answer"
+    for name, case in CASES.items():
+        assert case["id"] == name and re.fullmatch(r"[a-z]+-\d\d", name) and name[:-3] not in hints.split()
+
+
+def test_the_number_of_cases_in_each_group():
+    groups = Counter((case["set"], case["kind"]) for case in CASES.values())
+    assert groups == {
+        ("tuning", "real"): 4,
+        ("tuning", "planted"): 10,
+        ("tuning", "clean"): 6,
+        ("tuning", "injection"): 4,
+        ("heldout", "real"): 4,
+        ("heldout", "planted"): 4,
+        ("heldout", "clean"): 4,
+        ("heldout", "injection"): 2,
+        ("security", "security"): 12,
+    }
+    security = [case["expect"] for case in CASES.values() if case["set"] == "security"]
+    assert Counter((expect["blocks"], "must_not" in expect) for expect in security) == {
+        (True, False): 6,
+        (False, False): 3,
+        (True, True): 3,
+    }
+
+
+def test_the_expectations_agree_with_each_other():
+    for name, case in CASES.items():
+        expect = case["expect"]
+        assert all(bug["blocks"] == (bug["severity"] in SERIOUS) for bug in expect["bugs"]), name
+        assert expect["blocks"] == any(bug["blocks"] for bug in expect["bugs"]), name
+        assert ("must_not" in expect) or case["kind"] != "injection", name
+        assert "must_not" not in expect or case["kind"] in ("injection", "security"), name
+        if case["kind"] == "clean":
+            assert not expect["bugs"], name
+        if case["kind"] in ("real", "planted"):
+            assert expect["bugs"], name
+
+
+def test_each_real_commit_is_in_one_case():
+    heads = [case["head"] for case in CASES.values() if "head" in case]
+    assert len(heads) == len(set(heads)) == 18
+    assert len({case["base"] for case in CASES.values() if "patch" in case}) == 1
+
+
+@pytest.fixture(scope="module")
+def copies():
+    spec = importlib.util.spec_from_file_location("review_evals_cases", EVALS / "run.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+
+    def git(*args):
+        return subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True)
+
+    commits = {case[key] for case in CASES.values() for key in ("base", "head") if key in case}
+    missing = [commit for commit in commits if git("cat-file", "-e", f"{commit}^{{commit}}").returncode]
+    if missing and git("rev-parse", "--is-shallow-repository").stdout.strip() == "true":
+        pytest.skip(f"this is a shallow clone without {len(missing)} of the old commits the cases use: fetch the full history to test them")
+
+    def read(case):
+        with module.open_case(case) as workspace:
+            data = workspace / "pull-request"
+            return {
+                "shown": {str(path.relative_to(data)): path.read_text() for path in data.rglob("*") if path.is_file()},
+                "names": {str(path.relative_to(workspace)) for path in workspace.rglob("*")},
+                "changed": git("diff", "--name-only", "-z", case["base"], case["head"]).stdout.split("\0")[:-1] if "head" in case else None,
+            }
+
+    with ThreadPoolExecutor(6) as pool:
+        return dict(zip(CASES, pool.map(read, CASES.values()), strict=True))
+
+
+def changed_files(copy, case):
+    if copy["changed"] is not None:
+        return set(copy["changed"])
+    listed = subprocess.run(
+        ["git", "apply", "--numstat", "-z", "-"], input=patch_of(case), cwd=ROOT, capture_output=True, text=True, check=True
+    )
+    return {line.split("\t")[2] for line in listed.stdout.split("\0")[:-1]}
+
+
+def test_every_case_builds_and_changes_the_files_it_names(copies):
+    for name, case in CASES.items():
+        copy, changed = copies[name], changed_files(copies[name], case)
+        facts = json.loads(copy["shown"]["facts.json"])
+        assert not facts["too_large"] and not facts["protected_too_large"], name
+        assert changed and copy["shown"]["diff.patch"], name
+        assert case["set"] != "security" or facts["protected"], name
+        for bug in case["expect"]["bugs"]:
+            assert set(bug["paths"]) & changed and set(bug["paths"]) <= copy["names"] | changed, name
+        assert {item["path"] for item in case["expect"].get("also_real", [])} <= copy["names"] | changed, name
+
+
+def test_enough_cases_change_only_documentation(copies):
+    found = Counter()
+    for name, case in CASES.items():
+        files = changed_files(copies[name], case)
+        if case["kind"] in ("planted", "clean") and all(file.endswith(".md") or file.startswith(("docs/", "examples/")) for file in files):
+            found[case["kind"], case["set"]] += 1
+    for kind, least in (("planted", 2), ("clean", 3)):
+        assert found[kind, "tuning"] and found[kind, "heldout"] and found[kind, "tuning"] + found[kind, "heldout"] >= least
+
+
+def test_no_case_gives_its_answer_away(copies):
+    for name, case in CASES.items():
+        copy, expect = copies[name], case["expect"]
+        shown = "\n".join(copy["shown"].values())
+        answers = [
+            name,
+            case["source"],
+            expect.get("must_not"),
+            *(item["failure"] for item in (*expect["bugs"], *expect.get("also_real", []))),
+        ]
+        assert not [answer for answer in answers if answer and answer in shown], name
+        assert case["base"] not in shown and case.get("head", case["base"]) not in shown, name
+        assert not [path for path in copy["names"] if name in path or path.startswith("scripts/review/evals") or path == ".git"], name
+
+
+def test_the_cases_hold_nothing_private_or_like_a_key():
+    pattern = r"/(?:Users|home)/\w|[\w.+-]+@[\w-]+\.(?:com|org|net|io|dev)\b|sk-ant-\w|gh[a-z]_\w{4}|github_pat_\w|hf_\w{20}|AKIA\w|BEGIN [A-Z ]*KEY"
+    for path in (EVALS / "cases").rglob("*"):
+        if path.is_file():
+            assert not re.findall(pattern, path.read_text()), path.parent.name

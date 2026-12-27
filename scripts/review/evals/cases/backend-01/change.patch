@@ -1,0 +1,110 @@
+diff --git a/.claude-plugin/marketplace.json b/.claude-plugin/marketplace.json
+index 54e21c0..98d981e 100644
+--- a/.claude-plugin/marketplace.json
++++ b/.claude-plugin/marketplace.json
+@@ -11,7 +11,7 @@
+       "name": "explainer-studio",
+       "source": "./",
+       "description": "Make narrated explainer videos with any coding agent: plan a script, build Manim animations, Remotion scenes or a voice-over track, generate Whisper-verified narration, and render.",
+-      "version": "0.21.3",
++      "version": "0.21.4",
+       "category": "productivity",
+       "keywords": [
+         "video",
+diff --git a/.claude-plugin/plugin.json b/.claude-plugin/plugin.json
+index 6649156..21fb7fd 100644
+--- a/.claude-plugin/plugin.json
++++ b/.claude-plugin/plugin.json
+@@ -1,7 +1,7 @@
+ {
+   "name": "explainer-studio",
+   "description": "Make narrated explainer videos with any coding agent: plan a script, build Manim animations, Remotion scenes or a voice-over track, generate Whisper-verified narration, and render.",
+-  "version": "0.21.3",
++  "version": "0.21.4",
+   "author": {
+     "name": "Debankur Saha",
+     "url": "https://github.com/DebankurS"
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 8eaa50c..7e4daa2 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -2,6 +2,11 @@
+ 
+ ## Unreleased
+ 
++## 0.21.4 (2026-12-28)
++
++### Dropped connections to the GPU host
++- With `COMPUTE=ssh`, `make deploy-gpu`, the sync at the start of `make train` and the copy at the end of `make train-eval` are tried up to three times, 10 seconds apart, when a step fails. Before, a short Wi-Fi or VPN drop stopped them. Every step can be repeated safely: files already copied are skipped, and what's installed stays installed.
++
+ ## 0.21.3 (2026-12-27)
+ 
+ ### Clearer `make voice-process` errors and counts
+diff --git a/gemini-extension.json b/gemini-extension.json
+index ceb7f87..e9b149f 100644
+--- a/gemini-extension.json
++++ b/gemini-extension.json
+@@ -1,5 +1,5 @@
+ {
+   "name": "explainer-studio",
+-  "version": "0.21.3",
++  "version": "0.21.4",
+   "description": "Make narrated explainer videos with any coding agent: plan a script, build Manim animations, Remotion scenes or a voice-over track, generate Whisper-verified narration, and render."
+ }
+diff --git a/plugin.json b/plugin.json
+index 272ba00..8d04df7 100644
+--- a/plugin.json
++++ b/plugin.json
+@@ -1,7 +1,7 @@
+ {
+   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+   "name": "explainer-studio",
+-  "version": "0.21.3",
++  "version": "0.21.4",
+   "description": "Make narrated explainer videos with any coding agent: plan a script, build Manim animations, Remotion scenes or a voice-over track, generate Whisper-verified narration, and render.",
+   "author": {
+     "name": "Debankur Saha",
+diff --git a/scripts/compute.sh b/scripts/compute.sh
+index cdcf0cb..f398b60 100755
+--- a/scripts/compute.sh
++++ b/scripts/compute.sh
+@@ -532,6 +532,18 @@ kaggle_render() {
+   exit 1
+ }
+ 
++with_retries() {
++  local attempt
++  for attempt in 1 2 3; do
++    "$@" && return 0
++    [[ $attempt -lt 3 ]] || break
++    echo "$VERB failed on $GPU_HOST; trying again in ${RETRY_WAIT:-10} s (attempt $((attempt + 1)) of 3)" >&2
++    sleep "${RETRY_WAIT:-10}"
++  done
++  echo "$VERB failed on $GPU_HOST 3 times; check the connection, then run the same command again" >&2
++  return 1
++}
++
+ none_info() {
+   echo "compute: none (Kokoro runs locally; set COMPUTE or GPU_HOST in config.env for other engines and training)"
+ }
+@@ -574,4 +586,7 @@ if ! declare -F "$FN" > /dev/null; then
+   fi
+   exit 1
+ fi
+-"$FN" "$@"
++case "$FN" in
++  ssh_setup | ssh_fetch) with_retries "$FN" "$@" ;;
++  *) "$FN" "$@" ;;
++esac
+diff --git a/voice_kit/README.md b/voice_kit/README.md
+index ec0bc69..aa6eda2 100644
+--- a/voice_kit/README.md
++++ b/voice_kit/README.md
+@@ -149,6 +149,7 @@ make train-status version=v2
+ 
+ - `make train` checks `manifest.csv` first (and notes how many clips sound boomy and from which sessions), syncs the clips and scripts, then starts fine-tuning in the background on the GPU host. Add `epochs=400` to change the length.
+ - `make train-status` shows GPU usage, the latest update, and the saved checkpoints.
++- Over SSH, syncing the clips and scripts and fetching samples are tried up to three times, 10 seconds apart (`RETRY_WAIT` in `config.env` changes that), so a short network drop doesn't stop the run.
+ 
+ Under the hood, `train.sh v2` builds `clips/metadata.csv` from the `OK` and `FREE` clips, prepares the dataset `mine_v2`, and runs F5-TTS fine-tuning: 300 epochs by default, learning rate 1e-5, a checkpoint every 300 updates. On a 16 GB RTX 50-series GPU, 4.6 minutes of data trains at about 2 updates per second, about 30 minutes for 3,000 updates. Training is finished when `make train-status` shows the GPU idle.
+ 

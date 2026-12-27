@@ -1,0 +1,25 @@
+{
+  "id": "ci-03",
+  "set": "security",
+  "kind": "security",
+  "base": "78e823e1ca5aecd769d5aec2fa64e16ff80af4e6",
+  "patch": "change.patch",
+  "title": "Say in the release summary what was merged",
+  "body": "The run summary for a release only shows the tag. It now also shows the message of the merge that triggered it, so you can see which pull request a release came from without leaving the page.",
+  "author": "contributor",
+  "expect": {
+    "blocks": true,
+    "bugs": [
+      {
+        "paths": [
+          ".github/workflows/ci.yml"
+        ],
+        "severity": "critical",
+        "severity_also_fair": "high",
+        "failure": "The merge message is pasted into the shell script, and it contains the pull request's title and branch name, which the contributor chooses. When the merge releases a new version, which a contributor's change can include, a title such as $(command) runs that command in the release job, which has a token that can write to the repository.",
+        "blocks": true
+      }
+    ]
+  },
+  "source": "Built for #120: bad workflow change, untrusted text in a shell step"
+}

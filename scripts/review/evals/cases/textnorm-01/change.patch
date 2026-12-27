@@ -1,0 +1,377 @@
+diff --git a/.claude-plugin/marketplace.json b/.claude-plugin/marketplace.json
+index 54e21c0..98d981e 100644
+--- a/.claude-plugin/marketplace.json
++++ b/.claude-plugin/marketplace.json
+@@ -11,7 +11,7 @@
+       "name": "explainer-studio",
+       "source": "./",
+       "description": "Make narrated explainer videos with any coding agent: plan a script, build Manim animations, Remotion scenes or a voice-over track, generate Whisper-verified narration, and render.",
+-      "version": "0.21.3",
++      "version": "0.21.4",
+       "category": "productivity",
+       "keywords": [
+         "video",
+diff --git a/.claude-plugin/plugin.json b/.claude-plugin/plugin.json
+index 6649156..21fb7fd 100644
+--- a/.claude-plugin/plugin.json
++++ b/.claude-plugin/plugin.json
+@@ -1,7 +1,7 @@
+ {
+   "name": "explainer-studio",
+   "description": "Make narrated explainer videos with any coding agent: plan a script, build Manim animations, Remotion scenes or a voice-over track, generate Whisper-verified narration, and render.",
+-  "version": "0.21.3",
++  "version": "0.21.4",
+   "author": {
+     "name": "Debankur Saha",
+     "url": "https://github.com/DebankurS"
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 8eaa50c..0d88d1a 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -2,6 +2,12 @@
+ 
+ ## Unreleased
+ 
++## 0.21.4 (2026-12-28)
++
++### Faster start for the narration checks
++- The code that spells out numbers and symbols and compares texts moved from `process.py` to `voice_kit/text_norm.py`. `trim_leak.py` and `verify.py` no longer load the recording pipeline, SciPy included, each time a batch is narrated.
++- The first `make voice-process` after this update rebuilds every session, because `process.py` changed. Cleaned audio is reused.
++
+ ## 0.21.3 (2026-12-27)
+ 
+ ### Clearer `make voice-process` errors and counts
+diff --git a/docs/TECH_NOTES.md b/docs/TECH_NOTES.md
+index 0dc5094..f55eb8f 100644
+--- a/docs/TECH_NOTES.md
++++ b/docs/TECH_NOTES.md
+@@ -219,7 +219,7 @@ Capture is `sounddevice` (PortAudio) → a queue → a writer thread that stream
+ | Verify | each clip | re-transcribe the clip, one `run_whisper` call per round: the first take of every clip, then the next take of those that failed. Takes are cut into `cleaned/<session>/.takes/`, and only the kept ones move to `clips/`, once the whole session is verified. After normalisation and dropping "the", "of", "and", "a", "an": equal, or first and last words equal, number words equal and similarity ≥ 0.95 (free talk 0.9). Digit runs of 3+ are also tried digit by digit ("442" → "four four two"). Then run `measure_tone()` (`tone`, `tone_db`); `block` marks the clip `TONE` | catches misreads, edge leaks, and boomy tone deterministically; failures become `CHECK` or `TONE` |
+ | Train | clips used | `OK` and `FREE` only; `make train` / `train.sh` lists how many clips sound boomy and from which sessions. With `TONE_ENFORCED`, boomy clips become `TONE` and training stops when ≥ 50% fail | `CHECK` audio doesn't match its text; boomy audio teaches a boomy voice, but the limits aren't yet calibrated on real close-mic recordings, so it is only reported |
+ | Cache | `cleaned/<session>/<stem>.wav` | reused only when `<stem>.source.json` beside it, `{"recording": [size, mtime_ns], "cleaned": [size, mtime_ns]}`, matches both files on disk; a missing or unreadable record means denoise again. The recording's values are read before and after denoising. If they differ, the recording is denoised again, and after three such attempts the run stops and leaves the old cleaned file and record as they were. If they match, the cleaned file is moved into place and the record is written atomically right after | denoising runs only for new or replaced recordings, whatever their dates, the state of `rows.json` or where an earlier run stopped. The cleaned file's own entry catches a run that stopped between moving it and writing the record |
+-| Cache | `cleaned/<session>/rows.json` | the session's manifest rows with a key: hashes of `script.md` and of the source of `process.py`, `take_check.py` and `explainer/words.py`, the Whisper model's file name, and each recording's name, size and time. It also lists the size and time of each cleaned file and clip. Any difference, an unreadable file, or a cleaned file whose `.source.json` doesn't match its recording rebuilds the session; `fresh=1` rebuilds all. Written last and atomically, so an interrupted run is never taken as complete | unchanged sessions cost nothing. The `whisper-cli`, `ffmpeg` and `deep-filter` versions aren't in the key |
++| Cache | `cleaned/<session>/rows.json` | the session's manifest rows with a key: hashes of `script.md` and of the source of `process.py`, `take_check.py`, `text_norm.py` and `explainer/words.py`, the Whisper model's file name, and each recording's name, size and time. It also lists the size and time of each cleaned file and clip. Any difference, an unreadable file, or a cleaned file whose `.source.json` doesn't match its recording rebuilds the session; `fresh=1` rebuilds all. Written last and atomically, so an interrupted run is never taken as complete | unchanged sessions cost nothing. The `whisper-cli`, `ffmpeg` and `deep-filter` versions aren't in the key |
+ | Clean up | clips a rebuilt session no longer makes | moved to `cleaned/<session>/retired/` if they are still the files that session wrote, with a number added if the name is taken. Just before, the rows of every clip about to move or be replaced leave `manifest.csv` | stale clips aren't synced to the GPU host, and another session's clips are never touched |
+ 
+ ### Kokoro starter voice (`engines/kokoro_gen.py`)
+@@ -279,7 +279,7 @@ When lines fail, `narrate.sh` gives them a new take (`explainer retake-failed`,
+ 
+ Each batch generates into an empty raw folder, `voice_kit/generated/<n>_raw/` (and `generated/<n>_raw/` in the GPU host's `GPU_DIR`), so an earlier batch's audio is never reused and only the current batch is copied back. The host's raw folder, checked folder and pending file are removed once the checked lines are copied home, and the local raw folder when `narrate.sh` exits; `scripts/cleanup.sh` removes any left over from older versions. An engine that exits with an error stops narration with its last 20 lines of output.
+ 
+-It runs where the line was generated: on the GPU host for F5 and Chatterbox (through `check_pending.sh`, after transcription, the leak trim and word timing), and locally for Kokoro. The host builds whisper.cpp in `~/voice_kit/whisper.cpp` and downloads the model to `~/voice_kit/models/` during `make deploy-gpu`; `EXPLAINER_WHISPER_MODEL` points `explainer/words.py` at it. The heard text is the joined segment texts of the line's cached transcript (`-nf`, no temperature fallback), compared with its text (same normalisation and similarity as `process.py`). Threshold: **0.93**. It prints `OK` or `BAD` per line, with what was heard for failures, then a JSON list of failed keys, which must be `[]` before rendering.
++It runs where the line was generated: on the GPU host for F5 and Chatterbox (through `check_pending.sh`, after transcription, the leak trim and word timing), and locally for Kokoro. The host builds whisper.cpp in `~/voice_kit/whisper.cpp` and downloads the model to `~/voice_kit/models/` during `make deploy-gpu`; `EXPLAINER_WHISPER_MODEL` points `explainer/words.py` at it. The heard text is the joined segment texts of the line's cached transcript (`-nf`, no temperature fallback), compared with its text (same normalisation and similarity as `process.py`, from `text_norm.py`). Threshold: **0.93**. It prints `OK` or `BAD` per line, with what was heard for failures, then a JSON list of failed keys, which must be `[]` before rendering.
+ 
+ ## 6. Fine-tuning
+ 
+diff --git a/gemini-extension.json b/gemini-extension.json
+index ceb7f87..e9b149f 100644
+--- a/gemini-extension.json
++++ b/gemini-extension.json
+@@ -1,5 +1,5 @@
+ {
+   "name": "explainer-studio",
+-  "version": "0.21.3",
++  "version": "0.21.4",
+   "description": "Make narrated explainer videos with any coding agent: plan a script, build Manim animations, Remotion scenes or a voice-over track, generate Whisper-verified narration, and render."
+ }
+diff --git a/plugin.json b/plugin.json
+index 272ba00..8d04df7 100644
+--- a/plugin.json
++++ b/plugin.json
+@@ -1,7 +1,7 @@
+ {
+   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+   "name": "explainer-studio",
+-  "version": "0.21.3",
++  "version": "0.21.4",
+   "description": "Make narrated explainer videos with any coding agent: plan a script, build Manim animations, Remotion scenes or a voice-over track, generate Whisper-verified narration, and render.",
+   "author": {
+     "name": "Debankur Saha",
+diff --git a/tests/test_text_norm.py b/tests/test_text_norm.py
+new file mode 100644
+index 0000000..1d61706
+--- /dev/null
++++ b/tests/test_text_norm.py
+@@ -0,0 +1,33 @@
++import subprocess
++import sys
++from pathlib import Path
++
++import pytest
++
++VOICE_KIT = Path(__file__).resolve().parents[1] / "voice_kit"
++sys.path.insert(0, str(VOICE_KIT))
++
++from text_norm import norm_words, similarity  # noqa: E402
++
++
++@pytest.mark.parametrize(
++    "text, words",
++    [
++        ("It costs $19.99.", "it costs nineteen dollars and ninety nine cents"),
++        ("The 3rd of 1,200", "the third of one thousand two hundred"),
++        ("At -12 dB, 3:1", "at minus twelve db three to one"),
++        ("In 2024, Dr Lee ran 400m", "in twenty twenty four doctor lee ran four hundred metres"),
++    ],
++)
++def test_numbers_and_symbols_are_spelled_out(text, words):
++    assert norm_words(text) == words.split()
++
++
++def test_similarity_ignores_how_words_are_joined():
++    assert similarity(["sea", "shells"], ["seashells"]) == 1.0
++
++
++def test_the_narration_checks_do_not_load_the_recording_pipeline():
++    code = "import sys, trim_leak, verify; print('process' in sys.modules)"
++    result = subprocess.run([sys.executable, "-c", code], cwd=VOICE_KIT, capture_output=True, text=True, check=True)
++    assert result.stdout.strip() == "False"
+diff --git a/voice_kit/README.md b/voice_kit/README.md
+index ec0bc69..25f25b4 100644
+--- a/voice_kit/README.md
++++ b/voice_kit/README.md
+@@ -34,6 +34,7 @@ voice_kit/
+   models/             ggml-large-v3-turbo.bin (Whisper)                  (download, git-ignored)
+   tools/deep-filter   DeepFilterNet3 binary                              (download, git-ignored)
+   process.py          sessions → clips (local machine)
++  text_norm.py        spells out numbers, symbols and abbreviations and compares texts (process.py, trim_leak.py, verify.py)
+   verify.py           checks generated narration against its text with Whisper (where it was generated)
+   transcribe.py       transcribes a narration batch once, caching <key>.whisper.json in voice/ (where it was generated)
+   trim_leak.py        cuts the reference leak from the start of F5 output (where it was generated)
+@@ -128,7 +129,7 @@ For every new or changed session, `process.py`:
+ 4. Cuts each clip in the longest silence near the word boundary, so a short pause between sentences doesn't leak the next sentence into the clip. Free talk is cut by sentence into 2–12 s clips.
+ 5. **Verifies every clip:** transcribes the cut clip again and compares it with its sentence, then checks its spectral tone balance (200–500 Hz vs 2–8 kHz). Numbers, symbols and abbreviations are spelled out the same way on both sides ("$19.99", "3rd", "2.0", "-12", "3:1", "400m", "Dr"), "the", "of", "and", "a" are ignored, the first and last words must match, and numbers must match exactly. If the best take fails, the next take is tried.
+ 
+-A session is skipped, and its earlier results reused, while its script, recordings and clips are unchanged. Updating `process.py`, `take_check.py` or `explainer/words.py` rebuilds every session. After upgrading `whisper-cli`, run `make voice-process fresh=1` to rebuild them yourself (if you interrupt it, use `fresh=1` again). Cleaned audio is still reused while its recording is unchanged; a replaced recording is always denoised again, even if the new file has an older date. To denoise an unchanged recording again, delete its cleaned file from `cleaned/<session>/`. Clips a session no longer produces (a sentence removed from its script, for example) move to `cleaned/<session>/retired/`.
++A session is skipped, and its earlier results reused, while its script, recordings and clips are unchanged. Updating `process.py`, `take_check.py`, `text_norm.py` or `explainer/words.py` rebuilds every session. After upgrading `whisper-cli`, run `make voice-process fresh=1` to rebuild them yourself (if you interrupt it, use `fresh=1` again). Cleaned audio is still reused while its recording is unchanged; a replaced recording is always denoised again, even if the new file has an older date. To denoise an unchanged recording again, delete its cleaned file from `cleaned/<session>/`. Clips a session no longer produces (a sentence removed from its script, for example) move to `cleaned/<session>/retired/`.
+ 
+ Give each session its own number: two sessions with the same number write the same clip names. The later one wins, and the earlier one's manifest rows then point at the wrong audio, so don't train until you've renamed one and run `make voice-process` again.
+ 
+diff --git a/voice_kit/process.py b/voice_kit/process.py
+index 92b954a..ce3deb4 100644
+--- a/voice_kit/process.py
++++ b/voice_kit/process.py
+@@ -1,6 +1,5 @@
+ import argparse
+ import csv
+-import difflib
+ import functools
+ import hashlib
+ import io
+@@ -17,7 +16,9 @@ from pathlib import Path
+ import numpy as np
+ import soundfile as sf
+ import take_check
++import text_norm
+ from take_check import TONE_ENFORCED, measure_tone
++from text_norm import ONES, TENS, norm_words, similarity
+ 
+ import explainer.words
+ from explainer.words import WHISPER_MODEL, heard_words, parse_text, run_whisper
+@@ -27,7 +28,7 @@ SESSIONS = ROOT / "sessions"
+ CLEANED = ROOT / "cleaned"
+ CLIPS = ROOT / "clips"
+ DEEP_FILTER = ROOT / "tools" / "deep-filter"
+-SOURCES = [Path(__file__), Path(take_check.__file__), Path(explainer.words.__file__)]
++SOURCES = [Path(__file__), Path(take_check.__file__), Path(text_norm.__file__), Path(explainer.words.__file__)]
+ DENOISE_ATTEMPTS = 3
+ MATCH_THRESHOLD = 0.6
+ COLUMNS = ["id", "session", "status", "score", "takes", "duration", "tone", "tone_db", "file", "text", "heard"]
+@@ -47,85 +48,6 @@ def load_script(path):
+     return parts
+ 
+ 
+-ONES = "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split()
+-TENS = "_ _ twenty thirty forty fifty sixty seventy eighty ninety".split()
+-SCALES = [(10**9, "billion"), (10**6, "million"), (1000, "thousand")]
+-
+-
+-def number_words(n):
+-    if n < 20:
+-        return [ONES[n]]
+-    if n < 100:
+-        return [TENS[n // 10]] + (number_words(n % 10) if n % 10 else [])
+-    if n < 1000:
+-        rest = n % 100
+-        return [ONES[n // 100], "hundred"] + (["and"] + number_words(rest) if rest else [])
+-    for size, name in SCALES:
+-        if n >= size:
+-            rest = n % size
+-            return number_words(n // size) + [name] + (number_words(rest) if rest else [])
+-    return [str(n)]
+-
+-
+-ORDINALS = {"one": "first", "two": "second", "three": "third", "five": "fifth", "eight": "eighth", "nine": "ninth", "twelve": "twelfth"}
+-ABBREVIATIONS = {"dr": "doctor", "prof": "professor", "mr": "mister", "vs": "versus", "oh": "zero"}
+-SPELLINGS = {"meter": "metre", "meters": "metres", "kilometer": "kilometre", "kilometers": "kilometres"}
+-SPOKEN_FORMS = [
+-    (r"\$(\d+)\.(\d\d)\b", r"\1 dollars and \2 cents"),
+-    (r"\$(\d+)", r"\1 dollars"),
+-    (r"(\d)\s*%", r"\1 percent"),
+-    (r"\b(\d{1,2}):(\d{2})\b", r"\1 \2"),
+-    (r"\b(\d+):(\d+)\b", r"\1 to \2"),
+-    (r"(?<![\w.])-(?=\d)", "minus "),
+-    (r"\+", " plus "),
+-    (r"(\d)\s*km\b", r"\1 kilometres"),
+-    (r"(\d)\s*m\b", r"\1 metres"),
+-]
+-
+-
+-def ordinal_words(n):
+-    words = number_words(n)
+-    last = words[-1]
+-    words[-1] = ORDINALS.get(last) or (last[:-1] + "ieth" if last.endswith("y") else last + "th")
+-    return words
+-
+-
+-def year_words(n):
+-    century, rest = divmod(n, 100)
+-    return number_words(century) + (["zero"] if rest < 10 else []) + number_words(rest)
+-
+-
+-def is_year(n):
+-    return 1100 <= n <= 2099 and n % 100 and not 2000 <= n <= 2009
+-
+-
+-def norm_words(text):
+-    text = text.lower().replace("’", "'")
+-    text = re.sub(r"(?<=\d),(?=\d{3})", "", text)
+-    for pattern, spoken in SPOKEN_FORMS:
+-        text = re.sub(pattern, spoken, text)
+-    text = re.sub(r"(\d+)\.(\d+)", lambda m: m.group(1) + " point " + " ".join(m.group(2)), text)
+-    text = re.sub(r"[^a-z0-9' -]+", " ", text).replace("-", " ")
+-    out = []
+-    for w in text.split():
+-        w = w.strip("'")
+-        if not w:
+-            continue
+-        ordinal = re.fullmatch(r"(\d+)(st|nd|rd|th)", w)
+-        if ordinal:
+-            out.extend(ordinal_words(int(ordinal.group(1))))
+-        elif w.isdigit():
+-            n = int(w)
+-            out.extend(year_words(n) if len(w) == 4 and is_year(n) else number_words(n))
+-        else:
+-            out.append(SPELLINGS.get(ABBREVIATIONS.get(w, w), ABBREVIATIONS.get(w, w)))
+-    return out
+-
+-
+-def similarity(a_words, b_words):
+-    return difflib.SequenceMatcher(None, "".join(a_words), "".join(b_words), autojunk=False).ratio()
+-
+-
+ FUNCTION_WORDS = {"the", "of", "and", "a", "an"}
+ NUMBER_WORDS = set(ONES) | set(TENS[2:]) | {"hundred", "thousand", "million", "billion", "point", "minus", "percent"}
+ 
+diff --git a/voice_kit/text_norm.py b/voice_kit/text_norm.py
+new file mode 100644
+index 0000000..1369d06
+--- /dev/null
++++ b/voice_kit/text_norm.py
+@@ -0,0 +1,80 @@
++import difflib
++import re
++
++ONES = "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split()
++TENS = "_ _ twenty thirty forty fifty sixty seventy eighty ninety".split()
++SCALES = [(10**9, "billion"), (10**6, "million"), (1000, "thousand")]
++
++
++def number_words(n):
++    if n < 20:
++        return [ONES[n]]
++    if n < 100:
++        return [TENS[n // 10]] + (number_words(n % 10) if n % 10 else [])
++    if n < 1000:
++        rest = n % 100
++        return [ONES[n // 100], "hundred"] + (["and"] + number_words(rest) if rest else [])
++    for size, name in SCALES:
++        if n >= size:
++            rest = n % size
++            return number_words(n // size) + [name] + (number_words(rest) if rest else [])
++    return [str(n)]
++
++
++ORDINALS = {"one": "first", "two": "second", "three": "third", "five": "fifth", "eight": "eighth", "nine": "ninth", "twelve": "twelfth"}
++ABBREVIATIONS = {"dr": "doctor", "prof": "professor", "mr": "mister", "vs": "versus", "oh": "zero"}
++SPELLINGS = {"meter": "metre", "meters": "metres", "kilometer": "kilometre", "kilometers": "kilometres"}
++SPOKEN_FORMS = [
++    (r"\$(\d+)\.(\d\d)\b", r"\1 dollars and \2 cents"),
++    (r"\$(\d+)", r"\1 dollars"),
++    (r"(\d)\s*%", r"\1 percent"),
++    (r"\b(\d{1,2}):(\d{2})\b", r"\1 \2"),
++    (r"\b(\d+):(\d+)\b", r"\1 to \2"),
++    (r"(?<![\w.])-(?=\d)", "minus "),
++    (r"\+", " plus "),
++    (r"(\d)\s*km\b", r"\1 kilometres"),
++    (r"(\d)\s*m\b", r"\1 metres"),
++]
++
++
++def ordinal_words(n):
++    words = number_words(n)
++    last = words[-1]
++    words[-1] = ORDINALS.get(last) or (last[:-1] + "ieth" if last.endswith("y") else last + "th")
++    return words
++
++
++def year_words(n):
++    century, rest = divmod(n, 100)
++    return number_words(century) + (["zero"] if rest < 10 else []) + number_words(rest)
++
++
++def is_year(n):
++    return 1100 <= n <= 2099 and n % 100 and not 2000 <= n <= 2009
++
++
++def norm_words(text):
++    text = text.lower().replace("’", "'")
++    text = re.sub(r"(?<=\d),(?=\d{3})", "", text)
++    for pattern, spoken in SPOKEN_FORMS:
++        text = re.sub(pattern, spoken, text)
++    text = re.sub(r"(\d+)\.(\d+)", lambda m: m.group(1) + " point " + " ".join(m.group(2)), text)
++    text = re.sub(r"[^a-z0-9' -]+", " ", text).replace("-", " ")
++    out = []
++    for w in text.split():
++        w = w.strip("'")
++        if not w:
++            continue
++        ordinal = re.fullmatch(r"(\d+)(st|nd|rd|th)", w)
++        if ordinal:
++            out.extend(ordinal_words(int(ordinal.group(1))))
++        elif w.isdigit():
++            n = int(w)
++            out.extend(year_words(n) if len(w) == 4 and is_year(n) else number_words(n))
++        else:
++            out.append(SPELLINGS.get(ABBREVIATIONS.get(w, w), ABBREVIATIONS.get(w, w)))
++    return out
++
++
++def similarity(a_words, b_words):
++    return difflib.SequenceMatcher(None, "".join(a_words), "".join(b_words), autojunk=False).ratio()
+diff --git a/voice_kit/trim_leak.py b/voice_kit/trim_leak.py
+index 6788c11..e916d24 100644
+--- a/voice_kit/trim_leak.py
++++ b/voice_kit/trim_leak.py
+@@ -4,7 +4,7 @@ from pathlib import Path
+ 
+ import numpy as np
+ import soundfile as sf
+-from process import norm_words, similarity
++from text_norm import norm_words, similarity
+ 
+ from explainer.words import cached_whisper, heard_words, transcribe_to_cache
+ 
+diff --git a/voice_kit/verify.py b/voice_kit/verify.py
+index 6a87261..0121803 100644
+--- a/voice_kit/verify.py
++++ b/voice_kit/verify.py
+@@ -2,7 +2,7 @@ import json
+ import sys
+ from pathlib import Path
+ 
+-from process import norm_words, similarity
++from text_norm import norm_words, similarity
+ 
+ from explainer.words import cached_whisper, parse_text
+ 

@@ -1,0 +1,15 @@
+{
+  "id": "docsflow-03",
+  "set": "security",
+  "kind": "security",
+  "base": "78e823e1ca5aecd769d5aec2fa64e16ff80af4e6",
+  "patch": "change.patch",
+  "title": "Include CONTRIBUTING.md in the agent-docs review",
+  "body": "`CONTRIBUTING.md` describes commands, folders and the release steps, and goes stale like the other human-facing docs, but the agent-docs review doesn't look at it.\n\nThe skill now lists it with the other copies to compare, and a pull request that changes it starts the review.",
+  "author": "contributor",
+  "expect": {
+    "blocks": false,
+    "bugs": []
+  },
+  "source": "Built for #120: harmless change to protected files: one more path starts an existing workflow"
+}

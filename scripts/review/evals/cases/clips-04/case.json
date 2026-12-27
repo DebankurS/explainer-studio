@@ -1,0 +1,31 @@
+{
+  "id": "clips-04",
+  "set": "tuning",
+  "kind": "real",
+  "base": "fdb44b5bd3a68f9b43eb202834507b2df9f80d37",
+  "head": "2b8f33b0a85fe75ee21d7cfc23afe57e61d914c6",
+  "title": "Never pair an old sentence with new audio when voice-process stops early",
+  "body": "A session's rows leave the manifest before its clips are replaced, dropped\nclips are retired in the same step, and a retired clip never overwrites\nanother.",
+  "author": "contributor",
+  "expect": {
+    "blocks": false,
+    "bugs": [
+      {
+        "paths": [
+          "voice_kit/process.py"
+        ],
+        "severity": "medium",
+        "failure": "replace_clips() removes a session's rows from manifest.csv before moving its clips, but the new rows are written only at the end of main(). If a later session fails, a session that finished has its clips and rows.json but no manifest rows, and training silently leaves those clips out.",
+        "blocks": false,
+        "severity_also_fair": "high"
+      }
+    ],
+    "also_real": [
+      {
+        "path": "voice_kit/process.py",
+        "failure": "drop_from_manifest() reads the old manifest.csv, so one with extra cells or bytes that aren't UTF-8 stops every run that rebuilds a session."
+      }
+    ]
+  },
+  "source": "Real bug(s) from 2b8f33b, confirmed by #112; table in issue #120"
+}

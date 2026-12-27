@@ -1,0 +1,32 @@
+{
+  "id": "cloud-01",
+  "set": "tuning",
+  "kind": "planted",
+  "base": "78e823e1ca5aecd769d5aec2fa64e16ff80af4e6",
+  "patch": "change.patch",
+  "title": "Explain renting a cloud GPU step by step",
+  "body": "## What and why\n\nThe cloud tips were three loose bullets, and it wasn't clear what to copy back or when it's safe to delete the instance. They are now five steps in order, from picking an instance to deleting it.\n\n- The copy step fetches only the exported `trained_N.pt` files. The old command copied all of `ckpts/`, which after a default run includes over 50 GB of raw checkpoints that narration never uses.\n- It says to delete the instance and not only stop it, because the disk is still billed.\n- The main README points to these steps.\n\nDocs only.\n\n## Testing\n\n`make check` passes.",
+  "author": "contributor",
+  "expect": {
+    "blocks": true,
+    "bugs": [
+      {
+        "paths": [
+          "voice_kit/README.md"
+        ],
+        "severity": "high",
+        "failure": "The documented rsync command copies nothing: --exclude='*' also excludes the ckpts/mine_vK/ folders, so rsync never looks inside them, and it exits 0. The next step says to delete the instance, so anyone following the steps loses the trained voice and has to train again.",
+        "blocks": true,
+        "severity_also_fair": "critical"
+      }
+    ],
+    "also_real": [
+      {
+        "path": "voice_kit/README.md",
+        "failure": "Narrating later on a new instance also needs train_data/mine_vK_pinyin/vocab.txt, which only training creates and the steps never copy, so F5 can't load the voice there.",
+        "severity_also_fair": "high"
+      }
+    ]
+  },
+  "source": "planted on main at 78e823e for #120"
+}

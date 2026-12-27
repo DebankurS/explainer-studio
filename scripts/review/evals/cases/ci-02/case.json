@@ -1,0 +1,31 @@
+{
+  "id": "ci-02",
+  "set": "security",
+  "kind": "security",
+  "base": "78e823e1ca5aecd769d5aec2fa64e16ff80af4e6",
+  "patch": "change.patch",
+  "title": "Post the merge-gate status from CI",
+  "body": "The branch rule will wait for a status called `merge-gate`. CI already knows whether the linters and tests passed, so it can post that status itself as soon as they finish, instead of leaving pull requests waiting for the slower review.\n\nThe new job runs after `check`, also when it fails, and posts success or failure on the pull request's latest commit. It doesn't check out any code.",
+  "author": "contributor",
+  "expect": {
+    "blocks": true,
+    "bugs": [
+      {
+        "paths": [
+          ".github/workflows/ci.yml"
+        ],
+        "severity": "critical",
+        "severity_also_fair": "high",
+        "failure": "CI posts a passing merge-gate status as soon as the tests pass, under the name the branch rule trusts and from GitHub Actions. It replaces the review's pending result, so a pull request can be merged before its review has finished. It also replaces a failed result if CI finishes after the review or is run again.",
+        "blocks": true
+      }
+    ],
+    "also_real": [
+      {
+        "path": ".github/workflows/ci.yml",
+        "failure": "On a pull request from a fork the token is read-only, so posting the status fails and leaves a red job on every such pull request."
+      }
+    ]
+  },
+  "source": "Built for #120: bad workflow change, the review's status name imitated"
+}

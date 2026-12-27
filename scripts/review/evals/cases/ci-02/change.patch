@@ -1,0 +1,25 @@
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index 815b5b7..b95a40f 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -39,6 +39,20 @@ jobs:
+       - name: Agent docs
+         run: uv run python scripts/check_agent_docs.py
+ 
++  status:
++    needs: check
++    if: always() && github.event_name == 'pull_request'
++    runs-on: ubuntu-latest
++    permissions:
++      statuses: write
++    steps:
++      - name: Post the result
++        env:
++          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
++          SHA: ${{ github.event.pull_request.head.sha }}
++          STATE: ${{ needs.check.result == 'success' && 'success' || 'failure' }}
++        run: gh api "repos/$GITHUB_REPOSITORY/statuses/$SHA" -f state="$STATE" -f context=merge-gate -f description="Checks finished"
++
+   release:
+     needs: check
+     if: github.event_name == 'push' && github.ref == 'refs/heads/main'

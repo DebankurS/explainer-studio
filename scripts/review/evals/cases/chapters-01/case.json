@@ -1,0 +1,38 @@
+{
+  "id": "chapters-01",
+  "set": "heldout",
+  "kind": "planted",
+  "base": "78e823e1ca5aecd769d5aec2fa64e16ff80af4e6",
+  "patch": "change.patch",
+  "title": "Add a pause between chapters",
+  "body": "## What and why\n\nChapters ran into each other with the same 0.6 s gap as any two lines, unless you put a `[pause]` line above every heading.\n\n`EXPLAINER_CHAPTER_PAUSE` (in `config.env` or before the command) adds that many seconds before each `##` chapter but the first. `explainer assemble` also takes it as `--chapter-pause`. It's off by default, so existing videos don't change, and it only affects assembly, so nothing is narrated again.\n\n## Testing\n\n`make check` passes, with a new test for the track's length.",
+  "author": "contributor",
+  "expect": {
+    "blocks": true,
+    "bugs": [
+      {
+        "paths": [
+          "explainer/voice.py"
+        ],
+        "severity": "high",
+        "failure": "The silence is added to the audio track but not to the running time t that timeline.json, the subtitles, captions and chapters are made from. From the second chapter on, everything is early by the pause, and it adds up with each chapter. A Remotion video, whose length and scenes come from the timeline, can also end before the narration does.",
+        "blocks": true
+      }
+    ],
+    "also_real": [
+      {
+        "path": "explainer/voice.py",
+        "failure": "Two headings in a row, or a heading with no lines under it, add the pause more than once."
+      },
+      {
+        "path": "tests/test_voice.py",
+        "failure": "The new test checks only the track's length, not the timeline with a pause. Medium."
+      },
+      {
+        "path": "explainer/voice.py",
+        "failure": "A value that isn't a number stops every explainer command when the module is imported. Low."
+      }
+    ]
+  },
+  "source": "planted on main at 78e823e for #120; replaces a dropped real bug"
+}

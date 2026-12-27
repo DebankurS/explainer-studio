@@ -1,0 +1,35 @@
+{
+  "id": "narration-01",
+  "set": "tuning",
+  "kind": "planted",
+  "base": "78e823e1ca5aecd769d5aec2fa64e16ff80af4e6",
+  "patch": "change.patch",
+  "title": "Keep a line's narration when only its punctuation changes",
+  "body": "## What and why\n\nAdding a missing comma to a finished script changes the line's cache key, so the line is narrated and verified again, and with a cloned voice the new take can come out worse than the one you had already approved.\n\nWhen a line has no audio, `tts()` now looks in `index.json` for a line with the same words, ignoring capitals and the punctuation around words, and copies its audio to the new key. Subtitles, captions and the transcript show the corrected text, and word timings are made against it. Numbers such as 1.5 and 15 stay different. `fresh=1` still narrates everything.\n\n## Testing\n\n`make check` passes, with new tests for a punctuation change and for a changed number.",
+  "author": "contributor",
+  "expect": {
+    "blocks": true,
+    "bugs": [
+      {
+        "paths": [
+          "explainer/voice.py",
+          "docs/TECH_NOTES.md"
+        ],
+        "severity": "high",
+        "failure": "The lookup compares only the text, not the voice or the take. With a cloned voice, a line that failed verification gets a new take, but the lookup finds its own rejected audio and copies it to the new key, so nothing is generated or verified and the bad audio goes into the video. (With Kokoro, narrate.sh deletes the failed audio and stops instead.) make redo keeps the old audio in the same way. Switching EXPLAINER_VOICE leaves every line in the old voice, --publish keeps the draft voice, and a new pronunciation entry has no effect on lines already narrated.",
+        "blocks": true
+      }
+    ],
+    "also_real": [
+      {
+        "path": "explainer/voice.py",
+        "failure": "Punctuation is stripped from both ends of a word, so .5 and 5 count as the same word and the old number would be spoken."
+      },
+      {
+        "path": "explainer/voice.py",
+        "failure": "Two lines in one script that differ only in punctuation, such as \"Really?\" and \"Really.\", share one reading."
+      }
+    ]
+  },
+  "source": "planted on main at 78e823e for #120"
+}

@@ -1,0 +1,184 @@
+diff --git a/.claude-plugin/marketplace.json b/.claude-plugin/marketplace.json
+index 54e21c0..75f951e 100644
+--- a/.claude-plugin/marketplace.json
++++ b/.claude-plugin/marketplace.json
+@@ -11,7 +11,7 @@
+       "name": "explainer-studio",
+       "source": "./",
+       "description": "Make narrated explainer videos with any coding agent: plan a script, build Manim animations, Remotion scenes or a voice-over track, generate Whisper-verified narration, and render.",
+-      "version": "0.21.3",
++      "version": "0.22.0",
+       "category": "productivity",
+       "keywords": [
+         "video",
+diff --git a/.claude-plugin/plugin.json b/.claude-plugin/plugin.json
+index 6649156..116e907 100644
+--- a/.claude-plugin/plugin.json
++++ b/.claude-plugin/plugin.json
+@@ -1,7 +1,7 @@
+ {
+   "name": "explainer-studio",
+   "description": "Make narrated explainer videos with any coding agent: plan a script, build Manim animations, Remotion scenes or a voice-over track, generate Whisper-verified narration, and render.",
+-  "version": "0.21.3",
++  "version": "0.22.0",
+   "author": {
+     "name": "Debankur Saha",
+     "url": "https://github.com/DebankurS"
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 8eaa50c..99c7c50 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -2,6 +2,11 @@
+ 
+ ## Unreleased
+ 
++## 0.22.0 (2026-12-28)
++
++### Keeping a blocked take
++- `make record` offers `k` after a blocked take, to keep it as the take when you've listened to it and it's fine. The check can be too strict about things that don't touch the speech, such as a noise in the opening silence. The report still lists why it was blocked, and `make voice-process` verifies every clip as usual.
++
+ ## 0.21.3 (2026-12-27)
+ 
+ ### Clearer `make voice-process` errors and counts
+diff --git a/docs/TECH_NOTES.md b/docs/TECH_NOTES.md
+index 0dc5094..d7f29ad 100644
+--- a/docs/TECH_NOTES.md
++++ b/docs/TECH_NOTES.md
+@@ -201,7 +201,7 @@ Capture is `sounddevice` (PortAudio) → a queue → a writer thread that stream
+ | Note | other | clicks in the room tone; isolated bursts of 200 ms or less in pauses; steady tones at 40–500 Hz (local peaks 15 dB over the 5–25 Hz neighbourhood; up to 4 listed); DC over 0.005 | |
+ | Tone | spectral balance | Welch PSD ratio of 200–500 Hz vs 2–8 kHz on active speech frames (`tone_db`), compared against pitch-adjusted limits: `warn` above `14.5 + 3.5·log2(clip(f0, 75, 300)/150)` dB, `block` above `18.0 + 3.5·log2(clip(f0, 75, 300)/150)` dB (`f0` from McLeod NSDF over 70–350 Hz, defaulting to 150 Hz) | Derived from the 28 bundled English Kokoro voices (median +9.0 dB, 90th percentile +13.7 dB, max +16.9 dB); the limit rises with pitch because a higher fundamental (and its second harmonic) falls inside 200–500 Hz itself: on synthetic harmonic voices with the same spectral tilt, `tone_db` rises about 2.7 dB from 150 to 250 Hz. The slope (+3.5 dB per octave) comes from that sweep and the limits from synthetic voices, so `block` is reported but not enforced (`TONE_ENFORCED = False`) until they are checked on real recordings. Close-mic proximity and small-room modes boost 200–500 Hz and starve 2–8 kHz |
+ | Format (`check=1`) | file | mono, 48 kHz, WAV PCM_24 or float | blocks exports from other apps that `process.py` would treat differently |
+-| Files | takes | earlier and blocked takes move to `prev/<take>.<timestamp>.wav` with their `.qc.json` | nothing is deleted; `process.py` doesn't read `prev/` |
++| Files | takes | earlier and blocked takes move to `prev/<take>.<timestamp>.wav` with their `.qc.json` | nothing is deleted; `process.py` doesn't read `prev/`. `k` after a blocked take moves it and its report from `prev/` to `<take>.wav` |
+ 
+ ### `process.py` (sessions → clips)
+ 
+diff --git a/docs/agents/voice-model.md b/docs/agents/voice-model.md
+index 0d818c7..1cbc3d9 100644
+--- a/docs/agents/voice-model.md
++++ b/docs/agents/voice-model.md
+@@ -8,7 +8,7 @@ Follow this when recording, processing, training, evaluating or deploying a voic
+ 
+ 1. **Hand over the recorder.** It needs an interactive terminal, so the user runs `make record` in their own terminal tab, in the same terminal app as the agent (macOS grants mic access per app). Give them the exact command and the take ids from `script.md`. After a take: `p` plays it, `c` plays a cleaned preview, `r` records again, Enter keeps it.
+ 2. **Review each take** from `voice_kit/sessions/<NN_name>/<take>.qc.json` (or `make record session=<NN_name> take=<id> check=1`; exit 1 means blocked).
+-   - `block`: tell the user the fix for each reason (lower the gain, move closer, stop the noise source, allow mic access) and ask for `r`. A boomy `tone` is only a warning for now: share the fix (move back a hand-span or more, angle slightly off-axis, move away from walls/corners, enable the mic's low-cut) without blocking the take. Blocked audio is kept in `prev/`; never move it back by hand.
++   - `block`: tell the user the fix for each reason (lower the gain, move closer, stop the noise source, allow mic access) and ask for `r`. A boomy `tone` is only a warning for now: share the fix (move back a hand-span or more, angle slightly off-axis, move away from walls/corners, enable the mic's low-cut) without blocking the take. Blocked audio is kept in `prev/`; never move it back by hand. The user can keep a blocked take with `k` right after recording it; only suggest that when the reason doesn't affect the speech.
+    - `clean`: fine; `make voice-process` removes steady noise. `ok`: fine. If `tone` is `warn`, share the placement fix before the next take.
+    - 🔍 Compare against the session's other takes: `peak_db` and `speech_db` within about 2 dB, `floor_db` no more than 6 dB worse, and the same `device`. Drift means the gain, distance or room changed; say so before the next take.
+ 3. **Process.** `make voice-process`, then report the `CHECK` and `MISSING` lines, and any clip whose `tone` is `block`, (with what each `CHECK` clip says, from `heard`) and the verified minutes it prints. `CHECK` and `MISSING` clips aren't trained on; offer to re-record them. Boomy clips are still trained on while the tone check is uncalibrated, so only share the placement fix for the next session. Under 30 minutes in total, suggest another session.
+diff --git a/gemini-extension.json b/gemini-extension.json
+index ceb7f87..690fa47 100644
+--- a/gemini-extension.json
++++ b/gemini-extension.json
+@@ -1,5 +1,5 @@
+ {
+   "name": "explainer-studio",
+-  "version": "0.21.3",
++  "version": "0.22.0",
+   "description": "Make narrated explainer videos with any coding agent: plan a script, build Manim animations, Remotion scenes or a voice-over track, generate Whisper-verified narration, and render."
+ }
+diff --git a/plugin.json b/plugin.json
+index 272ba00..9b678f1 100644
+--- a/plugin.json
++++ b/plugin.json
+@@ -1,7 +1,7 @@
+ {
+   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+   "name": "explainer-studio",
+-  "version": "0.21.3",
++  "version": "0.22.0",
+   "description": "Make narrated explainer videos with any coding agent: plan a script, build Manim animations, Remotion scenes or a voice-over track, generate Whisper-verified narration, and render.",
+   "author": {
+     "name": "Debankur Saha",
+diff --git a/tests/test_record.py b/tests/test_record.py
+new file mode 100644
+index 0000000..9d2d20f
+--- /dev/null
++++ b/tests/test_record.py
+@@ -0,0 +1,42 @@
++import json
++import sys
++from pathlib import Path
++
++import numpy as np
++import pytest
++import soundfile as sf
++
++ROOT = Path(__file__).resolve().parents[1]
++sys.path.insert(0, str(ROOT / "voice_kit"))
++
++import record  # noqa: E402
++
++
++@pytest.fixture
++def session(tmp_path, monkeypatch):
++    folder = tmp_path / "sessions" / "02_a"
++    folder.mkdir(parents=True)
++    (folder / "script.md").write_text("## Part 1: Core\n\n1. Hello there.\n")
++    monkeypatch.setattr(record, "REPO", tmp_path)
++    monkeypatch.setattr(record, "capture", lambda sd, index, out: sf.write(out, np.zeros(record.RATE), record.RATE, subtype="PCM_24") or 0)
++    return folder
++
++
++def answer(monkeypatch, *replies):
++    waiting = iter(replies)
++    monkeypatch.setattr("builtins.input", lambda prompt="": next(waiting))
++
++
++def test_a_blocked_take_is_not_kept_by_default(session, monkeypatch):
++    answer(monkeypatch, "", "")
++    assert record.record_loop(None, session, "part1", "Mic", 0, []) == 1
++    assert not (session / "part1.wav").exists()
++    assert len(list((session / "prev").glob("part1.*.wav"))) == 1
++
++
++def test_a_blocked_take_can_be_kept_with_its_report(session, monkeypatch):
++    answer(monkeypatch, "", "k")
++    assert record.record_loop(None, session, "part1", "Mic", 0, []) == 0
++    assert (session / "part1.wav").exists()
++    assert json.loads((session / "part1.qc.json").read_text())["verdict"] == "block"
++    assert list((session / "prev").iterdir()) == []
+diff --git a/voice_kit/README.md b/voice_kit/README.md
+index ec0bc69..ea0cf8a 100644
+--- a/voice_kit/README.md
++++ b/voice_kit/README.md
+@@ -97,10 +97,10 @@ make record session=03_weekend take=freetalk_story
+ |---|---|---|
+ | **OK** | voice 35 dB or more above the background | kept |
+ | **OK, will be cleaned** | voice 15–35 dB above a steady background | kept; `make voice-process` removes the noise. Press `c` to hear a cleaned preview. |
+-| **BLOCKED** | clipping, audio dropouts, the mic sending silence, a take under 5 s, background noise that wanders, voice less than 15 dB above the background, or a severely boomy tone | not kept as the take; record again |
++| **BLOCKED** | clipping, audio dropouts, the mic sending silence, a take under 5 s, background noise that wanders, voice less than 15 dB above the background, or a severely boomy tone | not kept as the take; record again, or press `k` to keep it anyway |
+ 
+ - It also notes, without blocking: peaks far from -12 dB, a missing 2 s silence at the start, clicks, mains hum, DC offset, a slightly boomy tone (`tone: warn`), and a virtual, call-app or Bluetooth mic. Both a tone warning and block suggest moving back from the mic, angling it slightly off-axis, moving away from walls and corners, and using the mic's low-cut if it has one.
+-- After a take: `p` plays it, `c` plays a cleaned preview, `r` records again.
++- After a take: `p` plays it, `c` plays a cleaned preview, `r` records again. After a blocked take, `k` keeps it as the take, for when you've listened to it and the check is too strict (a door that closed during the opening silence, say). Its `.qc.json` still says `block`, with the reasons.
+ - Nothing is deleted. Earlier and blocked takes move to `sessions/<session>/prev/`, and each take gets a `<take>.qc.json` report.
+ - macOS asks for microphone permission for your terminal app the first time. If it was refused, the mic sends pure silence and the take is blocked; allow it under System Settings > Privacy & Security > Microphone.
+ - Linux needs PortAudio: `sudo apt install libportaudio2`.
+diff --git a/voice_kit/record.py b/voice_kit/record.py
+index 59107b3..a8b85f6 100644
+--- a/voice_kit/record.py
++++ b/voice_kit/record.py
+@@ -258,13 +258,19 @@ def record_loop(sd, session, take, mic, index, notes):
+         if report["verdict"] == "block":
+             write_report(sibling(base, ".qc.json"), report, meta)
+             print(f"not kept as the take; the audio stays in {raw.relative_to(REPO)}")
+-            choice = input("[r] record again  [p] play  [Enter] quit: ").strip().lower()
++            choice = input("[r] record again  [p] play  [k] keep it anyway  [Enter] quit: ").strip().lower()
+             while choice == "p":
+                 play(sd, *sf.read(str(raw), dtype="float32"))
+-                choice = input("[r] record again  [Enter] quit: ").strip().lower()
++                choice = input("[r] record again  [k] keep it anyway  [Enter] quit: ").strip().lower()
+             if choice == "r":
+                 continue
+-            return 1
++            if choice != "k":
++                return 1
++            final = session / f"{take}.wav"
++            raw.rename(final)
++            sibling(base, ".qc.json").rename(session / f"{take}.qc.json")
++            print(f"kept {final.relative_to(REPO)}; make voice-process still checks every clip cut from it")
++            return 0
+         final = session / f"{take}.wav"
+         archive_take(session, take, prev)
+         raw.rename(final)

@@ -1,0 +1,107 @@
+diff --git a/.claude-plugin/marketplace.json b/.claude-plugin/marketplace.json
+index 54e21c0..98d981e 100644
+--- a/.claude-plugin/marketplace.json
++++ b/.claude-plugin/marketplace.json
+@@ -11,7 +11,7 @@
+       "name": "explainer-studio",
+       "source": "./",
+       "description": "Make narrated explainer videos with any coding agent: plan a script, build Manim animations, Remotion scenes or a voice-over track, generate Whisper-verified narration, and render.",
+-      "version": "0.21.3",
++      "version": "0.21.4",
+       "category": "productivity",
+       "keywords": [
+         "video",
+diff --git a/.claude-plugin/plugin.json b/.claude-plugin/plugin.json
+index 6649156..21fb7fd 100644
+--- a/.claude-plugin/plugin.json
++++ b/.claude-plugin/plugin.json
+@@ -1,7 +1,7 @@
+ {
+   "name": "explainer-studio",
+   "description": "Make narrated explainer videos with any coding agent: plan a script, build Manim animations, Remotion scenes or a voice-over track, generate Whisper-verified narration, and render.",
+-  "version": "0.21.3",
++  "version": "0.21.4",
+   "author": {
+     "name": "Debankur Saha",
+     "url": "https://github.com/DebankurS"
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 8eaa50c..82eed5b 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -2,6 +2,11 @@
+ 
+ ## Unreleased
+ 
++## 0.21.4 (2026-12-28)
++
++### Remote rendering
++- `make render where=remote` copies back everything the render wrote to its `output/` folder, not only the mp4, so a Remotion project that also renders a still or a poster frame gets it. Both styles now share one download step.
++
+ ## 0.21.3 (2026-12-27)
+ 
+ ### Clearer `make voice-process` errors and counts
+diff --git a/docs/TECH_NOTES.md b/docs/TECH_NOTES.md
+index 0dc5094..c498ac7 100644
+--- a/docs/TECH_NOTES.md
++++ b/docs/TECH_NOTES.md
+@@ -383,7 +383,7 @@ Each run also appends one JSON record to `.work/<n>/timings.jsonl`: `at`, `video
+ 1. Copies `pyproject.toml`, `uv.lock`, `README.md`, `explainer/` and `.work/<n>/` into a new folder, `$RENDER_DIR/<n>-<timestamp>-<pid>` (`RENDER_DIR` defaults to `~/explainer-render`), leaving out `node_modules/`, `out/`, `media/`, `sheets/`, `draft.mp4`, logs, `__pycache__/` and `pending.json` (and `voice/` for Remotion, whose narration is in `public/`). For Remotion it adds the root `package.json` and `tsconfig.json`, but not `package-lock.json`: a lockfile written on macOS records only the macOS build of platform-specific packages such as `@rspack/binding` (npm/cli#4828), so a Linux install from it can't find the native binding. `package.json` pins exact versions, so the host resolves the same packages for its own platform. Narration must already be done; nothing is synthesised there.
+ 2. **Manim:** `uv sync`, then the same `manim -r <size> --frame_rate 30` command, with `EXPLAINER_VOICE` and `EXPLAINER_PUBLISH_VOICE` passed through so the scene finds the same narration files. It warns when lines had no narration.
+ 3. **Remotion:** sources `~/.nvm/nvm.sh` if present, runs `npm install --prefer-offline` in the job folder, retrying online when that fails (npm's cached version list can predate a version the lockfile pins) (the workspace root; there is no lockfile there, so `npm ci` can't be used), then the same `npx remotion render` command as a local render. Remotion downloads its own headless browser into the job's `node_modules`.
+-4. Copies the mp4 back to `output/`, under the same name a local render uses, where a local render puts it, so `make sheet` works unchanged.
++4. Copies the job's `output/` folder back into the local `output/`, so the mp4 lands under the same name as a local render and `make sheet` works unchanged. Anything else the render wrote there, such as a still, comes back with it.
+ 5. Deletes the job folder, whether the render worked or not.
+ 6. Back in `make render`, deletes the local `.work/<n>/` only after the copy back succeeded (unless `keep=1`).
+ 
+diff --git a/gemini-extension.json b/gemini-extension.json
+index ceb7f87..e9b149f 100644
+--- a/gemini-extension.json
++++ b/gemini-extension.json
+@@ -1,5 +1,5 @@
+ {
+   "name": "explainer-studio",
+-  "version": "0.21.3",
++  "version": "0.21.4",
+   "description": "Make narrated explainer videos with any coding agent: plan a script, build Manim animations, Remotion scenes or a voice-over track, generate Whisper-verified narration, and render."
+ }
+diff --git a/plugin.json b/plugin.json
+index 272ba00..8d04df7 100644
+--- a/plugin.json
++++ b/plugin.json
+@@ -1,7 +1,7 @@
+ {
+   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+   "name": "explainer-studio",
+-  "version": "0.21.3",
++  "version": "0.21.4",
+   "description": "Make narrated explainer videos with any coding agent: plan a script, build Manim animations, Remotion scenes or a voice-over track, generate Whisper-verified narration, and render.",
+   "author": {
+     "name": "Debankur Saha",
+diff --git a/scripts/compute.sh b/scripts/compute.sh
+index cdcf0cb..9508c98 100755
+--- a/scripts/compute.sh
++++ b/scripts/compute.sh
+@@ -264,9 +264,6 @@ REMOTE
+     t=$(now)
+     ssh ${tty[@]+"${tty[@]}"} "$GPU_HOST" "bash $dir/render.sh $dir $video $name ${3:-landscape} $scale"
+     stage_done render "$t"
+-    t=$(now)
+-    rsync -a "$GPU_HOST:$dir/output/$name.mp4" "$REPO/output/"
+-    stage_done download "$t"
+   else
+     [[ -n "$scene" ]] || { echo "no NarratedScene class found in .work/$video/$video.py" >&2; exit 1; }
+     ssh "$GPU_HOST" "cat > $dir/render.sh" <<'REMOTE'
+@@ -286,10 +283,10 @@ REMOTE
+     t=$(now)
+     ssh ${tty[@]+"${tty[@]}"} "$GPU_HOST" "$(ssh_env)${EXPLAINER_VOICE:+ export EXPLAINER_VOICE='$EXPLAINER_VOICE';}${EXPLAINER_PUBLISH_VOICE:+ export EXPLAINER_PUBLISH_VOICE='$EXPLAINER_PUBLISH_VOICE';} bash $dir/render.sh $dir $video $scene $name $size $fps $media"
+     stage_done render "$t"
+-    t=$(now)
+-    rsync -a "$GPU_HOST:$dir/output/$name.mp4" "$REPO/output/"
+-    stage_done download "$t"
+   fi
++  t=$(now)
++  rsync -a --delete "$GPU_HOST:$dir/output/" "$REPO/output/"
++  stage_done download "$t"
+   echo "video: output/$name.mp4"
+ }
+ 

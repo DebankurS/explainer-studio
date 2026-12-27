@@ -1,0 +1,16 @@
+diff --git a/.github/workflows/agent-docs.yml b/.github/workflows/agent-docs.yml
+index ad56719..172c797 100644
+--- a/.github/workflows/agent-docs.yml
++++ b/.github/workflows/agent-docs.yml
+@@ -31,8 +31,10 @@ jobs:
+       github.event.pull_request.head.repo.full_name == github.repository
+     runs-on: ubuntu-latest
+     permissions:
+-      contents: read
++      contents: write
+       pull-requests: write
++      issues: write
++      id-token: write
+     steps:
+       - id: token
+         env:

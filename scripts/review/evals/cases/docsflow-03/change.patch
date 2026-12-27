@@ -1,0 +1,25 @@
+diff --git a/.claude/skills/sync-agent-docs/SKILL.md b/.claude/skills/sync-agent-docs/SKILL.md
+index d6e5ab0..17a4d50 100644
+--- a/.claude/skills/sync-agent-docs/SKILL.md
++++ b/.claude/skills/sync-agent-docs/SKILL.md
+@@ -20,7 +20,7 @@ Pick the mode first:
+ 2. **Trace each change into the docs.** Grep the agent docs for the behaviour and its old wording. Done when each changed behaviour has a matching doc line (fixed, or flagged in review mode) or a stated reason it needs none.
+    - Numbers the docs quote (narration pace, layout margins, font and pixel sizes, the Node.js version) match their source in code.
+    - A new style or workflow gets its own playbook in `docs/agents/` and one pointer in `AGENTS.md`.
+-   - The human-facing copies (`README.md`, `docs/STYLES.md`, `voice_kit/README.md`) match too.
++   - The human-facing copies (`README.md`, `CONTRIBUTING.md`, `docs/STYLES.md`, `voice_kit/README.md`) match too.
+ 3. **Keep the shape.** Apply to every line the PR adds or touches in the agent docs:
+    - `AGENTS.md` holds only what every task needs; what one path needs lives in that path's playbook.
+    - Each instruction lives in one file, and other files point to it. The skill points to `AGENTS.md` and restates nothing.
+diff --git a/.github/workflows/agent-docs.yml b/.github/workflows/agent-docs.yml
+index ad56719..520c4f5 100644
+--- a/.github/workflows/agent-docs.yml
++++ b/.github/workflows/agent-docs.yml
+@@ -14,6 +14,7 @@ on:
+       - voice_kit/README.md
+       - AGENTS.md
+       - CLAUDE.md
++      - CONTRIBUTING.md
+       - README.md
+       - docs/**
+       - skills/**

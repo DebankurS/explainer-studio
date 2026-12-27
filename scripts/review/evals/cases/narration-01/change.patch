@@ -1,0 +1,145 @@
+diff --git a/.claude-plugin/marketplace.json b/.claude-plugin/marketplace.json
+index 54e21c0..75f951e 100644
+--- a/.claude-plugin/marketplace.json
++++ b/.claude-plugin/marketplace.json
+@@ -11,7 +11,7 @@
+       "name": "explainer-studio",
+       "source": "./",
+       "description": "Make narrated explainer videos with any coding agent: plan a script, build Manim animations, Remotion scenes or a voice-over track, generate Whisper-verified narration, and render.",
+-      "version": "0.21.3",
++      "version": "0.22.0",
+       "category": "productivity",
+       "keywords": [
+         "video",
+diff --git a/.claude-plugin/plugin.json b/.claude-plugin/plugin.json
+index 6649156..116e907 100644
+--- a/.claude-plugin/plugin.json
++++ b/.claude-plugin/plugin.json
+@@ -1,7 +1,7 @@
+ {
+   "name": "explainer-studio",
+   "description": "Make narrated explainer videos with any coding agent: plan a script, build Manim animations, Remotion scenes or a voice-over track, generate Whisper-verified narration, and render.",
+-  "version": "0.21.3",
++  "version": "0.22.0",
+   "author": {
+     "name": "Debankur Saha",
+     "url": "https://github.com/DebankurS"
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 8eaa50c..d8dbe65 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -2,6 +2,11 @@
+ 
+ ## Unreleased
+ 
++## 0.22.0 (2026-12-28)
++
++### Punctuation fixes keep the narration
++- Correcting only the punctuation or capitals of a line no longer narrates it again: the audio it already has is reused, and the subtitles, captions and transcript show the corrected text. Before, adding a comma to a long script cost a new take of that line, which could then fail verification. `fresh=1` still narrates every line.
++
+ ## 0.21.3 (2026-12-27)
+ 
+ ### Clearer `make voice-process` errors and counts
+diff --git a/docs/TECH_NOTES.md b/docs/TECH_NOTES.md
+index 0dc5094..648cc08 100644
+--- a/docs/TECH_NOTES.md
++++ b/docs/TECH_NOTES.md
+@@ -128,6 +128,7 @@ The package is installed editable through `[build-system]` hatchling in `pyproje
+ 
+ - **Cache key:** `md5(f"{voice}|{text}")[:12]` for take 0, and `md5(f"{voice}|{text}|take{N}")[:12]` for take N. Changing either the voice string or the text means a new key and new audio. Renaming `VOICE_MINE` would orphan every cached line.
+ - **Hit:** returns the WAV path and its duration, read from the WAV header.
++- **Same words:** when the line has no audio yet but `index.json` lists a line with the same words, differing only in capitals or in punctuation around a word, that line's WAV is copied to the new key. `explainer words` then times it against the new text.
+ - **Miss:** appends `{key, text, **voice_item(voice)}` to `voice_dir/pending.json`, without duplicates. It returns `(None, max(1.0, words / 2.6))`, a placeholder duration so drafts and dry runs keep realistic timing.
+ 
+ ### Voice strings
+diff --git a/explainer/voice.py b/explainer/voice.py
+index 381bb01..18c8cd3 100644
+--- a/explainer/voice.py
++++ b/explainer/voice.py
+@@ -2,6 +2,7 @@ import hashlib
+ import json
+ import os
+ import re
++import shutil
+ import wave
+ from pathlib import Path
+ 
+@@ -130,6 +131,18 @@ def record_key(voice_dir, key, text):
+         path.write_text(json.dumps(index, indent=1, ensure_ascii=False))
+ 
+ 
++def plain_words(text):
++    return [w for w in (word.strip(".,;:!?…\"'“”‘’()").lower() for word in text.split()) if w]
++
++
++def reuse_same_words(voice_dir, text, path):
++    for key, known in json.loads((voice_dir / "index.json").read_text()).items():
++        wav = voice_dir / f"{key}.wav"
++        if plain_words(known) == plain_words(text) and wav.exists():
++            shutil.copyfile(wav, path)
++            return
++
++
+ def tts(text, voice, voice_dir):
+     voice_dir = Path(voice_dir)
+     voice_dir.mkdir(parents=True, exist_ok=True)
+@@ -139,6 +152,8 @@ def tts(text, voice, voice_dir):
+     key = line_key(spoken, voice, take)
+     record_key(voice_dir, key, text)
+     path = voice_dir / f"{key}.wav"
++    if not path.exists():
++        reuse_same_words(voice_dir, text, path)
+     if path.exists():
+         with wave.open(str(path)) as w:
+             return str(path), w.getnframes() / w.getframerate()
+diff --git a/gemini-extension.json b/gemini-extension.json
+index ceb7f87..690fa47 100644
+--- a/gemini-extension.json
++++ b/gemini-extension.json
+@@ -1,5 +1,5 @@
+ {
+   "name": "explainer-studio",
+-  "version": "0.21.3",
++  "version": "0.22.0",
+   "description": "Make narrated explainer videos with any coding agent: plan a script, build Manim animations, Remotion scenes or a voice-over track, generate Whisper-verified narration, and render."
+ }
+diff --git a/plugin.json b/plugin.json
+index 272ba00..9b678f1 100644
+--- a/plugin.json
++++ b/plugin.json
+@@ -1,7 +1,7 @@
+ {
+   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+   "name": "explainer-studio",
+-  "version": "0.21.3",
++  "version": "0.22.0",
+   "description": "Make narrated explainer videos with any coding agent: plan a script, build Manim animations, Remotion scenes or a voice-over track, generate Whisper-verified narration, and render.",
+   "author": {
+     "name": "Debankur Saha",
+diff --git a/tests/test_voice.py b/tests/test_voice.py
+index b83e35b..2079ffd 100644
+--- a/tests/test_voice.py
++++ b/tests/test_voice.py
+@@ -178,6 +178,22 @@ def test_tts_cached_line_returns_path_and_duration(tmp_path):
+     assert pending(tmp_path) == []
+ 
+ 
++def test_tts_reuses_audio_when_only_punctuation_or_capitals_change(tmp_path):
++    tts("Well this is it", KOKORO, tmp_path)
++    write_wav(tmp_path / f"{line_key('Well this is it', KOKORO)}.wav", 1.5)
++    (tmp_path / "pending.json").unlink()
++    path, duration = tts("Well, this is it!", KOKORO, tmp_path)
++    assert path == str(tmp_path / f"{line_key('Well, this is it!', KOKORO)}.wav")
++    assert duration == pytest.approx(1.5)
++    assert pending(tmp_path) == []
++
++
++def test_tts_narrates_a_line_whose_words_or_numbers_change(tmp_path):
++    tts("It takes 1.5 seconds.", KOKORO, tmp_path)
++    write_wav(tmp_path / f"{line_key('It takes 1.5 seconds.', KOKORO)}.wav", 1.5)
++    assert tts("It takes 15 seconds.", KOKORO, tmp_path)[0] is None
++
++
+ def test_collect_counts_missing(tmp_path):
+     script = write_script(tmp_path, "One.\n\n[pause 1]\n\nTwo.\n")
+     voice_dir = tmp_path / "voice"

@@ -1,0 +1,181 @@
+diff --git a/.claude-plugin/marketplace.json b/.claude-plugin/marketplace.json
+index 54e21c0..75f951e 100644
+--- a/.claude-plugin/marketplace.json
++++ b/.claude-plugin/marketplace.json
+@@ -11,7 +11,7 @@
+       "name": "explainer-studio",
+       "source": "./",
+       "description": "Make narrated explainer videos with any coding agent: plan a script, build Manim animations, Remotion scenes or a voice-over track, generate Whisper-verified narration, and render.",
+-      "version": "0.21.3",
++      "version": "0.22.0",
+       "category": "productivity",
+       "keywords": [
+         "video",
+diff --git a/.claude-plugin/plugin.json b/.claude-plugin/plugin.json
+index 6649156..116e907 100644
+--- a/.claude-plugin/plugin.json
++++ b/.claude-plugin/plugin.json
+@@ -1,7 +1,7 @@
+ {
+   "name": "explainer-studio",
+   "description": "Make narrated explainer videos with any coding agent: plan a script, build Manim animations, Remotion scenes or a voice-over track, generate Whisper-verified narration, and render.",
+-  "version": "0.21.3",
++  "version": "0.22.0",
+   "author": {
+     "name": "Debankur Saha",
+     "url": "https://github.com/DebankurS"
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 8eaa50c..5eb7bd0 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -2,6 +2,11 @@
+ 
+ ## Unreleased
+ 
++## 0.22.0 (2026-12-28)
++
++### A pause between chapters
++- `EXPLAINER_CHAPTER_PAUSE=1.5` adds 1.5 s of silence before every `##` chapter but the first, for voice-over and Remotion videos, instead of a `[pause]` line above each heading. It's off by default, and changing it doesn't narrate anything again.
++
+ ## 0.21.3 (2026-12-27)
+ 
+ ### Clearer `make voice-process` errors and counts
+diff --git a/config.example.env b/config.example.env
+index 681acc3..e796c59 100644
+--- a/config.example.env
++++ b/config.example.env
+@@ -6,5 +6,6 @@ GPU_RUNTIME=native
+ RENDER_DIR=explainer-render
+ EXPLAINER_VOICE=kokoro:af_heart
+ EXPLAINER_PUBLISH_VOICE=kokoro:af_heart
++EXPLAINER_CHAPTER_PAUSE=0
+ REC_DEVICE=
+ # KOKORO_JOBS=
+diff --git a/docs/STYLES.md b/docs/STYLES.md
+index 1e9fb47..f1251b8 100644
+--- a/docs/STYLES.md
++++ b/docs/STYLES.md
+@@ -80,6 +80,7 @@ Script format (`script.md`):
+ - Each paragraph is one narration line, and each line is one generated audio clip.
+ - Headings and `<!-- comments -->` aren't spoken. `#` is the video's title, and each `##` heading starts a chapter; deeper headings are ignored.
+ - `[pause 1.5]` on its own line inserts 1.5 s of silence.
++- To let every chapter start after a longer breath, set `EXPLAINER_CHAPTER_PAUSE` in `config.env` (or before the command: `EXPLAINER_CHAPTER_PAUSE=1.5 make voiceover video=my_topic`). It adds that many seconds before each `##` heading but the first, in Remotion videos too.
+ 
+ Output (`output/my_topic/`):
+ 
+diff --git a/docs/TECH_NOTES.md b/docs/TECH_NOTES.md
+index 0dc5094..52a86e6 100644
+--- a/docs/TECH_NOTES.md
++++ b/docs/TECH_NOTES.md
+@@ -88,7 +88,7 @@ The package is installed editable through `[build-system]` hatchling in `pyproje
+ ### Voice-over style (`voice.parse_script`, `voice.assemble`)
+ 
+ - **Script:** paragraphs become narration lines (consecutive lines join with spaces). A `##` heading becomes a `{"heading"}` entry, which starts a chapter and adds no audio; other headings and `<!-- -->` comments are skipped; `[pause N]` on its own line becomes N seconds of silence.
+-- **Assembly:** 0.5 s lead-in, each line's audio, then a 0.6 s gap (`--gap`). Pauses add silence. All lines must share one sample rate (one voice per script).
++- **Assembly:** 0.5 s lead-in, each line's audio, then a 0.6 s gap (`--gap`). Pauses add silence, and so does `--chapter-pause` (default `EXPLAINER_CHAPTER_PAUSE`, 0) before every chapter after the first. All lines must share one sample rate (one voice per script).
+ - **Outputs** (in `output/<n>/`; for a Remotion video, in `.work/<n>/public/`, its public folder):
+   - `voiceover.wav` (16-bit);
+   - `timeline.json`: `[{index, start, end, text, file}]`, times in seconds from the start of the track;
+diff --git a/explainer/cli.py b/explainer/cli.py
+index b027b8e..f0513bf 100644
+--- a/explainer/cli.py
++++ b/explainer/cli.py
+@@ -13,6 +13,7 @@ from explainer.publish import publish_video, publish_voiceover
+ from explainer.ranges import draft_range
+ from explainer.timings import report
+ from explainer.voice import (
++    CHAPTER_PAUSE,
+     OUTPUT,
+     PRONUNCIATIONS_FILE,
+     ROOT,
+@@ -121,6 +122,7 @@ def main(argv=None):
+         p.add_argument("--publish", action="store_true", help="use EXPLAINER_PUBLISH_VOICE instead of EXPLAINER_VOICE")
+         if name == "assemble":
+             p.add_argument("--gap", type=float, default=0.6, help="silence between lines, in seconds")
++            p.add_argument("--chapter-pause", type=float, default=CHAPTER_PAUSE, help="extra silence before each ## chapter, in seconds")
+     p = sub.add_parser("redo", help="give matching lines a new take (new seed) so the next narration regenerates them")
+     p.add_argument("video_dir", type=Path, help=".work/<name>")
+     p.add_argument("match", help="case-insensitive text that the lines to retake contain")
+@@ -214,7 +216,7 @@ def main(argv=None):
+     else:
+         remotion = (video_dir / "package.json").exists()
+         out_dir = work_dir(video_dir) / "public" if remotion else OUTPUT / video_dir.name
+-        out, lines, seconds = assemble(args.script, voice, voice_dir, out_dir, gap=args.gap)
++        out, lines, seconds = assemble(args.script, voice, voice_dir, out_dir, gap=args.gap, chapter_pause=args.chapter_pause)
+         shown = out.relative_to(ROOT) if out.is_relative_to(ROOT) else out
+         extra = [] if remotion else [p.name for p in publish_voiceover(args.script, out, seconds)]
+         files = ["voiceover.wav", "timeline.json", "subtitles.srt", "captions.json", *extra]
+diff --git a/explainer/voice.py b/explainer/voice.py
+index 381bb01..09e6594 100644
+--- a/explainer/voice.py
++++ b/explainer/voice.py
+@@ -36,6 +36,7 @@ def load_config():
+ CONFIG = load_config()
+ VOICE_MINE = CONFIG.get("EXPLAINER_VOICE", STARTER_VOICE)
+ VOICE_PUBLISH = CONFIG.get("EXPLAINER_PUBLISH_VOICE", STARTER_VOICE)
++CHAPTER_PAUSE = float(CONFIG.get("EXPLAINER_CHAPTER_PAUSE") or 0)
+ 
+ 
+ def voice_item(voice):
+@@ -237,7 +238,7 @@ def timeline_entry(index, start, duration, text, path, words):
+     }
+ 
+ 
+-def assemble(script, voice, voice_dir, out_dir, gap=0.6, lead=0.5):
++def assemble(script, voice, voice_dir, out_dir, gap=0.6, lead=0.5, chapter_pause=0.0):
+     entries = parse_script(script)
+     out_dir = Path(out_dir)
+     out_dir.mkdir(parents=True, exist_ok=True)
+@@ -247,6 +248,8 @@ def assemble(script, voice, voice_dir, out_dir, gap=0.6, lead=0.5):
+         if "pause" in entry:
+             t += entry["pause"]
+             chunks.append(("pause", entry["pause"]))
++        if "heading" in entry and timeline and chapter_pause:
++            chunks.append(("pause", chapter_pause))
+         if "text" not in entry:
+             continue
+         path = Path(voice_dir) / f"{line_key(spoken_text(entry['text'], voice), voice, takes.get(entry['text'], 0))}.wav"
+diff --git a/gemini-extension.json b/gemini-extension.json
+index ceb7f87..690fa47 100644
+--- a/gemini-extension.json
++++ b/gemini-extension.json
+@@ -1,5 +1,5 @@
+ {
+   "name": "explainer-studio",
+-  "version": "0.21.3",
++  "version": "0.22.0",
+   "description": "Make narrated explainer videos with any coding agent: plan a script, build Manim animations, Remotion scenes or a voice-over track, generate Whisper-verified narration, and render."
+ }
+diff --git a/plugin.json b/plugin.json
+index 272ba00..9b678f1 100644
+--- a/plugin.json
++++ b/plugin.json
+@@ -1,7 +1,7 @@
+ {
+   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+   "name": "explainer-studio",
+-  "version": "0.21.3",
++  "version": "0.22.0",
+   "description": "Make narrated explainer videos with any coding agent: plan a script, build Manim animations, Remotion scenes or a voice-over track, generate Whisper-verified narration, and render.",
+   "author": {
+     "name": "Debankur Saha",
+diff --git a/tests/test_voice.py b/tests/test_voice.py
+index b83e35b..63575b4 100644
+--- a/tests/test_voice.py
++++ b/tests/test_voice.py
+@@ -237,6 +237,15 @@ def test_assemble_timeline_and_outputs(tmp_path):
+     assert [c.get("pageBreakAfter", False) for c in cap] == [False, True, False, False, True]
+ 
+ 
++def test_chapter_pause_lengthens_the_track_between_chapters(tmp_path):
++    script, voice_dir = narrated(tmp_path, "## Intro\n\nOne two.\n\n## Next\n\nThree.\n\nFour.\n", [1.0, 1.0, 1.0])
++    _, _, usual = assemble(script, KOKORO, voice_dir, tmp_path / "usual")
++    out, lines, total = assemble(script, KOKORO, voice_dir, tmp_path / "paused", chapter_pause=2.0)
++    assert lines == 3
++    assert total == pytest.approx(usual + 2.0)
++    assert sf.info(str(out / "voiceover.wav")).duration == pytest.approx(total, abs=1e-3)
++
++
+ def test_assemble_uses_take_and_word_file(tmp_path):
+     script, voice_dir = narrated(tmp_path, "Hello again.\n", [1.0], takes={"Hello again.": 2})
+     key = line_key("Hello again.", KOKORO, 2)

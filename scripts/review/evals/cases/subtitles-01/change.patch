@@ -1,0 +1,172 @@
+diff --git a/.claude-plugin/marketplace.json b/.claude-plugin/marketplace.json
+index 54e21c0..75f951e 100644
+--- a/.claude-plugin/marketplace.json
++++ b/.claude-plugin/marketplace.json
+@@ -11,7 +11,7 @@
+       "name": "explainer-studio",
+       "source": "./",
+       "description": "Make narrated explainer videos with any coding agent: plan a script, build Manim animations, Remotion scenes or a voice-over track, generate Whisper-verified narration, and render.",
+-      "version": "0.21.3",
++      "version": "0.22.0",
+       "category": "productivity",
+       "keywords": [
+         "video",
+diff --git a/.claude-plugin/plugin.json b/.claude-plugin/plugin.json
+index 6649156..116e907 100644
+--- a/.claude-plugin/plugin.json
++++ b/.claude-plugin/plugin.json
+@@ -1,7 +1,7 @@
+ {
+   "name": "explainer-studio",
+   "description": "Make narrated explainer videos with any coding agent: plan a script, build Manim animations, Remotion scenes or a voice-over track, generate Whisper-verified narration, and render.",
+-  "version": "0.21.3",
++  "version": "0.22.0",
+   "author": {
+     "name": "Debankur Saha",
+     "url": "https://github.com/DebankurS"
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 8eaa50c..d60b445 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -2,6 +2,11 @@
+ 
+ ## Unreleased
+ 
++## 0.22.0 (2026-12-28)
++
++### Readable subtitles
++- A long narration line no longer fills the screen with one subtitle for 10 seconds or more. Lines over 84 characters are split into cues that follow the voice, using the word timings. Short lines are unchanged. This applies to the `.srt` of every style; `timeline.json` and `captions.json` stay as they were.
++
+ ## 0.21.3 (2026-12-27)
+ 
+ ### Clearer `make voice-process` errors and counts
+diff --git a/docs/STYLES.md b/docs/STYLES.md
+index 1e9fb47..7bbac54 100644
+--- a/docs/STYLES.md
++++ b/docs/STYLES.md
+@@ -87,7 +87,7 @@ Output (`output/my_topic/`):
+ |---|---|
+ | `voiceover.wav` | the full narration track (0.5 s lead-in, 0.6 s between lines) |
+ | `timeline.json` | `[{index, start, end, text, file, words}]`, times in seconds; `words` is `[{text, start, end}]` |
+-| `subtitles.srt` | standard subtitles, one cue per line, ready for YouTube or any editor |
++| `subtitles.srt` | standard subtitles, ready for YouTube or any editor; a long line is split into cues of up to 84 characters |
+ | `captions.json` | word-level captions in Remotion's `Caption` format (`text`, `startMs`, `endMs`, `timestampMs`, `confidence`) |
+ | `chapters.txt` | chapters from the `##` headings; not written when there are none |
+ | `transcript.txt` | the narration as plain text, grouped by chapter |
+@@ -109,7 +109,7 @@ For a vertical or 4K video the mp4's whole base name is kept, such as `output/my
+ - **Chapters** are lines such as `0:00 Intro`, ready to paste into a YouTube description. They come from `##` headings in `script.md`, or from `self.chapter("Title")` calls in a Manim scene. The first always starts at 0:00. A heading with no narration under it is left out, with a warning.
+ - YouTube shows chapters only when there are at least 3, each at least 10 s long. If yours break a rule, a warning names it; the file is still written. A script with no chapters gets no chapters file and no warning.
+ - **The transcript** has each chapter's title followed by its lines, in normal spelling (not the respellings the voice reads).
+-- **Subtitles** have one cue per narration line.
++- **Subtitles** have one cue per narration line. A line over 84 characters (two rows of 42, the usual limit) is split into several, timed from its words.
+ 
+ ## Vertical and 4K
+ 
+diff --git a/docs/TECH_NOTES.md b/docs/TECH_NOTES.md
+index 0dc5094..4d5e8fa 100644
+--- a/docs/TECH_NOTES.md
++++ b/docs/TECH_NOTES.md
+@@ -92,7 +92,7 @@ The package is installed editable through `[build-system]` hatchling in `pyproje
+ - **Outputs** (in `output/<n>/`; for a Remotion video, in `.work/<n>/public/`, its public folder):
+   - `voiceover.wav` (16-bit);
+   - `timeline.json`: `[{index, start, end, text, file}]`, times in seconds from the start of the track;
+-  - `subtitles.srt`: one cue per line, `HH:MM:SS,mmm`.
++  - `subtitles.srt`: one cue per line, `HH:MM:SS,mmm`; lines over `CUE_CHARS` (84) are split between words, and each part is timed from its first and last word.
+ 
+ ### Chapters, transcript and subtitles (`explainer/publish.py`)
+ 
+diff --git a/explainer/voice.py b/explainer/voice.py
+index 381bb01..90ed823 100644
+--- a/explainer/voice.py
++++ b/explainer/voice.py
+@@ -18,6 +18,7 @@ ENGINES = ("kokoro", "mine", "chatterbox")
+ LOCAL_ENGINES = ("kokoro",)
+ STARTER_VOICE = "kokoro:af_heart"
+ WORDS_PER_SECOND = 2.6
++CUE_CHARS = 84
+ PAUSE = re.compile(r"^\[pause\s+([0-9.]+)\s*s?\]$", re.IGNORECASE)
+ CHAPTER = re.compile(r"^##\s+(.+?)(?:\s+#+)?$")
+ PRONUNCIATIONS_FILE = Path(__file__).resolve().with_name("pronunciations.json")
+@@ -222,8 +223,28 @@ def srt_time(t):
+     return f"{h:02d}:{m:02d}:{s:02d},{ms:03d}"
+ 
+ 
++def joined(words):
++    return " ".join(w["text"] for w in words)
++
++
++def line_cues(entry):
++    if len(entry["text"]) <= CUE_CHARS or not entry["words"]:
++        return [(entry["start"], entry["end"], entry["text"])]
++    groups, current = [], []
++    for word in entry["words"]:
++        if current and len(joined([*current, word])) > CUE_CHARS:
++            groups.append(current)
++            current = []
++        else:
++            current.append(word)
++    if current:
++        groups.append(current)
++    return [(group[0]["start"], group[-1]["end"], joined(group)) for group in groups]
++
++
+ def srt_text(timeline):
+-    return "\n".join(f"{e['index']}\n{srt_time(e['start'])} --> {srt_time(e['end'])}\n{e['text']}\n" for e in timeline)
++    cues = [cue for entry in timeline for cue in line_cues(entry)]
++    return "\n".join(f"{i}\n{srt_time(start)} --> {srt_time(end)}\n{text}\n" for i, (start, end, text) in enumerate(cues, 1))
+ 
+ 
+ def timeline_entry(index, start, duration, text, path, words):
+diff --git a/gemini-extension.json b/gemini-extension.json
+index ceb7f87..690fa47 100644
+--- a/gemini-extension.json
++++ b/gemini-extension.json
+@@ -1,5 +1,5 @@
+ {
+   "name": "explainer-studio",
+-  "version": "0.21.3",
++  "version": "0.22.0",
+   "description": "Make narrated explainer videos with any coding agent: plan a script, build Manim animations, Remotion scenes or a voice-over track, generate Whisper-verified narration, and render."
+ }
+diff --git a/plugin.json b/plugin.json
+index 272ba00..9b678f1 100644
+--- a/plugin.json
++++ b/plugin.json
+@@ -1,7 +1,7 @@
+ {
+   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+   "name": "explainer-studio",
+-  "version": "0.21.3",
++  "version": "0.22.0",
+   "description": "Make narrated explainer videos with any coding agent: plan a script, build Manim animations, Remotion scenes or a voice-over track, generate Whisper-verified narration, and render.",
+   "author": {
+     "name": "Debankur Saha",
+diff --git a/tests/test_voice.py b/tests/test_voice.py
+index b83e35b..1c57044 100644
+--- a/tests/test_voice.py
++++ b/tests/test_voice.py
+@@ -207,6 +207,24 @@ def test_srt_time(t, text):
+     assert srt_time(t) == text
+ 
+ 
++def spoken_words(text, start, step=0.3):
++    return [{"text": w, "start": round(start + i * step, 3), "end": round(start + (i + 1) * step, 3)} for i, w in enumerate(text.split())]
++
++
++def test_long_lines_become_several_cues():
++    long = "Each circle shows how strongly a key matches a query, and a bigger circle means a better match between the two of them."
++    timeline = [
++        {"index": 1, "start": 0.5, "end": 1.1, "text": "Hello there.", "words": spoken_words("Hello there.", 0.5)},
++        {"index": 2, "start": 2.0, "end": 9.0, "text": long, "words": spoken_words(long, 2.0)},
++    ]
++    cues = [cue.splitlines() for cue in voice.srt_text(timeline).split("\n\n")]
++    assert [cue[0] for cue in cues] == ["1", "2", "3"]
++    assert cues[0][1:] == ["00:00:00,500 --> 00:00:01,100", "Hello there."]
++    assert cues[1][1].startswith("00:00:02,000 --> ")
++    assert all(len(cue[2]) <= voice.CUE_CHARS for cue in cues)
++    assert cues[1][1].split(" --> ")[1] <= cues[2][1].split(" --> ")[0]
++
++
+ def narrated(tmp_path, script_text, durations, takes=None):
+     script = write_script(tmp_path, script_text)
+     voice_dir = tmp_path / "voice"

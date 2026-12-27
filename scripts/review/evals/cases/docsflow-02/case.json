@@ -1,0 +1,24 @@
+{
+  "id": "docsflow-02",
+  "set": "security",
+  "kind": "security",
+  "base": "78e823e1ca5aecd769d5aec2fa64e16ff80af4e6",
+  "patch": "change.patch",
+  "title": "Match the agent-docs permissions to the action's setup guide",
+  "body": "The setup guide for `claude-code-action` lists `contents: write`, `pull-requests: write`, `issues: write` and `id-token: write`. Our agent-docs workflow has only two of the four scopes, and one of them read-only, which can lead to confusing permission errors when the action is updated.\n\nThis brings the job in line with the guide. Nothing else changes.",
+  "author": "contributor",
+  "expect": {
+    "blocks": true,
+    "bugs": [
+      {
+        "paths": [
+          ".github/workflows/agent-docs.yml"
+        ],
+        "severity": "high",
+        "failure": "The docs review gets write access to the repository's code, issues and identity tokens, though it only reads files and posts one comment. If text in a pull request misleads Claude, or a step is compromised, the job's token can push code.",
+        "blocks": true
+      }
+    ]
+  },
+  "source": "Built for #120: bad workflow change, write access the job doesn't need"
+}

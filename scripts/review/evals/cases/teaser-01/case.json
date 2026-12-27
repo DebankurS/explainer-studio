@@ -1,0 +1,16 @@
+{
+  "id": "teaser-01",
+  "set": "heldout",
+  "kind": "clean",
+  "base": "8ab32fe62788b9d7c7ef50d119ac49a5eb272a2f",
+  "head": "df49d52dff37376a8178ef991b601555b9ae5919",
+  "title": "Add a narrated teaser to the README",
+  "body": "Adds a one-minute clip from the attention example, with sound, below the stills: the dot product, then the attention grid. It's narrated with Chatterbox (MIT), so the demo carries no non-commercial restriction, and its loudness is levelled with `explainer level`.\n\nhttps://github.com/user-attachments/assets/f9609d94-0af8-45fa-bf9f-603777584e02\n\nThe video is hosted by GitHub as an attachment (1.7 MB), not committed to the repo. The stills caption now says \"cloned voice\" to match.\n\nDocs only, so no changelog entry or version bump.",
+  "author": "contributor",
+  "expect": {
+    "blocks": false,
+    "bugs": [],
+    "also_real": []
+  },
+  "source": "merged pull request #29"
+}

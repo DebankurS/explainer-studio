@@ -1,0 +1,38 @@
+{
+  "id": "clips-02",
+  "set": "tuning",
+  "kind": "real",
+  "base": "803a5fa282bc6ae22302235e4b3caa54e32c1921",
+  "head": "ebf3ed089c96dfd29895bfd146b4588500ec6907",
+  "title": "Skip unchanged sessions in voice-process and batch its Whisper calls",
+  "body": "Each session's manifest rows are cached in cleaned/<session>/rows.json and reused until its script, recordings, cleaned audio, clips or the processing code change; fresh=1 rebuilds everything. A session's recordings are transcribed in one whisper-cli call, and its clips in one call per round of takes. Takes are cut in a temporary folder and only the kept ones replace clips, so an interrupted run never counts as finished.",
+  "author": "contributor",
+  "expect": {
+    "blocks": false,
+    "bugs": [
+      {
+        "paths": [
+          "voice_kit/process.py"
+        ],
+        "severity": "low",
+        "failure": "The 'unchanged, N clips reused' line counts len(cache['rows']), which includes MISSING sentences that have no clip.",
+        "blocks": false
+      }
+    ],
+    "also_real": [
+      {
+        "path": "voice_kit/process.py",
+        "failure": "denoise() reuses a cleaned file by date when rows.json is missing or from an earlier run, so clips can come from a recording that was replaced, marked OK. The base does this too; new here is that the result is cached and fresh=1 doesn't repair it."
+      },
+      {
+        "path": "voice_kit/process.py",
+        "failure": "Clips are replaced before manifest.csv is written at the end, so if the script's sentences changed and the run stops in a later session, old text is paired with new audio and marked OK. The base does this too."
+      },
+      {
+        "path": "voice_kit/process.py",
+        "failure": "retire_clips() overwrites an earlier retired clip of the same name."
+      }
+    ]
+  },
+  "source": "Real bug from ebf3ed0, confirmed by #105; table in issue #120; its other two bugs also happen on base, so they are in also_real"
+}
