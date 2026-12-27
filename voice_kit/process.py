@@ -172,7 +172,11 @@ def denoise(src, dst):
     with tempfile.TemporaryDirectory() as tmp:
         f32 = Path(tmp) / src.name
         subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(src), "-c:a", "pcm_f32le", str(f32)], check=True)
-        subprocess.run([str(DEEP_FILTER), "-D", "-o", str(Path(tmp) / "out"), str(f32)], check=True, capture_output=True)
+        try:
+            subprocess.run([str(DEEP_FILTER), "-D", "-o", str(Path(tmp) / "out"), str(f32)], check=True, capture_output=True)
+        except subprocess.CalledProcessError as e:
+            reason = e.stderr.decode(errors="replace").strip() or f"deep-filter printed nothing and exited with code {e.returncode}"
+            raise SystemExit(f"{src.parent.name}/{src.name}: couldn't be denoised: {reason}") from e
         subprocess.run(
             ["ffmpeg", "-v", "error", "-y", "-i", str(Path(tmp) / "out" / src.name), "-c:a", "pcm_s24le", str(partial)], check=True
         )

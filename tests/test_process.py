@@ -502,6 +502,56 @@ def test_interrupted_denoise_leaves_no_cleaned_file(kit, monkeypatch):
     assert folder.exists() and kit.run()[0]["status"] == "OK"
 
 
+@pytest.mark.parametrize(
+    ("code", "stderr", "reason"),
+    [
+        (1, b"Ill-formed WAVE file: no RIFF tag found\n", "Ill-formed WAVE file: no RIFF tag found"),
+        (1, b"bad byte \xff here\n", "bad byte \ufffd here"),
+        (3, b"", "deep-filter printed nothing and exited with code 3"),
+        (3, b" \n", "deep-filter printed nothing and exited with code 3"),
+    ],
+)
+def test_failed_denoise_says_why_and_leaves_the_old_files(kit, monkeypatch, code, stderr, reason):
+    folder = kit.session("02_a", ["red green blue", "one two three"], "red green blue.")
+    kit.run()
+    cleaned = kit.root / "cleaned" / "02_a"
+    before = {p.name: (p.read_bytes(), p.stat().st_mtime_ns) for p in cleaned.iterdir()}
+    assert set(before) == {"part1.wav", "part1.source.json", "rows.json"}
+    recording(folder / "part1.wav", "one two three.")
+
+    def failing(cmd, **options):
+        if cmd[0] == "ffmpeg":
+            return kit.run_tool(cmd)
+        result = process.subprocess.CompletedProcess(cmd, code, b"", stderr if options.get("capture_output") else None)
+        if options.get("check"):
+            result.check_returncode()
+        return result
+
+    with monkeypatch.context() as m:
+        m.setattr(process.subprocess, "run", failing)
+        with pytest.raises(SystemExit) as stopped:
+            process.main([])
+    assert stopped.value.code == f"02_a/part1.wav: couldn't be denoised: {reason}"
+    assert {p.name: (p.read_bytes(), p.stat().st_mtime_ns) for p in cleaned.iterdir()} == before
+    assert [r["status"] for r in kit.run()] == ["MISSING", "OK"]
+    assert kit.denoised == ["part1.wav"]
+
+
+def test_successful_denoise_prints_nothing(kit, monkeypatch, capfd):
+    folder = kit.session("02_a", ["red green blue"], "red green blue.")
+
+    def noisy(cmd, **options):
+        kit.run_tool(cmd)
+        if cmd[0] != "ffmpeg" and not options.get("capture_output"):
+            print("enhanced part1.wav")
+        return process.subprocess.CompletedProcess(cmd, 0, b"enhanced part1.wav", b"a warning")
+
+    monkeypatch.setattr(process.subprocess, "run", noisy)
+    process.denoise(folder / "part1.wav", kit.root / "cleaned" / "02_a" / "part1.wav")
+    assert kit.denoised == ["part1.wav"]
+    assert capfd.readouterr() == ("", "")
+
+
 def test_clips_a_session_no_longer_makes_are_retired(kit):
     folder = kit.session("02_a", ["red green blue", "one two three"], "red green blue. one two three.")
     kit.session("03_b", ["one two three"], "one two three.")
