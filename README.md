@@ -78,7 +78,7 @@ https://github.com/user-attachments/assets/f9609d94-0af8-45fa-bf9f-603777584e02
 
 ## Quick start
 
-Everything up to a finished, narrated video works **on a laptop, with no GPU**. The starter voice (Kokoro) runs locally. You can add your own fine-tuned voice later.
+Everything up to a finished, narrated video works **on a laptop, with no GPU**. The starter voice (Kokoro) runs locally. You can add your own fine-tuned voice at any time.
 
 Install the tools for your system:
 
