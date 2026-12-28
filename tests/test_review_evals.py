@@ -216,6 +216,7 @@ def test_it_wont_start_without_instructions(run, repo, claude, monkeypatch):
     assert not claude.calls
 
 
+@pytest.mark.skipif(not shutil.which("make"), reason="needs make")
 @pytest.mark.parametrize("extra, starts", [([], False), (["confirm=1"], True), (["confirm=0"], False)])
 @pytest.mark.parametrize("exported", ["", "1"])
 def test_make_only_starts_with_confirm(monkeypatch, exported, extra, starts):
