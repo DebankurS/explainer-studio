@@ -123,6 +123,16 @@ def test_a_negation_in_capitals_is_not_a_name(word):
     assert not matches(script, "You can stop.", names)
 
 
+@pytest.mark.parametrize(
+    "script, heard", [("It has 512 KB.", "It has 512 kilobytes."), ("An H100 has eighty GB.", "An H100 has 80 gigabytes.")]
+)
+def test_a_unit_after_a_number_is_not_a_name(script, heard):
+    names = names_in(script)
+    assert names
+    assert matches(script, heard, names)
+    assert not matches(script, heard.replace("bytes", "watts"), names)
+
+
 def test_a_name_must_be_listed_to_be_misspelt():
     assert not matches("Mixtral has experts.", "Mixed all has experts.", {})
 
@@ -150,6 +160,11 @@ def test_a_name_must_be_listed_to_be_misspelt():
         ("the third layer", "the 3rd layer"),
         ("the nineteen nineties", "the 1990s"),
         ("the two thousands", "the 2000s"),
+        ("the eighties", "the 80s"),
+        ("the eighties", "the '80s"),
+        ("wait twenty seconds", "wait 20s"),
+        ("three and a half million parameters", "3.5 million parameters"),
+        ("eighty GB", "80 gigabytes"),
         ("the nineteen hundreds", "the 1900s"),
         ("the twenty tens", "the 2010s"),
         ("open twenty-four seven", "open 24/7"),
@@ -204,6 +219,8 @@ def test_numbers_match_however_they_are_written(script, heard):
         ("three quarters", "1/4"),
         ("the third layer", "the second layer"),
         ("$19.99", "$19.98"),
+        ("the 80s", "the 90s"),
+        ("three and a half million", "3.5 billion"),
         ("the 2000s", "the 2010s"),
         ("the 1900s", "the 1910s"),
         ("open 24/7", "open 24/6"),

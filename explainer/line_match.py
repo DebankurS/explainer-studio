@@ -66,7 +66,7 @@ PIECE = re.compile(
     r"|(?P<colon>(?<=\d):(?=\d))"
     r"|(?P<fraction>(?<![\d/])\d{1,2}/\d{1,3}(?![\d/]))"
     r"|(?P<ordinal>\d+(?:st|nd|rd|th)\b)"
-    r"|(?P<decade>\b(?:1[1-9]|20)\d0s\b)"
+    r"|(?P<decade>\b(?:(?:1[1-9]|20)\d|[2-9])0s\b)"
     r"|(?P<number>\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d*\.\d+|\d+)"
     r"|(?P<word>[^\W\d_]+(?:'[^\W\d_]+)*)"
     r"|(?P<currency>[$£€])"
@@ -146,11 +146,20 @@ def fraction_forms(text):
     )
 
 
-def decade_words(year):
+def follows_number(text, start):
+    before = re.search(r"(\d|[A-Za-z]+)[\s-]*$", text[:start])
+    word = before[1].lower() if before else ""
+    return word.isdigit() or word in DIGITS or word in TEENS or word in TENS_WORDS or word in SCALE_WORDS or word == "hundred"
+
+
+def decade_forms(year):
+    if len(year) == 2:
+        tens = TENS[int(year[0])]
+        return (tens[:-1] + "ies", f"{tens} seconds", f"{tens} s")
     century, decade = int(year[:2]), int(year[2])
     if decade == 0:
-        return "two thousands" if century == 20 else " ".join([*number_words(century), "hundreds"])
-    return " ".join([*number_words(century), "tens" if decade == 1 else TENS[decade][:-1] + "ies"])
+        return ("two thousands" if century == 20 else " ".join([*number_words(century), "hundreds"]),)
+    return (" ".join([*number_words(century), "tens" if decade == 1 else TENS[decade][:-1] + "ies"]),)
 
 
 def word_forms(word, after_number):
@@ -207,10 +216,9 @@ def pieces(text, begin=0, stop=None):
         elif kind == "ordinal":
             tokens.append(Token(*spot, raw, (" ".join(ordinal_words(int(raw[:-2]))),)))
         elif kind == "decade":
-            tokens.append(Token(*spot, raw, (decade_words(raw[:-1]),)))
+            tokens.append(Token(*spot, raw, decade_forms(raw[:-1])))
         elif kind == "word":
-            number = i > 0 and found[i - 1][0] == "number" and text[found[i - 1][3] : start].strip() == ""
-            tokens += word_tokens(raw, *spot, number)
+            tokens += word_tokens(raw, *spot, follows_number(text, start))
         elif kind == "currency":
             currency = Token(*spot, raw, CURRENCIES[raw])
             continue
@@ -343,6 +351,8 @@ def tokenize(text, names=None):
     if names:
         listed = "|".join(re.escape(name) for name in sorted(names, key=len, reverse=True))
         for m in re.finditer(rf"(?<!\w)({listed})(s?)(?!\w|['’](?!s\b)\w)", text):
+            if m.group(1).lower() in UNITS and follows_number(text, m.start()):
+                continue
             tokens += pieces(text, at, m.start())
             tokens.append(name_token(text, m.start(), m.end(), names[m.group(1)] + m.group(2)))
             at = tokens[-1].end
