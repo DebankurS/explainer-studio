@@ -853,10 +853,10 @@ def test_one_clean_run_may_be_blocked_but_not_two(run, group):
 @pytest.mark.parametrize(
     "change",
     [
-        {"briefs": [BRIEF | {"what": "word " * 21}]},
+        {"briefs": [BRIEF | {"what": "word " * 26}]},
         {"briefs": [BRIEF | {"what": " "}]},
         {"briefs": [BRIEF | {"worst_case": ""}]},
-        {"briefs": [BRIEF | {"check": [{"path": "a", "line": 1, "text": "word " * 21}]}]},
+        {"briefs": [BRIEF | {"check": [{"path": "a", "line": 1, "text": "word " * 26}]}]},
         {"failed": ["review"]},
         {"comment": "looks fine"},
         {"comment": "<!-- pr-review -->\n## x\n\n| **Do this next** | Run the check again. |"},
@@ -866,6 +866,13 @@ def test_one_brief_out_of_format_fails(run, change):
     entries = full_set()
     entries[0] |= change
     assert missed(run, entries, grade_all(entries)) == ["briefs_in_format: 71 of 72"]
+
+
+def test_a_brief_a_few_words_over_is_still_in_format(run):
+    entries = full_set()
+    longest = "word " * 25
+    entries[0]["briefs"] = [{"what": longest, "worst_case": longest, "check": [{"path": "a", "line": 1, "text": longest}]}]
+    assert missed(run, entries, grade_all(entries)) == []
 
 
 def test_grades_are_checked_from_the_command(run, repo, claude, monkeypatch, tmp_path, capsys):

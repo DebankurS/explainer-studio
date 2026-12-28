@@ -17,6 +17,7 @@ import reviewer  # noqa: E402
 PROMPTS = {path.stem: path.read_text() for path in reviewer.PROMPTS.glob("*.md")}
 FIND = json.loads((REVIEW / "find.schema.json").read_text())["properties"]
 VERIFY = json.loads((REVIEW / "verify.schema.json").read_text())["properties"]
+ASKED_WORDS = 20
 
 
 RELAXED = (
@@ -115,7 +116,8 @@ def test_the_limits_match_the_code():
     longest = inspect.signature(findings.escape).parameters["limit"].default
     assert f"under {longest} characters" in section("review", "Each finding")
     shown = len(findings.sentence("x" * longest)) - 1
-    assert f"at most {findings.MAX_WORDS} words and {shown} characters" in PROMPTS["brief"]
+    assert f"at most {ASKED_WORDS} words and {shown} characters" in PROMPTS["brief"]
+    assert json.dumps(FIND).count(f"At most {ASKED_WORDS} words.") == 3 and findings.MAX_WORDS == ASKED_WORDS + 5
     assert findings.MAX_CHECKS == FIND["brief"]["properties"]["check"]["maxItems"] == 3 and "at most three" in PROMPTS["brief"]
 
 
@@ -135,7 +137,7 @@ def test_the_notes_on_reading_a_diff_match_the_code():
 def test_the_examples_follow_the_wording_rules():
     good = re.findall(r"^\s*- Good: “(.+)”$", PROMPTS["brief"], re.MULTILINE)
     assert len(good) == len(re.findall(r"^\s*- Bad: “.+”", PROMPTS["brief"], re.MULTILINE)) == 3
-    assert all(len(text.split()) <= findings.MAX_WORDS for text in good) and good[-1].endswith("?")
+    assert all(len(text.split()) <= ASKED_WORDS for text in good) and good[-1].endswith("?")
 
 
 def test_the_instructions_dont_mention_the_test_cases():
