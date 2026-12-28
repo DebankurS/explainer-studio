@@ -179,7 +179,8 @@ def check(base):
     before = read_commit(start)
     changed = set(split(output("git", "diff", "--name-only", "--no-renames", "-z", start)))
     changed |= set(split(output("git", "ls-files", "-o", "--exclude-standard", "-z")))
-    if any(VERSION.findall(before.get(name) or "") != VERSION.findall(after.get(name) or "") for name in VERSION_FILES):
+    edited = any(VERSION.findall(before.get(name) or "") != VERSION.findall(after.get(name) or "") for name in VERSION_FILES)
+    if edited or (CHANGELOG in changed and notes(before).keys() - notes(after).keys()):
         check_release(before, after, changed)
         print("change notes ok: this release matches its notes")
         return
