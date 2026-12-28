@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## 0.21.5 (2026-12-29)
+
+### Only checked narration is used
+- A narration run that stopped before the check could leave unchecked or failed lines in `.work/<n>/voice/`, and the next run used them as if they had passed (#128). New audio now stays in a separate folder until its line passes. Each line in `voice/` has a small `<key>.check.json` beside it, and a line without one is generated again.
+- The final `make render`, here or with `where=remote`, and `explainer assemble` now stop and name the lines that have no checked audio. Before, a Manim video was finished with silence in their place. Drafts still work without audio.
+- **After updating:** run `make deploy-gpu` once if you narrate on a GPU machine; until then, narration there stops without saving anything. Videos still in `.work/` are narrated again once, because their lines have no record. Takes you chose with `make redo` keep their number.
+- Quotes and trailing comments in `config.env` are now read the same way everywhere. Before, `EXPLAINER_VOICE=kokoro:af_heart # my voice` gave some steps a different voice name, so they didn't find the narration.
+- The README now says how retries work: up to two new takes with a GPU voice, none with Kokoro, which always makes the same audio.
+
 ## 0.21.4 (2026-12-29)
 
 ### `make voice-process` runs that stop partway

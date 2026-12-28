@@ -1,4 +1,5 @@
 import json
+import os
 import sys
 import textwrap
 from contextlib import contextmanager
@@ -24,6 +25,7 @@ from manim import (
 )
 from manim.utils.exceptions import EndSceneEarlyException
 
+from explainer.checks import FINAL_RENDER, unchecked_text
 from explainer.formats import SAFE_AREAS, format_of, frame_size
 from explainer.ranges import drafted_lines, past_the_end
 from explainer.voice import VOICE_MINE, timeline_entry, tts, voice_dir_of
@@ -81,7 +83,7 @@ class NarratedScene(Scene):
 
     def __init__(self, *args, **kwargs):
         config.frame_width, config.frame_height = frame_size(config.pixel_width, config.pixel_height)
-        self._narration_log, self._chapter_log = [], []
+        self._narration_log, self._chapter_log, self._unchecked = [], [], []
         self._drafted = drafted_lines()
         self._skipping = bool(self._drafted)
         self._skip_started = False
@@ -105,6 +107,10 @@ class NarratedScene(Scene):
 
     def tear_down(self):
         super().tear_down()
+        if self._unchecked:
+            narrate = f"Run make narrate video={self.voice_dir.parent.name}, then render again."
+            print(f"{unchecked_text(self._unchecked)}\n{narrate}", file=sys.stderr)
+            sys.exit(1)
         if self._drafted:
             if self._drafted[1] > len(self._narration_log):
                 print(past_the_end(*self._drafted, len(self._narration_log)), file=sys.stderr)
@@ -122,6 +128,11 @@ class NarratedScene(Scene):
             self._skipping = False
             self.next_section()
         path, duration = tts(text, self.VOICE, self.voice_dir)
+        if path is None and not self._drafted and os.environ.get(FINAL_RENDER):
+            self._unchecked.append((number, text))
+            if not self._skipping:
+                self._skipping = self._skip_started = True
+                self.next_section()
         if path and not self._drafted:
             self.add_sound(path)
         words = (load_words(path) if path else None) or estimate_words(text, duration)

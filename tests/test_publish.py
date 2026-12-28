@@ -7,6 +7,7 @@ import numpy as np
 import pytest
 
 from explainer import cli, publish
+from explainer.checks import record_check
 from explainer.voice import assemble, line_key, parse_script, spoken_text
 
 KOKORO = "kokoro:af_heart"
@@ -26,7 +27,9 @@ def narrate(script, voice_dir, seconds=1.0, rate=24000):
     voice_dir.mkdir(parents=True, exist_ok=True)
     for entry in parse_script(script):
         if "text" in entry:
-            with wave.open(str(voice_dir / f"{line_key(spoken_text(entry['text'], KOKORO), KOKORO)}.wav"), "wb") as w:
+            wav = voice_dir / f"{line_key(spoken_text(entry['text'], KOKORO), KOKORO)}.wav"
+            record_check(wav)
+            with wave.open(str(wav), "wb") as w:
                 w.setnchannels(1)
                 w.setsampwidth(2)
                 w.setframerate(rate)

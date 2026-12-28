@@ -5,7 +5,8 @@ import numpy as np
 import pytest
 import soundfile as sf
 
-from explainer import voice
+from explainer import cli, voice
+from explainer.checks import record_check
 from explainer.voice import (
     assemble,
     captions,
@@ -45,6 +46,11 @@ def write_script(tmp_path, text):
 
 def write_wav(path, seconds, sr=SR, value=0.1):
     sf.write(path, np.full(int(seconds * sr), value, dtype="float32"), sr, subtype="PCM_16")
+
+
+def write_line(path, seconds, sr=SR):
+    write_wav(path, seconds, sr)
+    record_check(path)
 
 
 def test_parse_example_script():
@@ -171,18 +177,25 @@ def test_tts_take_sets_seed_and_key(tmp_path):
 
 def test_tts_cached_line_returns_path_and_duration(tmp_path):
     key = line_key("Cached.", KOKORO)
-    write_wav(tmp_path / f"{key}.wav", 1.5)
+    write_line(tmp_path / f"{key}.wav", 1.5)
     path, duration = tts("Cached.", KOKORO, tmp_path)
     assert path == str(tmp_path / f"{key}.wav")
     assert duration == pytest.approx(1.5)
     assert pending(tmp_path) == []
 
 
+def test_tts_queues_a_line_whose_audio_was_never_checked(tmp_path):
+    key = line_key("Unchecked.", KOKORO)
+    write_wav(tmp_path / f"{key}.wav", 1.5)
+    assert tts("Unchecked.", KOKORO, tmp_path) == (None, 1.0)
+    assert [item["key"] for item in pending(tmp_path)] == [key]
+
+
 def test_collect_counts_missing(tmp_path):
     script = write_script(tmp_path, "One.\n\n[pause 1]\n\nTwo.\n")
     voice_dir = tmp_path / "voice"
     voice_dir.mkdir()
-    write_wav(voice_dir / f"{line_key('One.', KOKORO)}.wav", 1.0)
+    write_line(voice_dir / f"{line_key('One.', KOKORO)}.wav", 1.0)
     entries, missing = collect(script, KOKORO, voice_dir)
     assert missing == 1
     assert len(entries) == 3
@@ -215,7 +228,7 @@ def narrated(tmp_path, script_text, durations, takes=None):
         (voice_dir / "retakes.json").write_text(json.dumps(takes))
     for entry, seconds in zip([e for e in parse_script(script) if "text" in e], durations):
         take = (takes or {}).get(entry["text"], 0)
-        write_wav(voice_dir / f"{line_key(spoken_text(entry['text'], KOKORO), KOKORO, take)}.wav", seconds)
+        write_line(voice_dir / f"{line_key(spoken_text(entry['text'], KOKORO), KOKORO, take)}.wav", seconds)
     return script, voice_dir
 
 
@@ -253,6 +266,26 @@ def test_assemble_missing_audio(tmp_path):
     (tmp_path / "voice").mkdir()
     with pytest.raises(FileNotFoundError):
         assemble(script, KOKORO, tmp_path / "voice", tmp_path / "out")
+    assert not (tmp_path / "out").exists()
+
+
+def test_assemble_names_every_line_without_checked_audio(tmp_path):
+    script, voice_dir = narrated(tmp_path, "One.\n\n[pause 1]\n\nTwo.\n\nThree.\n", [1.0, 1.0, 1.0])
+    for text in ("Two.", "Three."):
+        (voice_dir / f"{line_key(text, KOKORO)}.check.json").unlink()
+    with pytest.raises(FileNotFoundError) as refused:
+        assemble(script, KOKORO, voice_dir, tmp_path / "out")
+    message = str(refused.value)
+    assert "line 2: Two." in message and "line 3: Three." in message and "One." not in message
+
+
+def test_assemble_command_refuses_in_plain_words(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(voice, "WORK", tmp_path / "work")
+    folder = tmp_path / "topic"
+    folder.mkdir()
+    assert cli.main(["assemble", str(write_script(folder, "Not narrated.\n"))]) == 1
+    err = capsys.readouterr().err
+    assert "line 1: Not narrated." in err and "make voiceover video=topic" in err
 
 
 def test_assemble_rejects_mixed_rates(tmp_path):
