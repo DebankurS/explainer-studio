@@ -40,6 +40,7 @@ HEAD = "a" * 40
 FACTS = {
     "author": "someone",
     "first_time": False,
+    "outside": False,
     "protected": False,
     "protected_files": [],
     "owner_files": [],
@@ -527,7 +528,15 @@ def test_not_checked_says_why_and_leaves_out_empty_rows():
     empty = BRIEF | {"worst_case": "", "check": []}
 
     def comment(brief, facts=protected):
-        shown = {"repo": "o/r", "head": HEAD, "author": "someone", "first_time": False, "scan": "not needed", "not_shown": []}
+        shown = {
+            "repo": "o/r",
+            "head": HEAD,
+            "author": "someone",
+            "first_time": False,
+            "outside": False,
+            "scan": "not needed",
+            "not_shown": [],
+        }
         shown |= {"protected": False, "protected_files": [], "owner_files": []} | facts
         return findings.render(findings.UNCHECKED, "the code review didn't finish", "next", shown, brief, [], [])
 
@@ -644,3 +653,10 @@ def test_command_line_needs_the_secret(tmp_path, monkeypatch):
 def test_a_percent_encoded_key_is_caught():
     key = "ghp_" + "a1B2" * 9
     assert findings.leaks("".join(f"%{byte:02X}" for byte in key.encode()))
+
+
+def test_someone_elses_name_cannot_change_the_comment():
+    facts = FACTS | {"outside": True, "author": "@octocat | [x](http://evil.example)", "number": 7, "size": (1, 2, 0), "owner_files": []}
+    comment = findings.render(findings.DECIDE, "x", "y", facts, None, [], [])
+    assert "@octocat" not in comment and "](http://evil" not in comment
+    assert "| **Size** | 1 file, 2 lines added, 0 removed. [See every change](https://github.com/" in comment

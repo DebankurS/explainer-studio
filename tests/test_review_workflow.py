@@ -17,19 +17,16 @@ RESULTS = {"prepare", "review", "scan", "security", "approval"}
 MINE = "github.event.pull_request.user.login == github.repository_owner && github.event.sender.login == github.repository_owner"
 CLAUDE_IF = (
     "!cancelled() && needs.prepare.result == 'success' && needs.prepare.outputs.fits == 'true' && {}"
-    f"github.event.pull_request.user.type != 'Bot' && (needs.wait.result == 'success' || ({MINE}))"
+    "github.event.pull_request.user.type != 'Bot'"
 )
 CONDITIONS = {
     "mark": "!github.event.pull_request.draft",
     "prepare": "!github.event.pull_request.draft",
-    "wait": "!github.event.pull_request.draft && github.event.pull_request.user.type != 'Bot' && "
-    "(github.event.pull_request.user.login != github.repository_owner || github.event.sender.login != github.repository_owner)",
     "review": CLAUDE_IF.format(""),
     "scan": "needs.prepare.outputs.protected == 'true'",
     "security": CLAUDE_IF.format("needs.prepare.outputs.protected == 'true' && "),
     "comment": "!cancelled() && !github.event.pull_request.draft",
-    "approval": "!cancelled() && needs.prepare.outputs.needs_owner == 'true' && needs.comment.result == 'success' && "
-    "needs.comment.outputs.waiting == 'true'",
+    "approval": "!cancelled() && needs.comment.result == 'success' && needs.comment.outputs.waiting == 'true'",
     "report": "always() && !github.event.pull_request.draft",
 }
 
@@ -133,7 +130,8 @@ def test_the_gate_gets_the_results_and_facts(job):
     (step,) = [step for step in steps(job) if "gate.py" in step.get("run", "")]
     failed = "${{ needs.review.outputs.sign_in_failed == 'true' || needs.security.outputs.sign_in_failed == 'true' }}"
     assert step["env"]["SIGN_IN_FAILED"] == failed and step["env"]["FIRST_TIME"] == "${{ needs.prepare.outputs.first_time }}"
-    assert '--first-time "$FIRST_TIME" --sign-in-failed "$SIGN_IN_FAILED"' in step["run"]
+    assert step["env"]["OUTSIDE"] == f"${{{{ !({MINE}) }}}}"
+    assert '--first-time "$FIRST_TIME" --sign-in-failed "$SIGN_IN_FAILED" --outside "$OUTSIDE"' in step["run"]
 
 
 def test_an_outdated_review_isnt_posted():
@@ -163,9 +161,10 @@ def test_no_job_imitates_the_status():
         assert name != "merge-gate" and job.get("name") != "merge-gate"
 
 
-def test_people_other_than_the_maintainer_wait_for_a_click():
-    assert JOBS["wait"]["environment"] == "outside-contributor"
-    assert all({"prepare", "wait"} <= set(JOBS[job]["needs"]) for job in CLAUDE_JOBS)
+def test_nothing_waits_for_a_click_before_the_review():
+    assert [name for name, job in JOBS.items() if job.get("environment") == "owner-approval"] == ["approval"]
+    assert {job.get("environment") for job in JOBS.values()} == {None, "claude-token", "owner-approval"}
+    assert all(JOBS[job]["needs"] == "prepare" for job in CLAUDE_JOBS)
 
 
 def test_the_brief_comes_before_the_approval():

@@ -499,13 +499,16 @@ The pass marks are in `scripts/review/evals/thresholds.json`. They can only be m
 
 `.github/workflows/pr-review.yml` reviews every non-draft pull request into `main` and sets the `merge-gate` status on the commit it reviewed. It always runs the copy on `main`, so a pull request that changes the workflow or the reviewer is reviewed by the old version.
 
-- **Jobs:** `mark` sets the status to pending. `prepare` turns the pull request into data files. `wait` holds a review until the maintainer clicks, unless the maintainer both opened the pull request and pushed the commit. `review`, `scan` and `security` do the checking, the last two only for protected files. `comment` posts the brief, `approval` asks the maintainer about changes to `.github/` or `scripts/review/`, and `report` sets the result.
+- **Jobs:** `mark` sets the status to pending. `prepare` turns the pull request into data files. `review`, `scan` and `security` do the checking, the last two only for protected files. `comment` posts the brief, `approval` waits for the maintainer when someone else opened the pull request or pushed the commit, or when it changes `.github/` or `scripts/review/`, and `report` sets the result.
 - **Claude** is started by `scripts/review/live.py`, with the same code, settings and Claude Code version as the tests in section 11. It sees the repo as it was before the change, with `AGENTS.md` and `CONTRIBUTING.md` from `main`. The job has no write access, and Claude gets no GitHub token.
 - **Updating Claude Code:** change `CLAUDE_VERSION` and `CLAUDE_SHA256` together. The checksum is under `linux-x64` in `https://downloads.claude.ai/claude-code-releases/<version>/manifest.json`.
 - **Unfinished means blocked.** Re-run the workflow from its run page. Editing the title or description doesn't start a new review, but a re-run of all jobs reads the new text.
 
+**Someone else's pull request** always shows the whole table: who it's from, its size with a link to every change, what it does, the risk, the worst case and what to check. The maintainer approves only after that.
+
 **Known limits:**
 
+- Anyone can start a review by opening a pull request, and each one uses the maintainer's Claude plan. If that gets out of hand, limit who can open pull requests for a while (Settings → Moderation options → Interaction limits).
 - Reopening a pull request, or opening another with the same commit, reviews that commit again, and the last result counts. Claude can miss a problem the second time, so don't merge only because a repeat review passed.
 - A contributor's own workflow can use the same concurrency group and cancel a review. The merge then stays blocked until the review is run again.
 - Pull requests from bots aren't reviewed, so running the check again doesn't help. Redo the change in your own pull request.
