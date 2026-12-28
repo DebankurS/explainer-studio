@@ -142,8 +142,15 @@ def fraction_forms(text):
     return (
         alone
         + tuple(f"{above} {p}" for p in sorted(parts | plurals))
-        + tuple(f"{above} {j} {below}" for j in ("over", "by", "out of", "slash"))
+        + tuple(f"{above} {j} {below}" for j in ("", "over", "by", "out of", "slash"))
     )
+
+
+def decade_words(year):
+    century, decade = int(year[:2]), int(year[2])
+    if decade == 0:
+        return "two thousands" if century == 20 else " ".join([*number_words(century), "hundreds"])
+    return " ".join([*number_words(century), "tens" if decade == 1 else TENS[decade][:-1] + "ies"])
 
 
 def word_forms(word, after_number):
@@ -200,8 +207,7 @@ def pieces(text, begin=0, stop=None):
         elif kind == "ordinal":
             tokens.append(Token(*spot, raw, (" ".join(ordinal_words(int(raw[:-2]))),)))
         elif kind == "decade":
-            century, tens = number_words(int(raw[:2])), TENS[int(raw[2])] if raw[2] > "1" else "ten"
-            tokens.append(Token(*spot, raw, (" ".join([*century, tens[:-1] + "ies" if tens.endswith("y") else tens + "s"]),)))
+            tokens.append(Token(*spot, raw, (decade_words(raw[:-1]),)))
         elif kind == "word":
             number = i > 0 and found[i - 1][0] == "number" and text[found[i - 1][3] : start].strip() == ""
             tokens += word_tokens(raw, *spot, number)
