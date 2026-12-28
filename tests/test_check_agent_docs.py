@@ -1,0 +1,47 @@
+import sys
+from importlib import import_module
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
+
+docs = import_module("check_agent_docs")
+
+
+def problems(text, in_fence=False):
+    return docs.check_line(ROOT / "AGENTS.md", text, in_fence)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Run `explainer sheet <topic>`.",
+        "Run `uv run explainer sheet <topic> --json`.",
+        "`explainer --help`, the explainer studio, `make draft video=explainer`",
+        "`explainer/voice.py`",
+    ],
+)
+def test_real_commands_pass(text):
+    assert problems(text) == []
+
+
+@pytest.mark.parametrize(
+    ("text", "problem"),
+    [
+        ("`explainer bogus x`", "'bogus'"),
+        ("`explainer collect x`", "'collect'"),
+        ("`explainer draft x`", "not ready"),
+        ("`explainer sheet x --bogus`", "'--bogus'"),
+        ("`explainer sheet x --every 5`", "'--every'"),
+        ("`explainer sheet x --json && explainer bogus`", "'bogus'"),
+    ],
+)
+def test_wrong_commands_are_reported(text, problem):
+    found = problems(text)
+    assert len(found) == 1 and problem in found[0]
+
+
+def test_fenced_commands_are_checked():
+    assert problems("explainer bogus", in_fence=True)

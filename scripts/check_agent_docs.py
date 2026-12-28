@@ -1,11 +1,15 @@
+import argparse
 import ast
 import os
 import re
 import subprocess
 import sys
+from importlib import import_module
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+app = import_module("explainer.app")
 DOCS = [
     ROOT / "AGENTS.md",
     *sorted((ROOT / "docs/agents").glob("*.md")),
@@ -22,10 +26,16 @@ CLASSES = {
     for node in ast.parse((ROOT / "explainer/manim_style.py").read_text()).body
     if isinstance(node, ast.ClassDef)
 }
+EXPLAINER_OPTIONS = {
+    name: {option for action in parser._actions if action.help != argparse.SUPPRESS for option in action.option_strings}
+    for name, parser in app.build_parser()[1].items()
+}
 OWNERS = {"self": "NarratedScene", "line": "Line"}
 
 MAKE_CALL = re.compile(r"\bmake ([a-z][\w-]*)((?: +[a-z]\w*=(?:\"[^\"]*\"|\S+))*)")
 MAKE_ARG = re.compile(r"([a-z]\w*)=")
+EXPLAINER_CALL = re.compile(r"(?<![^\s(;&|])explainer +([a-z][\w-]*)([^;&|]*)")
+EXPLAINER_ARG = re.compile(r"(?<!\S)--[a-z][\w-]*")
 METHOD = re.compile(r"\b(self|line)\.(\w+)")
 LINK = re.compile(r"\]\(([^)#\s]+)")
 PATH = re.compile(r"^[\w.-]+(?:/[\w.-]+)+/?$")
@@ -62,6 +72,14 @@ def check_path(rel, base):
     return f"path {rel} does not exist"
 
 
+def check_explainer(name, rest):
+    if name not in app.COMMANDS:
+        return [f"explainer {name!r} is not a public command"]
+    if app.COMMANDS[name].use_instead:
+        return [f"explainer {name} is not ready yet"]
+    return [f"explainer {name}: option {a!r} is not in its help" for a in EXPLAINER_ARG.findall(rest) if a not in EXPLAINER_OPTIONS[name]]
+
+
 def check_line(doc, text, in_fence):
     problems = []
     for span in code_spans(text, in_fence):
@@ -72,6 +90,8 @@ def check_line(doc, text, in_fence):
             problems += [
                 f"make {target}: argument {a!r} is never read by the Makefile" for a in MAKE_ARG.findall(args) if a not in MAKE_VARS
             ]
+        for name, rest in EXPLAINER_CALL.findall(span):
+            problems += check_explainer(name, rest)
         for owner, name in METHOD.findall(span):
             if not has_member(owner, name):
                 problems.append(f"{owner}.{name} does not exist on {OWNERS[owner]}")

@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 0.21.5 (2026-12-29)
+
+### `config.env` is read the same way everywhere
+- Quotes around a value and comments after it now work in every command. Before, `make draft` and `make redo` took them as part of `EXPLAINER_VOICE` and stopped with "unknown voice".
+- If a setting appears twice, the last line always wins, and an empty environment variable no longer hides the value in the file. Before, both depended on the command.
+- `make sheet` words its output differently, and says what to do next when it can't make the sheets. `every=` also takes decimals.
+
 ## 0.21.4 (2026-12-29)
 
 ### `make voice-process` runs that stop partway

@@ -144,7 +144,7 @@ studio:
 
 sheet:
 	@[ -n "$(video)" ] || { echo "usage: make sheet video=<name> [every=5] [file=<mp4>]"; exit 1; }
-	scripts/sheet.sh $(video) "$(file)" $(or $(every),5)
+	uv run explainer sheet $(video) --every $(or $(every),5)$(if $(file), --file "$(file)")
 
 voiceover:
 	@[ -n "$(video)" ] || { echo "usage: make voiceover video=<name> [publish=1] [keep=1]"; exit 1; }
@@ -167,7 +167,7 @@ format:
 check:
 	uv run ruff check .
 	uv run ruff format --check .
-	uv run python -c "import explainer, explainer.cli, explainer.manim_style; print('imports ok')"
+	uv run python -c "import explainer, explainer.app, explainer.cli, explainer.manim_style; print('imports ok')"
 	bash -n scripts/*.sh voice_kit/*.sh
 	uv run shellcheck -S warning scripts/*.sh voice_kit/*.sh
 	uv run pytest -q tests

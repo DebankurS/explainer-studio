@@ -1,6 +1,5 @@
 import hashlib
 import json
-import os
 import re
 import wave
 from pathlib import Path
@@ -8,12 +7,9 @@ from pathlib import Path
 import numpy as np
 import soundfile as sf
 
+from explainer.config import WORK, load_config
 from explainer.words import estimate_words, load_words
 
-ROOT = Path(__file__).resolve().parents[1]
-CONFIG_FILE = ROOT / "config.env"
-WORK = ROOT / ".work"
-OUTPUT = ROOT / "output"
 ENGINES = ("kokoro", "mine", "chatterbox")
 LOCAL_ENGINES = ("kokoro",)
 STARTER_VOICE = "kokoro:af_heart"
@@ -21,16 +17,6 @@ WORDS_PER_SECOND = 2.6
 PAUSE = re.compile(r"^\[pause\s+([0-9.]+)\s*s?\]$", re.IGNORECASE)
 CHAPTER = re.compile(r"^##\s+(.+?)(?:\s+#+)?$")
 PRONUNCIATIONS_FILE = Path(__file__).resolve().with_name("pronunciations.json")
-
-
-def load_config():
-    values = {}
-    if CONFIG_FILE.exists():
-        for line in CONFIG_FILE.read_text().splitlines():
-            if "=" in line and not line.lstrip().startswith("#"):
-                key, value = line.split("=", 1)
-                values[key.strip()] = value.strip()
-    return {**values, **{k: v for k, v in os.environ.items() if k.startswith(("EXPLAINER_", "GPU_"))}}
 
 
 CONFIG = load_config()

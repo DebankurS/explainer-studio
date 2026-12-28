@@ -76,14 +76,29 @@ The package is installed editable through `[build-system]` hatchling in `pyproje
 
 | Module | Depends on | Role |
 |---|---|---|
-| `explainer/voice.py` | numpy, soundfile (no Manim) | **voice core**, independent of visual style: config, voice strings, `tts()` cache, script parsing, voice-over assembly, and the `.work/` and `output/` paths (`work_dir()`, `voice_dir_of()`) |
+| `explainer/config.py` | — | the only reader of `config.env`, and the `.work/` and `output/` paths. `scripts/config.sh` and `voice_kit/record.py` read settings through it |
+| `explainer/voice.py` | numpy, soundfile (no Manim) | **voice core**, independent of visual style: voice strings, `tts()` cache, script parsing, voice-over assembly, and a video's folders (`work_dir()`, `voice_dir_of()`) |
 | `explainer/manim_style.py` | manim | `NarratedScene`, the Manim adapter: `vo()` yields a `Line` with word cues, and checks the layout |
 | `explainer/words.py` | numpy, soundfile, whisper-cli (no Manim) | word timing: Whisper DTW token times (`-dtw large.v3.turbo -nfa -nf`) grouped into words, aligned to the script's words with difflib; caches the raw transcript as `voice/<key>.whisper.json` and the timings as `voice/<key>.words.json` |
 | `explainer/formats.py` | ffprobe | output sizes, flags, file names and safe areas |
 | `explainer/ranges.py` | formats | the lines or frames a partial draft renders |
 | `explainer/publish.py` | voice core | a finished video's chapters, transcript and subtitles |
-| `explainer/cli.py` | voice core | `explainer collect` and `explainer assemble` for the voice-over style |
-| `explainer/__init__.py` | — | re-exports the voice core; `NarratedScene` loads lazily, so importing `explainer` doesn't require Manim |
+| `explainer/app.py` | result | the entry point of `explainer`: public commands, their help, `--json` and exit codes; passes internal steps on to `cli.py` |
+| `explainer/result.py` | — | `Result`, what every public command returns |
+| `explainer/sheet.py` | config, result, ffmpeg | contact sheets, for `make sheet` |
+| `explainer/cli.py` | voice core | the internal steps that the Makefile and scripts call, such as `explainer collect` and `explainer assemble` |
+| `explainer/__init__.py` | — | re-exports the voice core and `NarratedScene`, both loaded on first use, so importing `explainer` loads no large package |
+
+### Settings (`explainer/config.py`)
+
+A line in `config.env` is `KEY=value`. The value can be in single or double quotes, and ` # a comment` can follow it. Nothing is expanded, and the last line for a key wins. A variable set in the environment wins over the file, unless it is empty.
+
+### Public commands (`explainer/app.py`)
+
+- **Adding one:** write a function that returns a `Result` and import it inside the command's `run`, so that `--help` stays quick. Then add it to `EVERYDAY` or `OTHERS`. An expected failure is a `Result` with `ok=False`, a stable `reason`, and a `next` step.
+- **Output:** exit code 0 is success, 1 is failure and 2 is wrong usage. `--json` prints the result as one object on standard output; anything the function prints goes to standard error. A tool it starts must not inherit standard output.
+- **Missing options:** `ask()` asks only when a person is at the keyboard and `--json` is absent. Otherwise it stops with `missing_option`.
+- **Hidden options:** options that only `make` passes, such as `--every` and `--file` of `sheet`, are accepted but left out of the help.
 
 ### Voice-over style (`voice.parse_script`, `voice.assemble`)
 
