@@ -58,16 +58,16 @@ def how_to_install(tool):
     return f"install it from {ways['page']}"
 
 
-def settings_file(check):
+def settings_file(check, again):
     if config.CONFIG_FILE.exists():
         return "config.env", []
     if check:
-        return "none yet", [problem("config.env doesn't exist yet", EVERY_VIDEO, f"run: {AGAIN}")]
+        return "none yet", [problem("config.env doesn't exist yet", EVERY_VIDEO, f"run: {again}")]
     shutil.copyfile(config.ROOT / "config.example.env", config.CONFIG_FILE)
     return "created config.env", []
 
 
-def models(wanted, check):
+def models(wanted, check, again):
     kit = config.ROOT / "voice_kit"
     ready, problems = [], []
     for name, label in wanted.items():
@@ -76,7 +76,7 @@ def models(wanted, check):
             if not check:
                 downloads.get(name, kit)
             elif not downloads.have(name, kit):
-                problems.append(problem(f"{label} isn't downloaded yet", needed_for, f"run: {AGAIN}"))
+                problems.append(problem(f"{label} isn't downloaded yet", needed_for, f"run: {again}"))
                 continue
             ready.append(label)
         except downloads.NotReady as error:
@@ -187,8 +187,12 @@ def headline(problems):
 
 
 def setup(check=False, training=False, models_only=False):
-    settings, problems = (None, []) if models_only else settings_file(check)
-    ready, found = models({**MODELS, **(DENOISER if training else {})}, check)
+    if models_only:
+        again = f"make models{' training=1' if training else ''}"
+    else:
+        again = f"{AGAIN}{' --training' if training else ''}"
+    settings, problems = (None, []) if models_only else settings_file(check, again)
+    ready, found = models({**MODELS, **(DENOISER if training else {})}, check, again)
     problems += found
     shown = f"{', '.join(ready) or 'none yet'}{' (in voice_kit/models/)' if ready else ''}"
     lines = [f"Models: {shown}"]
@@ -202,12 +206,12 @@ def setup(check=False, training=False, models_only=False):
     ok, summary = headline(problems)
     if models_only:
         summary = "The models are ready." if ok else "Some models aren't ready."
-    only_setup = all(found["fix"] == f"run: {AGAIN}" for found in problems)
+    only_setup = all(found["fix"] == f"run: {again}" for found in problems)
     return Result(
         ok,
         "setup",
         reason=None if ok else "setup_incomplete",
         message="\n".join([summary, *lines]),
         problems=problems,
-        next="make new name=<name>" if ok else AGAIN if only_setup else f"fix the listed problems, then run: {AGAIN}",
+        next="make new name=<name>" if ok else again if only_setup else f"fix the listed problems, then run: {again}",
     )

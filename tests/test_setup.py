@@ -305,3 +305,20 @@ def test_the_denoiser_of_an_unknown_system_is_a_problem(computer, monkeypatch):
 def test_make_models_calls_the_command(arguments, options):
     printed = subprocess.run(["make", "-n", "models", *arguments], cwd=ROOT, capture_output=True, text=True, check=True).stdout
     assert printed.strip() == f"uv run explainer setup --models-only{options}"
+
+
+@pytest.mark.parametrize(
+    ("options", "again"),
+    [
+        ({"training": True, "models_only": True}, "make models training=1"),
+        ({"models_only": True}, "make models"),
+        ({"training": True}, "uv run explainer setup --training"),
+    ],
+)
+def test_the_next_step_repeats_the_same_options(computer, options, again):
+    (computer.published / "deep-filter-darwin-arm64").unlink()
+    (computer.published / "whisper").unlink()
+    assert setup.setup(**options).next == f"fix the listed problems, then run: {again}"
+    check = setup.setup(check=True, **options)
+    assert check.next == again
+    assert problem_with(check, "Whisper")["fix"] == f"run: {again}"
