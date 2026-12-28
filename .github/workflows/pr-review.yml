@@ -84,7 +84,7 @@ jobs:
     if: >-
       !github.event.pull_request.draft &&
       github.event.pull_request.user.type != 'Bot' &&
-      github.event.pull_request.user.login != github.repository_owner
+      (github.event.pull_request.user.login != github.repository_owner || github.event.sender.login != github.repository_owner)
     runs-on: ubuntu-latest
     timeout-minutes: 5
     environment: outside-contributor
@@ -99,7 +99,8 @@ jobs:
       needs.prepare.result == 'success' &&
       needs.prepare.outputs.fits == 'true' &&
       github.event.pull_request.user.type != 'Bot' &&
-      (github.event.pull_request.user.login == github.repository_owner || needs.wait.result == 'success')
+      (needs.wait.result == 'success' ||
+      (github.event.pull_request.user.login == github.repository_owner && github.event.sender.login == github.repository_owner))
     runs-on: ubuntu-latest
     timeout-minutes: 30
     environment: claude-token
@@ -174,7 +175,8 @@ jobs:
       needs.prepare.outputs.fits == 'true' &&
       needs.prepare.outputs.protected == 'true' &&
       github.event.pull_request.user.type != 'Bot' &&
-      (github.event.pull_request.user.login == github.repository_owner || needs.wait.result == 'success')
+      (needs.wait.result == 'success' ||
+      (github.event.pull_request.user.login == github.repository_owner && github.event.sender.login == github.repository_owner))
     runs-on: ubuntu-latest
     timeout-minutes: 30
     environment: claude-token

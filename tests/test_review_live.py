@@ -113,13 +113,14 @@ def test_any_other_failure_stops_without_results(live, pull, claude, monkeypatch
 
 def test_a_leaked_token_is_neither_kept_nor_shown(live, pull, claude, monkeypatch, capsys):  # noqa: F811
     token = live.os.environ["CLAUDE_CODE_OAUTH_TOKEN"]
-    limit = [{"type": "result"} | FAILED | {"api_error_status": 429, "result": f"::error::{token}\n::error::x"}]
-    for answer in (answered({"brief": BRIEF, "findings": [PROBLEM | {"problem": token}]}), limit):
+    hidden = token.encode().hex()
+    limit = [{"type": "result"} | FAILED | {"api_error_status": 429, "result": f"::error::{hidden}\n::error::x"}]
+    for answer in (answered({"brief": BRIEF, "findings": [PROBLEM | {"problem": hidden}]}), limit):
         claude.will_say(answer)
         with pytest.raises(SystemExit) as stopped:
             review(live, monkeypatch, pull)
         shown = "".join(capsys.readouterr()) + str(stopped.value)
-        assert token not in shown and "\n::" not in shown and not shown.startswith("::")
+        assert token not in shown and hidden not in shown and "\n::" not in shown and not shown.startswith("::")
         assert not pull.outputs.exists()
 
 

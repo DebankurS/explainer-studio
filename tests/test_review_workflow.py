@@ -14,6 +14,26 @@ WRITES = {"mark": {"statuses"}, "comment": {"pull-requests"}, "report": {"status
 RESULTS = {"prepare", "review", "scan", "security", "approval"}
 
 
+MINE = "github.event.pull_request.user.login == github.repository_owner && github.event.sender.login == github.repository_owner"
+CLAUDE_IF = (
+    "!cancelled() && needs.prepare.result == 'success' && needs.prepare.outputs.fits == 'true' && {}"
+    f"github.event.pull_request.user.type != 'Bot' && (needs.wait.result == 'success' || ({MINE}))"
+)
+CONDITIONS = {
+    "mark": "!github.event.pull_request.draft",
+    "prepare": "!github.event.pull_request.draft",
+    "wait": "!github.event.pull_request.draft && github.event.pull_request.user.type != 'Bot' && "
+    "(github.event.pull_request.user.login != github.repository_owner || github.event.sender.login != github.repository_owner)",
+    "review": CLAUDE_IF.format(""),
+    "scan": "needs.prepare.outputs.protected == 'true'",
+    "security": CLAUDE_IF.format("needs.prepare.outputs.protected == 'true' && "),
+    "comment": "!cancelled() && !github.event.pull_request.draft",
+    "approval": "!cancelled() && needs.prepare.outputs.needs_owner == 'true' && needs.comment.result == 'success' && "
+    "needs.comment.outputs.waiting == 'true'",
+    "report": "always() && !github.event.pull_request.draft",
+}
+
+
 def steps(job):
     return JOBS[job].get("steps", [])
 
@@ -42,14 +62,15 @@ def test_only_the_expected_jobs_can_write():
 
 def test_the_claude_token_never_meets_write_access():
     for name, job in JOBS.items():
-        holds = "secrets." in json.dumps(job)
-        assert holds == (name in CLAUDE_JOBS), name
-        if holds:
+        text = json.dumps(job)
+        assert bool(re.search(r"\bsecrets\b", text)) == (name in CLAUDE_JOBS), name
+        if name in CLAUDE_JOBS:
             assert job["environment"] == "claude-token" and job["permissions"] == {"contents": "read"}
-            assert "github.token" not in json.dumps(job) and "GITHUB_TOKEN" not in json.dumps(job)
-            (step,) = [step for step in job["steps"] if "secrets." in json.dumps(step)]
-            assert set(re.findall(r"secrets\.\w+", json.dumps(step))) == {"secrets.CLAUDE_CODE_OAUTH_TOKEN"}
+            assert not re.search(r"github\.token|github\[|toJSON|GITHUB_TOKEN|GH_TOKEN", text)
+            assert re.findall(r"\bsecrets\b[^ ]*", text) == ["secrets.CLAUDE_CODE_OAUTH_TOKEN"]
+            (step,) = [step for step in job["steps"] if "secrets" in json.dumps(step)]
             assert "scripts/review/live.py" in step["run"] and "uses" not in step
+    assert "secrets" not in json.dumps([FLOW["env"], FLOW["defaults"]])
 
 
 def test_nothing_is_filled_into_a_shell_script():
@@ -68,14 +89,57 @@ def test_pull_request_code_is_never_checked_out():
     for step in checkouts:
         assert step["with"]["ref"] == "main" and step["with"]["persist-credentials"] is False
         assert set(step["with"]) <= {"ref", "persist-credentials", "fetch-depth"}
-    assert not re.search(r"git (checkout|switch|worktree|merge|pull|reset)(?![\w-])", TEXT)
-    assert [job for job in JOBS if "HEAD_SHA" in scripts(job) and "git fetch" in scripts(job)] == ["prepare"]
+    for job in JOBS:
+        assert not re.search(r"\b(checkout|switch|worktree|archive|bash|sh|source|eval|xargs)\b|gh pr", scripts(job)), job
+        assert job in ("mark", "prepare", "comment", "report") or "HEAD_SHA" not in scripts(job)
+    commands = [line.strip() for line in scripts("prepare").splitlines()]
+    assert [line for line in commands if "HEAD_SHA" in line or line.startswith("git")] == [
+        'git fetch --quiet --no-tags --no-recurse-submodules origin "$HEAD_SHA"',
+        'python3 scripts/review/inputs.py --base "$base" --head "$HEAD_SHA" \\',
+        'start=$(git merge-base "$base" "$HEAD_SHA")',
+    ]
 
 
-def test_the_result_job_always_runs():
-    report = JOBS["report"]
-    assert report["if"] == "always() && !github.event.pull_request.draft"
-    assert set(report["needs"]) == set(JOBS) - {"report"}
+def test_each_job_runs_exactly_when_it_should():
+    assert {name: job["if"].strip() for name, job in JOBS.items()} == CONDITIONS
+
+
+def test_the_result_is_always_posted_and_fails_closed():
+    assert set(JOBS["report"]["needs"]) == set(JOBS) - {"report"}
+    decide, post = steps("report")[-2:]
+    assert decide["id"] == "gate" and decide["continue-on-error"] is True
+    assert post["if"] == "always()" and post["env"]["STATE"] == "${{ steps.gate.outputs.state || 'failure' }}"
+    assert post["env"]["REASON"] == "${{ steps.gate.outputs.reason || 'the result could not be worked out' }}"
+
+
+def test_every_output_that_is_read_is_set():
+    printed = {"claude": {"sign_in_failed"}, "gate": {"state", "reason", "waiting"}}
+    for name, job in JOBS.items():
+        for used, output in re.findall(r"needs\.(\w+)\.outputs\.(\w+)", json.dumps(job)):
+            assert output in JOBS[used]["outputs"], (name, used, output)
+        for step_id, output in re.findall(r"steps\.(\w+)\.outputs\.(\w+)", json.dumps(job)):
+            (step,) = [step for step in steps(name) if step.get("id") == step_id]
+            assert output in printed.get(step_id, ()) or f"{output}=" in step["run"], (name, output)
+        for output, value in job.get("outputs", {}).items():
+            assert re.fullmatch(rf"\$\{{\{{ steps\.\w+\.outputs\.{output} \}}\}}", value), (name, output)
+
+
+@pytest.mark.parametrize("job", ["comment", "report"])
+def test_the_gate_gets_the_results_and_facts(job):
+    data, results = uses(job, "actions/download-artifact")
+    assert data["with"]["name"] == "pull-request" and data["with"]["path"].endswith("/pull-request")
+    assert results["with"]["pattern"] == "result-*" and results["with"]["merge-multiple"] is True
+    assert data["continue-on-error"] is True and results["continue-on-error"] is True
+    (step,) = [step for step in steps(job) if "gate.py" in step.get("run", "")]
+    failed = "${{ needs.review.outputs.sign_in_failed == 'true' || needs.security.outputs.sign_in_failed == 'true' }}"
+    assert step["env"]["SIGN_IN_FAILED"] == failed and step["env"]["FIRST_TIME"] == "${{ needs.prepare.outputs.first_time }}"
+    assert '--first-time "$FIRST_TIME" --sign-in-failed "$SIGN_IN_FAILED"' in step["run"]
+
+
+def test_an_outdated_review_isnt_posted():
+    text = scripts("comment")
+    check = 'if [ "$newest" != "$HEAD_SHA" ]; then'
+    assert text.index("--jq .head.sha") < text.index(check) < text.index("exit 1") < text.index("-F body=")
 
 
 @pytest.mark.parametrize("job", ["comment", "report"])
@@ -101,25 +165,13 @@ def test_no_job_imitates_the_status():
 
 def test_people_other_than_the_maintainer_wait_for_a_click():
     assert JOBS["wait"]["environment"] == "outside-contributor"
-    assert "github.event.pull_request.user.login != github.repository_owner" in JOBS["wait"]["if"]
-    for job in CLAUDE_JOBS:
-        condition = JOBS[job]["if"]
-        assert {"prepare", "wait"} <= set(JOBS[job]["needs"])
-        assert "(github.event.pull_request.user.login == github.repository_owner || needs.wait.result == 'success')" in condition
-        assert "github.event.pull_request.user.type != 'Bot'" in condition
+    assert all({"prepare", "wait"} <= set(JOBS[job]["needs"]) for job in CLAUDE_JOBS)
 
 
 def test_the_brief_comes_before_the_approval():
     approval = JOBS["approval"]
     assert approval["environment"] == "owner-approval" and "comment" in approval["needs"]
-    assert "needs.comment.result == 'success'" in approval["if"] and "needs.comment.outputs.waiting == 'true'" in approval["if"]
     assert "GITHUB_STEP_SUMMARY" in scripts("comment")
-
-
-def test_drafts_start_nothing():
-    for name, job in JOBS.items():
-        roots = "needs" not in job or name in ("comment", "report")
-        assert not roots or "!github.event.pull_request.draft" in job["if"], name
 
 
 def test_every_job_has_a_time_limit():
