@@ -289,7 +289,7 @@ def test_make_models_only_gets_the_models(capsys, computer):
     for tool in ("ffmpeg", "node"):
         (computer.bin / tool).unlink()
     assert app.main(["setup", "--models-only", "--training"]) == 0
-    assert "voice_kit/models/" in capsys.readouterr().out
+    assert "The denoiser (in voice_kit/)" in capsys.readouterr().out
     assert os.access(computer.model("deep-filter-darwin-arm64"), os.X_OK)
     assert computer.model("whisper").exists()
     assert not (computer.root / "config.env").exists()
@@ -327,3 +327,16 @@ def test_the_next_step_repeats_the_same_options(computer, options, again):
 @pytest.mark.parametrize("command", [ways[way] for ways in setup.INSTALL.values() for way in ("brew", "apt") if way in ways])
 def test_install_commands_can_be_pasted_into_a_terminal(command):
     subprocess.run(["bash", "-n", "-c", command], check=True)
+
+
+def test_the_whisper_cpp_steps_can_be_repeated_after_a_failure(tmp_path):
+    fakes = {"sudo": "", "cmake": '[ ! -e "$HOME/broken" ]', "git": 'for folder; do :; done\n[ ! -e "$folder" ] && mkdir "$folder"'}
+    for name, script in fakes.items():
+        (tmp_path / name).write_text(f"#!/bin/sh\n{script}\n")
+        (tmp_path / name).chmod(0o755)
+    (tmp_path / "broken").touch()
+    env = {"HOME": str(tmp_path), "PATH": f"{tmp_path}:/usr/bin:/bin"}
+    paste = lambda: subprocess.run(["bash", "-c", setup.INSTALL["whisper-cli"]["apt"]], env=env).returncode
+    assert paste() != 0
+    (tmp_path / "broken").unlink()
+    assert paste() == 0

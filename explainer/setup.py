@@ -25,7 +25,7 @@ INSTALL = {
     "whisper-cli": {
         "brew": "brew install whisper.cpp",
         "apt": "sudo apt install git cmake build-essential"
-        " && git clone --depth 1 --branch v1.9.6 https://github.com/ggml-org/whisper.cpp ~/whisper.cpp"
+        " && { [ -d ~/whisper.cpp ] || git clone --depth 1 --branch v1.9.6 https://github.com/ggml-org/whisper.cpp ~/whisper.cpp; }"
         " && cmake -S ~/whisper.cpp -B ~/whisper.cpp/build -DCMAKE_BUILD_TYPE=Release"
         " && cmake --build ~/whisper.cpp/build -j --target whisper-cli"
         " && sudo ln -sf ~/whisper.cpp/build/bin/whisper-cli /usr/local/bin/whisper-cli",
@@ -194,7 +194,7 @@ def setup(check=False, training=False, models_only=False):
     settings, problems = (None, []) if models_only else settings_file(check, again)
     ready, found = models({**MODELS, **(DENOISER if training else {})}, check, again)
     problems += found
-    shown = f"{', '.join(ready) or 'none yet'}{' (in voice_kit/models/)' if ready else ''}"
+    shown = f"{', '.join(ready) or 'none yet'}{' (in voice_kit/)' if ready else ''}"
     lines = [f"Models: {shown}"]
     if not models_only:
         installed, missing = tools()
