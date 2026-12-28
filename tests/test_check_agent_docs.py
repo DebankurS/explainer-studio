@@ -45,3 +45,8 @@ def test_wrong_commands_are_reported(text, problem):
 
 def test_fenced_commands_are_checked():
     assert problems("explainer bogus", in_fence=True)
+
+
+@pytest.mark.parametrize("fields", [docs.app.Command, docs.app.Result])
+def test_type_hints_are_not_evaluated_so_an_older_python3_can_run_the_check(fields):
+    assert all(isinstance(hint, str) for hint in fields.__annotations__.values())
