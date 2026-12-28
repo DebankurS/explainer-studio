@@ -14,6 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "voice_kit"))
 
 import process  # noqa: E402
 
+REAL_RUN = process.subprocess.run
 SR = 8000
 WORDS = "red green blue pink gold grey plum teal one two three four".split()
 SLURRED = {"red": "bread", "pink": "drink"}
@@ -464,9 +465,133 @@ def test_interruption_in_a_later_session_never_pairs_old_text_with_new_audio(kit
         with pytest.raises(KeyboardInterrupt):
             process.main([])
     assert kit.heard("02_s01.wav") == ["one", "two", "three."]
-    assert [r["id"] for r in kit.rows()] == ["03_s01"]
+    assert [(r["id"], r["text"]) for r in kit.rows()] == [
+        ("02_s01", "one two three"),
+        ("02_s02", "red green blue"),
+        ("03_s01", "gold grey plum"),
+    ]
     rows = kit.run()
     assert [(r["id"], r["text"]) for r in rows] == [("02_s01", "one two three"), ("02_s02", "red green blue"), ("03_s02", "gold grey plum")]
+
+
+def stop_at(session):
+    denoise = process.denoise
+
+    def stopped(src, dst):
+        if src.parent.name == session:
+            raise SystemExit("stopped")
+        denoise(src, dst)
+
+    return mock.patch.object(process, "denoise", stopped)
+
+
+def run_until(session, *args):
+    with stop_at(session), pytest.raises(SystemExit):
+        process.main(list(args))
+
+
+def takes(rows):
+    return [(r["id"], r["takes"]) for r in rows]
+
+
+def three_sessions_with_new_takes(kit):
+    texts = {"02_a": "red green blue", "03_b": "one two three", "04_c": "gold grey plum"}
+    for name, text in texts.items():
+        kit.session(name, [text, "teal pink"], f"{text}.", freetalk_x="gold grey plum teal.")
+    before = kit.run()
+    for name, text in texts.items():
+        recording(kit.root / "sessions" / name / "part1.wav", f"{text}. {text}.")
+    return before
+
+
+def rows_after_the_first(before):
+    return [("02_s01", "2"), ("02_s02", "0"), ("02_fx01", "1"), *takes(before)[3:]]
+
+
+def test_stopped_run_keeps_the_rows_of_the_sessions_it_finished(kit):
+    for name, text in (("02_a", "red green blue"), ("03_b", "one two three")):
+        kit.session(name, [text], f"{text}.")
+    kit.run()
+    for name, text in (("02_a", "red green blue"), ("03_b", "one two three")):
+        recording(kit.root / "sessions" / name / "part1.wav", f"{text}. {text}.")
+    run_until("03_b")
+    assert takes(kit.rows()) == [("02_s01", "2"), ("03_s01", "1")]
+
+
+def test_stopped_run_keeps_the_rows_of_the_sessions_it_did_not_reach_in_order(kit):
+    before = three_sessions_with_new_takes(kit)
+    run_until("03_b")
+    assert takes(kit.rows()) == rows_after_the_first(before)
+    assert kit.rows()[3:] == before[3:]
+
+
+@pytest.mark.parametrize("damage", [None, b"id,file\n\xff\xfe,x\n", b"", b"id,file,text\n04_s01,04_s01.wav,old\n"])
+def test_stopped_run_without_a_usable_manifest_takes_the_other_rows_from_the_cache(kit, damage):
+    before = three_sessions_with_new_takes(kit)
+    (kit.root / "clips" / "manifest.csv").unlink()
+    if damage is not None:
+        (kit.root / "clips" / "manifest.csv").write_bytes(damage)
+    run_until("03_b")
+    assert takes(kit.rows()) == rows_after_the_first(before)
+    assert kit.rows()[3:] == before[3:]
+
+
+@pytest.mark.parametrize("damage", [None, b"id,file\n\xff\xfe,x\n"])
+def test_run_stopped_in_its_first_session_rebuilds_a_lost_manifest_from_the_cache(kit, damage):
+    before = three_sessions_with_new_takes(kit)
+    (kit.root / "clips" / "manifest.csv").unlink()
+    if damage is not None:
+        (kit.root / "clips" / "manifest.csv").write_bytes(damage)
+    run_until("02_a")
+    assert kit.rows() == before
+    aside = kit.root / "clips" / "manifest.unreadable.csv"
+    assert damage is None or aside.read_bytes() == damage
+
+
+def test_cached_rows_are_left_out_when_one_of_their_clips_changed(kit):
+    three_sessions_with_new_takes(kit)
+    (kit.root / "clips" / "manifest.csv").unlink()
+    recording(kit.root / "clips" / "04_s01.wav", "teal")
+    run_until("03_b")
+    assert [r["id"] for r in kit.rows()] == ["02_s01", "02_s02", "02_fx01", "03_s01", "03_s02", "03_fx01"]
+
+
+def test_stopped_run_adds_the_rows_of_an_unchanged_session_missing_from_the_manifest(kit):
+    kit.session("02_a", ["red green blue"], "red green blue.")
+    folder = kit.session("03_b", ["one two three"], "one two three.")
+    before = kit.run()
+    process.write_manifest(before[1:])
+    recording(folder / "part1.wav", "one two three. one two three.")
+    run_until("03_b")
+    assert kit.rows() == before
+
+
+@pytest.mark.parametrize("lost", [False, True])
+def test_stop_while_clips_are_replaced_leaves_no_row_for_another_take(kit, monkeypatch, lost):
+    before = three_sessions_with_new_takes(kit)
+    if lost:
+        (kit.root / "clips" / "manifest.csv").unlink()
+    move = process.shutil.move
+
+    def interrupted(src, dst):
+        move(src, dst)
+        if Path(dst).name == "03_s01.wav":
+            raise KeyboardInterrupt
+
+    with monkeypatch.context() as m:
+        m.setattr(process.shutil, "move", interrupted)
+        with pytest.raises(KeyboardInterrupt):
+            process.main([])
+    assert takes(kit.rows()) == [*rows_after_the_first(before)[:3], ("03_s02", "0"), *takes(before)[6:]]
+
+
+def test_stopped_run_never_pairs_rows_with_the_clips_of_a_session_sharing_the_number(kit):
+    kit.session("02_a", ["red green blue"], "red green blue.")
+    kit.session("02_b", ["one two three"], "one two three.")
+    kit.session("03_c", ["gold grey plum"], "gold grey plum.")
+    run_until("03_c")
+    assert [(r["session"], r["text"]) for r in kit.rows()] == [("02_b", "one two three")]
+    assert kit.heard("02_s01.wav") == ["one", "two", "three."]
 
 
 def test_manifest_from_before_the_tone_columns_survives_an_interruption(kit, monkeypatch):
@@ -530,8 +655,8 @@ def test_interrupted_denoise_leaves_no_cleaned_file(kit, monkeypatch):
 @pytest.mark.parametrize(
     ("code", "stderr", "reason"),
     [
-        (1, b"Ill-formed WAVE file: no RIFF tag found\n", "Ill-formed WAVE file: no RIFF tag found"),
-        (1, b"bad byte \xff here\n", "bad byte \ufffd here"),
+        (1, b"Ill-formed WAVE file: no RIFF tag found\n", "deep-filter exited with code 1: Ill-formed WAVE file: no RIFF tag found"),
+        (1, b"bad byte \xff here\n", "deep-filter exited with code 1: bad byte \ufffd here"),
         (3, b"", "deep-filter printed nothing and exited with code 3"),
         (3, b" \n", "deep-filter printed nothing and exited with code 3"),
     ],
@@ -560,6 +685,118 @@ def test_failed_denoise_says_why_and_leaves_the_old_files(kit, monkeypatch, code
     assert {p.name: (p.read_bytes(), p.stat().st_mtime_ns) for p in cleaned.iterdir()} == before
     assert [r["status"] for r in kit.run()] == ["MISSING", "OK"]
     assert kit.denoised == ["part1.wav"]
+
+
+def cleaned_files(kit):
+    return {p.name: (p.read_bytes(), p.stat().st_mtime_ns) for p in (kit.root / "cleaned" / "02_a").iterdir()}
+
+
+def session_with_a_new_take(kit):
+    folder = kit.session("02_a", ["red green blue", "one two three"], "red green blue.")
+    kit.run()
+    before = cleaned_files(kit)
+    assert set(before) == {"part1.wav", "part1.source.json", "rows.json"}
+    recording(folder / "part1.wav", "one two three.")
+    kit.denoised = []
+    return folder / "part1.wav", before
+
+
+TOOL_CALLS = ["first ffmpeg call", "deep-filter", "last ffmpeg call"]
+
+
+def failing_tool(kit, monkeypatch, call, *, part=None, changes=0, failures=100, code=1, stderr=b"broken"):
+    attempts = []
+
+    def run_tool(cmd, **options):
+        current = TOOL_CALLS[1] if cmd[0] != "ffmpeg" else TOOL_CALLS[0 if "pcm_f32le" in cmd else 2]
+        if current != call or len(attempts) >= failures:
+            kit.run_tool(cmd)
+            return process.subprocess.CompletedProcess(cmd, 0, b"", b"")
+        attempts.append(cmd)
+        if current != TOOL_CALLS[1]:
+            Path(cmd[-1]).write_bytes(b"RIFF")
+        if len(attempts) <= changes:
+            modified = part.stat().st_mtime_ns + 10**9
+            os.utime(part, ns=(modified, modified))
+        result = process.subprocess.CompletedProcess(cmd, code, b"", stderr if options.get("capture_output") else None)
+        if options.get("check"):
+            result.check_returncode()
+        return result
+
+    monkeypatch.setattr(process.subprocess, "run", run_tool)
+    return attempts
+
+
+@pytest.mark.parametrize("call", TOOL_CALLS)
+@pytest.mark.parametrize("failures", [1, 2])
+def test_tool_that_fails_while_the_recording_changes_is_run_again(kit, monkeypatch, call, failures):
+    part, _ = session_with_a_new_take(kit)
+    attempts = failing_tool(kit, monkeypatch, call, part=part, changes=failures, failures=failures)
+    process.main([])
+    assert [r["status"] for r in kit.rows()] == ["MISSING", "OK"]
+    assert len(attempts) == failures
+    assert not (kit.root / "cleaned" / "02_a" / "part1.partial.wav").exists()
+
+
+@pytest.mark.parametrize("call", TOOL_CALLS)
+def test_tool_that_fails_while_the_recording_keeps_changing_stops_the_run(kit, monkeypatch, call):
+    part, before = session_with_a_new_take(kit)
+    attempts = failing_tool(kit, monkeypatch, call, part=part, changes=100)
+    with pytest.raises(SystemExit) as stopped:
+        process.main([])
+    assert stopped.value.code == "02_a/part1.wav: kept changing while it was being denoised"
+    assert len(attempts) == 3
+    assert cleaned_files(kit) == before
+
+
+@pytest.mark.parametrize("changes", [1, 2])
+def test_tool_that_fails_on_a_later_attempt_without_a_change_is_reported(kit, monkeypatch, changes):
+    part, before = session_with_a_new_take(kit)
+    attempts = failing_tool(kit, monkeypatch, "deep-filter", part=part, changes=changes)
+    with pytest.raises(SystemExit) as stopped:
+        process.main([])
+    assert stopped.value.code == "02_a/part1.wav: couldn't be denoised: deep-filter exited with code 1: broken"
+    assert len(attempts) == changes + 1
+    assert cleaned_files(kit) == before
+
+
+@pytest.mark.parametrize("call", [TOOL_CALLS[0], TOOL_CALLS[2]])
+def test_failed_ffmpeg_stops_the_run_and_leaves_the_old_files(kit, monkeypatch, call):
+    _, before = session_with_a_new_take(kit)
+    attempts = failing_tool(kit, monkeypatch, call)
+    with pytest.raises(process.subprocess.CalledProcessError) as stopped:
+        process.main([])
+    assert stopped.value.cmd[0] == "ffmpeg"
+    assert len(attempts) == 1
+    assert cleaned_files(kit) == before
+
+
+def test_killed_deep_filter_shows_its_exit_code_and_what_it_printed(kit, monkeypatch):
+    _, before = session_with_a_new_take(kit)
+    failing_tool(kit, monkeypatch, "deep-filter", code=-9, stderr=b"a warning\n")
+    with pytest.raises(SystemExit) as stopped:
+        process.main([])
+    assert stopped.value.code == "02_a/part1.wav: couldn't be denoised: deep-filter exited with code -9: a warning"
+    assert cleaned_files(kit) == before
+
+
+@pytest.mark.parametrize("changes", [False, True])
+def test_missing_deep_filter_says_how_to_install_it(kit, monkeypatch, changes):
+    part, before = session_with_a_new_take(kit)
+    monkeypatch.setattr(process, "DEEP_FILTER", kit.root / "tools" / "deep-filter")
+
+    def run_tool(cmd, **options):
+        if cmd[0] == "ffmpeg":
+            return kit.run_tool(cmd)
+        if changes:
+            os.utime(part, (1, 1))
+        return REAL_RUN(cmd, **options)
+
+    monkeypatch.setattr(process.subprocess, "run", run_tool)
+    with pytest.raises(SystemExit) as stopped:
+        process.main([])
+    assert stopped.value.code == "the denoiser isn't installed; run: make models training=1"
+    assert cleaned_files(kit) == before
 
 
 def test_successful_denoise_prints_nothing(kit, monkeypatch, capfd):

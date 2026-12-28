@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## 0.21.4 (2026-12-29)
+
+### `make voice-process` runs that stop partway
+- A run that stopped partway could leave sessions it had already finished out of `manifest.csv`, so training skipped their clips without a warning (#112). The manifest now has the rows of every finished session, and sessions the run didn't reach keep theirs. If the manifest is missing or unreadable, those rows come from each session's `rows.json`, unless one of its clips has changed since.
+- If `ffmpeg` or DeepFilterNet fails while a recording is still being copied, the recording is denoised again, up to three attempts in all (#113). Before, the run stopped at the first failure. If the recording didn't change, it still does.
+- When DeepFilterNet fails, the message always includes its exit code, so a killed tool is no longer mistaken for its last warning (#113).
+- If DeepFilterNet isn't installed, the run stops and says to run `make models training=1` instead of ending in a traceback (#113).
+- The first run after this update rebuilds every session, because `process.py` changed, but doesn't denoise unchanged recordings again if you're coming from 0.21.2 or later.
+
 ## 0.21.3 (2026-12-27)
 
 ### Clearer `make voice-process` errors and counts

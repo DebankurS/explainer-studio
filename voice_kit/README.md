@@ -130,6 +130,8 @@ For every new or changed session, `process.py`:
 
 A session is skipped, and its earlier results reused, while its script, recordings and clips are unchanged. Updating `process.py`, `take_check.py` or `explainer/words.py` rebuilds every session. After upgrading `whisper-cli`, run `make voice-process fresh=1` to rebuild them yourself (if you interrupt it, use `fresh=1` again). Cleaned audio is still reused while its recording is unchanged; a replaced recording is always denoised again, even if the new file has an older date. To denoise an unchanged recording again, delete its cleaned file from `cleaned/<session>/`. Clips a session no longer produces (a sentence removed from its script, for example) move to `cleaned/<session>/retired/`.
 
+If a run stops partway, `manifest.csv` keeps the sessions it finished, and the earlier rows of the ones it didn't reach. Fix the cause and run `make voice-process` again to finish the rest.
+
 Give each session its own number: two sessions with the same number write the same clip names. The later one wins, and the earlier one's manifest rows then point at the wrong audio, so don't train until you've renamed one and run `make voice-process` again.
 
 Clip ids:
