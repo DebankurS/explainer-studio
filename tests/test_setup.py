@@ -43,6 +43,7 @@ def computer(tmp_path, monkeypatch):
     monkeypatch.setattr(setup, "TEX_FOLDER", str(tmp_path / "no-tex"))
     monkeypatch.setattr(setup, "KERNEL", tmp_path / "no-kernel")
     monkeypatch.setattr(setup, "worker", lambda: ("none", None))
+    monkeypatch.setattr(setup, "shortcut", lambda root, again, check: ("type explainer", None))
     monkeypatch.setattr(platform, "system", lambda: "Darwin")
     monkeypatch.setattr(platform, "machine", lambda: "arm64")
     model = lambda name: root / "voice_kit" / downloads.FILES[name].path
@@ -274,6 +275,23 @@ def test_the_graphics_card_in_wsl2_is_shown(computer, monkeypatch, tmp_path):
     (computer.bin / "nvidia-smi").write_text("#!/bin/sh\necho 'Some GPU, 1.0, 8 GB'\n")
     (computer.bin / "nvidia-smi").chmod(0o755)
     assert "WSL2: Some GPU, 1.0, 8 GB" in setup.setup().message
+
+
+def test_the_shortcut_is_shown_and_never_stops_setup(computer, monkeypatch):
+    calls = []
+    answer = lambda *arguments: calls.append(arguments) or ("not ready", ("The shortcut broke", "run: something"))
+    monkeypatch.setattr(setup, "shortcut", answer)
+    for check in (False, True):
+        result = setup.setup(check=check)
+        assert "Shortcut: not ready" in result.message
+        assert problem_with(result, "shortcut broke") == setup.problem("The shortcut broke", "typing just explainer", "run: something")
+    assert setup.setup().ok
+    assert calls[:2] == [(computer.root, "uv run explainer setup", False), (computer.root, "uv run explainer setup", True)]
+
+
+def test_make_models_leaves_the_shortcut_alone(computer, monkeypatch):
+    monkeypatch.setattr(setup, "shortcut", lambda *arguments: pytest.fail("make models touched the shortcut"))
+    assert "Shortcut" not in setup.setup(models_only=True).message
 
 
 def test_the_command_passes_its_options_on(capsys, computer):

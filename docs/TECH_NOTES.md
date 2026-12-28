@@ -94,7 +94,8 @@ The package is installed editable through `[build-system]` hatchling in `pyproje
 | `explainer/new.py` | config, result, npm for Remotion | starts a video, for `make new` |
 | `explainer/draft.py` | voice core, formats, ranges, result, Manim or Node.js | previews, for `make draft` and `make studio` |
 | `explainer/sheet.py` | config, result, ffmpeg | contact sheets, for `make sheet` |
-| `explainer/setup.py` | config, result, `voice_kit/downloads.py`, voice core | the models, for `make models`; also creates `config.env`, and reports the tools with how to install each one, the voices and the GPU worker (from `scripts/compute.sh info`). A missing tool that only one style needs doesn't make it fail |
+| `explainer/setup.py` | config, result, shortcut, `voice_kit/downloads.py`, voice core | the models, for `make models`; also creates `config.env`, and reports the tools with how to install each one, the voices and the GPU worker (from `scripts/compute.sh info`). A missing tool that only one style needs doesn't make it fail |
+| `explainer/shortcut.py` | — | adds the `explainer` shortcut from `launcher/`, for `explainer setup` |
 | `explainer/cli.py` | voice core | the internal steps that the Makefile and scripts call, such as `explainer collect` and `explainer assemble` |
 | `explainer/__init__.py` | — | re-exports the voice core and `NarratedScene`, both loaded on first use, so importing `explainer` loads no large package |
 
@@ -108,6 +109,15 @@ A line in `config.env` is `KEY=value`. The value can be in single or double quot
 - **Output:** exit code 0 is success, 1 is failure and 2 is wrong usage. `--json` prints the result as one object on standard output; anything the function prints goes to standard error. A tool it starts must not inherit standard output.
 - **Missing options:** `ask()` asks only when a person is at the keyboard and `--json` is absent. Otherwise it stops with `missing_option`.
 - **Hidden options:** options that only `make` passes, such as `--every` and `--file` of `sheet`, are accepted but left out of the help.
+
+### The shortcut (`explainer/shortcut.py`, `launcher/`)
+
+- **What it is:** `explainer setup` runs `uv tool install --editable ./launcher`. The launcher has no packages and runs `uv run --project <copy> explainer …`, so the lock file applies. Installing the whole project as a uv tool would ignore the lock file.
+- **Which copy:** the nearest folder above the current one that contains the launcher, otherwise the copy it was installed from. The installation is editable, so the launcher finds that copy from its own path, and moving the copy breaks the shortcut until setup runs again.
+- **Another `explainer`:** setup installs nothing when uv's tool folder or the `PATH` has a program of that name that isn't the shortcut. Programs in virtual environments don't count, because `uv run` puts the repo's own first.
+- **Setup through the shortcut:** the launcher sets `EXPLAINER_SHORTCUT`, and setup then leaves the shortcut as it is, because Windows can't replace a running program.
+- **Problems with the shortcut never make setup fail;** `uv run explainer` works without it.
+- **Tests:** `tests/test_launcher.py` uses the real uv with temporary tool folders. CI runs it on Linux in the `check` job, and on macOS and Windows in the `launcher` job.
 
 ### Starting a video (`explainer/new.py`)
 

@@ -249,6 +249,8 @@ Two more engines, **Orpheus 3B** (LoRA fine-tuning) and **Dia 1.6B** (zero-shot 
 | `make train-eval version=v2 ckpts="1800 3000"` | export checkpoints, score them against zero-shot F5 on held-out sentences, then copy the samples back |
 | `make check` | every code check (lint, format, imports, shell syntax, ShellCheck, tests, plugin manifests, agent docs), with a list of the ones that failed |
 
+**Typing just `explainer`:** the `make` targets above call a command named `explainer`. `uv run explainer setup` adds a shortcut for it that works in any folder and uses the package versions in this repo's lock file. Inside a copy of the repo it uses that copy; anywhere else, the one where you ran setup last. If you move or delete that copy, the shortcut stops working; run `uv run explainer setup` in the new place to repair it. To remove it, run `uv tool uninstall explainer-launcher`.
+
 ## Project layout
 
 ```
@@ -260,8 +262,10 @@ explainer/          the Python package
   draft.py          previews for `make draft` and `make studio`
   sheet.py          contact sheets for `make sheet`
   setup.py          downloads the models for `make models`, and checks what this computer has
+  shortcut.py       adds the `explainer` shortcut
   app.py, result.py the `explainer` command that the Makefile calls, and what it returns
   cli.py            its internal steps, such as `explainer collect | assemble`
+launcher/           the shortcut itself: runs `explainer` inside a copy of this repo
 .work/              hidden working folder per video while you make it: script, scene code, narration, drafts, logs (git-ignored)
 output/             finished videos, <name>.mp4, and voice-over tracks, <name>/ (git-ignored)
 examples/           reference sources; copy one into .work/ to build it

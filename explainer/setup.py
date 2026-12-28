@@ -7,11 +7,13 @@ from pathlib import Path
 
 from explainer import config
 from explainer.result import Result
+from explainer.shortcut import shortcut
 from voice_kit import downloads
 
 AGAIN = "uv run explainer setup"
 EVERY_VIDEO = "every video"
 RECORDINGS = "voice recordings"
+SHORTCUT = "typing just explainer"
 MANIM = "Manim videos"
 REMOTION = "Remotion videos"
 MODELS = {"whisper": "Whisper", "kokoro": "Kokoro", "kokoro-voices": "Kokoro's voices"}
@@ -200,9 +202,11 @@ def setup(check=False, training=False, models_only=False):
         installed, missing = tools()
         worker_shown, wrong = worker()
         voice_lines, unusable = voices(worker_shown)
+        shortcut_shown, broken = shortcut(config.ROOT, again, check)
         problems += [*missing, *unusable, *([wrong] if wrong else [])]
+        problems += [problem(broken[0], SHORTCUT, broken[1])] if broken else []
         lines = [f"Settings: {settings}", *lines, f"Tools: {', '.join(installed) or 'none yet'}"]
-        lines += [*voice_lines, f"GPU worker: {worker_shown}", *wsl2()]
+        lines += [*voice_lines, f"GPU worker: {worker_shown}", *wsl2(), f"Shortcut: {shortcut_shown}"]
     ok, summary = headline(problems)
     if models_only:
         summary = "The models are ready." if ok else "Some models aren't ready."
