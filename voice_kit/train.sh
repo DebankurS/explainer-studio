@@ -17,7 +17,7 @@ $PY training.py metadata "$NAME" "$EPOCHS"
 
 PREP_SCRIPT="$($PY -c "from importlib.resources import files; print(files('f5_tts') / 'train/datasets/prepare_csv_wavs.py')")"
 $PY "$PREP_SCRIPT" \
-  clips/metadata.csv "train_data/${NAME}_pinyin" | tail -3
+  clips/metadata.csv "train_data/${NAME}_pinyin" | grep -E "[Ss]kipping|^For "
 $PY training.py record "$NAME" "$EPOCHS"
 
 if [[ "${VK_TRAIN_FG:-}" == "1" ]]; then

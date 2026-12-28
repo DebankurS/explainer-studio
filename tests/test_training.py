@@ -1,6 +1,7 @@
 import csv
 import hashlib
 import json
+import re
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -164,3 +165,15 @@ def test_the_kaggle_kernel_carries_the_same_code_and_pins(kit):
     assert support["SUPPORT"].keys() == {"heldout.py", "heldout.txt", "downloads.py", "training.py"}
     kit_dir = Path(training.__file__).parent
     assert all(text == (kit_dir / name).read_text() for name, text in support["SUPPORT"].items())
+
+
+def test_train_sh_shows_the_files_f5_skips():
+    script = (Path(training.__file__).parent / "train.sh").read_text()
+    kept = re.search(r'grep -E "([^"]+)"', script).group(1)
+    shown = [
+        "audio /clips/s01.wav not found, skipping",
+        "Warning: Failed to process /clips/s01.wav due to error: bad header. Skipping corrupt file.",
+        "For mine_v2_pinyin, sample count: 57",
+    ]
+    assert all(re.search(kept, line) for line in shown)
+    assert not re.search(kept, "Saving to train_data/mine_v2_pinyin ...")
