@@ -91,6 +91,7 @@ The package is installed editable through `[build-system]` hatchling in `pyproje
 | `explainer/publish.py` | voice core | a finished video's chapters, transcript and subtitles |
 | `explainer/app.py` | result | the entry point of `explainer`: public commands, their help, `--json` and exit codes; passes internal steps on to `cli.py` |
 | `explainer/result.py` | — | `Result`, what every public command returns |
+| `explainer/new.py` | config, result, npm for Remotion | starts a video, for `make new` |
 | `explainer/draft.py` | voice core, formats, ranges, result, Manim or Node.js | previews, for `make draft` and `make studio` |
 | `explainer/sheet.py` | config, result, ffmpeg | contact sheets, for `make sheet` |
 | `explainer/cli.py` | voice core | the internal steps that the Makefile and scripts call, such as `explainer collect` and `explainer assemble` |
@@ -107,6 +108,11 @@ A line in `config.env` is `KEY=value`. The value can be in single or double quot
 - **Missing options:** `ask()` asks only when a person is at the keyboard and `--json` is absent. Otherwise it stops with `missing_option`.
 - **Hidden options:** options that only `make` passes, such as `--every` and `--file` of `sheet`, are accepted but left out of the help.
 
+### Starting a video (`explainer/new.py`)
+
+- The files are written to `.work/<n>-starting/` first, and `npm install` runs while they are there. They move to `.work/<n>/` only when everything worked, so a start that fails or is killed can be repeated. The next start of the same video removes what a killed one left. `-` isn't allowed in a video's name, so the folder can't be another video's. `node_modules/<n>` keeps pointing to the starting folder until the next `npm install`; nothing reads it.
+- Choices that belong to the video go in `.work/<n>/video.json`, a JSON object. `format` is `landscape` or `vertical`, and a missing file or key means landscape. Code that changes the file must keep the keys it doesn't know.
+
 ### Voice-over style (`voice.parse_script`, `voice.assemble`)
 
 - **Script:** paragraphs become narration lines (consecutive lines join with spaces). A `##` heading becomes a `{"heading"}` entry, which starts a chapter and adds no audio; other headings and `<!-- -->` comments are skipped; `[pause N]` on its own line becomes N seconds of silence.
@@ -118,7 +124,7 @@ A line in `config.env` is `KEY=value`. The value can be in single or double quot
 
 ### Drafts (`explainer/draft.py`)
 
-- **Style and shape:** the style comes from the files in `.work/<n>/`. The shape comes from `format` in `.work/<n>/video.json`, read by `formats.saved_format()`; without the file or the key it's landscape. An option changes it for one draft.
+- **Style and shape:** the style comes from the files in `.work/<n>/`. The shape is the one saved in `video.json`, read by `formats.saved_format()`; an option changes it for one draft.
 - **Remotion:** every draft and live preview builds the files in `public/` again from `script.md` (`voice.draft_track()`). A line without checked audio gets silence, estimated times and a null `file`, so `render_check` refuses to render it. One draft uses the audio of one voice. It keeps the voice of the narration already in `public/`, so a draft never replaces the publish voice with the default one. With no narration there, it takes `EXPLAINER_VOICE` or `EXPLAINER_PUBLISH_VOICE`, whichever has audio for more lines.
 - **Manim** estimates in `tts()`. `NarratedScene` writes its lines to the file named in `EXPLAINER_DRAFT_REPORT`, so the command can say which ones have no audio.
 - **Remotion's command line** is started with `node`, not `npx`, which would offer to download missing packages.
@@ -434,7 +440,7 @@ Each run also appends one JSON record to `.work/<n>/timings.jsonl`: `at`, `video
 
 | Folder | Contents |
 |---|---|
-| `.work/<n>/` | authored sources at the top (`baseline.md`, `narration.md`, `script.md`, the scene `.py`, Remotion's `src/`, `package.json`, `remotion.config.ts`, `tsconfig.json`) and generated files in subfolders: `voice/` (checked narration, check records, word timings, `index.json`, `lines.json`, `retakes.json`, `pending.json`), `media/` (Manim), `public/` (Remotion), `sheets/`; plus `draft.mp4` (Remotion), `finish.log` and `timings.jsonl` |
+| `.work/<n>/` | authored sources at the top (`baseline.md`, `narration.md`, `video.json`, `script.md`, the scene `.py`, Remotion's `src/`, `package.json`, `remotion.config.ts`, `tsconfig.json`) and generated files in subfolders: `voice/` (checked narration, check records, word timings, `index.json`, `lines.json`, `retakes.json`, `pending.json`), `media/` (Manim), `public/` (Remotion), `sheets/`; plus `draft.mp4` (Remotion), `finish.log` and `timings.jsonl` |
 | `output/` | `<n>.mp4` from `make render`, with `<n>.chapters.txt`, `<n>.transcript.txt` and `<n>.srt`; `<n>/` from `make voiceover` on a voice-over video |
 
 - **Cleanup after a final render** (`scripts/cleanup.sh`): `make render` (local or `where=remote`), `make voiceover` on a voice-over video (no `package.json`), and `make finish` through them, delete `.work/<n>/` as their last step, so a failed render stops `make` before it. The script accepts only a plain folder name (letters, digits, `_` and `-`), refuses symlinks, and first checks that the render's own output, such as `output/<n>.vertical.mp4` (or `output/<n>/voiceover.wav`), exists and isn't empty. It then removes the now-empty `.work/`. `keep=1` skips it. `make draft`, `make narrate`, `make studio`, `make redo` and a Remotion video's `make voiceover` never delete. `make finish` writes `.work/<n>/finish.log`, so a successful video's log goes with its folder and a failed one's stays. `make sheet` writes to `.work/<n>/sheets/`, or to `$TMPDIR/explainer-sheets/<n>/` once that folder is gone.
@@ -567,7 +573,7 @@ The pass marks are in `scripts/review/evals/thresholds.json`. They can only be m
 
 `.github/workflows/pr-review.yml` reviews every non-draft pull request into `main` and sets the `merge-gate` status on the commit it reviewed. It always runs the copy on `main`, so a pull request that changes the workflow or the reviewer is reviewed by the old version.
 
-- **Jobs:** `mark` sets the status to pending. `prepare` turns the pull request into data files. `review`, `scan` and `security` do the checking, the last two only for protected files. `comment` posts the brief, `approval` waits for the maintainer when someone else opened the pull request or pushed the commit, or when it changes `.github/` or `scripts/review/`, and `report` sets the result.
+- **Jobs:** `mark` sets the status to pending. `prepare` turns the pull request into data files. `review`, `scan` and `security` do the checking, the last two only for protected files. `comment` posts the brief, `approval` waits for the maintainer when someone else opened the pull request or pushed the commit, or when it changes `.github/`, `scripts/review/` or `scripts/dev.py`, and `report` sets the result.
 - **Claude** is started by `scripts/review/live.py`, with the same code, settings and Claude Code version as the tests in section 11. It sees the repo as it was before the change, with `AGENTS.md` and `CONTRIBUTING.md` from `main`. The job has no write access, and Claude gets no GitHub token.
 - **Updating Claude Code:** change `CLAUDE_VERSION` and `CLAUDE_SHA256` together. The checksum is under `linux-x64` in `https://downloads.claude.ai/claude-code-releases/<version>/manifest.json`.
 - **Unfinished means blocked.** Re-run the workflow from its run page. Editing the title or description doesn't start a new review, but a re-run of all jobs reads the new text.

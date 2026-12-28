@@ -203,7 +203,7 @@ def test_the_estimate_starts_nothing(run, repo, claude, monkeypatch, capsys):
     start(run, monkeypatch, "--runs", "3")
     shown = capsys.readouterr().out
     assert "3 reviews: 0 already finished, 3 to run" in shown and "up to 6 runs of Claude Code" in shown
-    assert "nothing was started: add confirm=1 to start" in shown
+    assert "nothing was started: add --confirm to start (confirm=1 with make)" in shown
     assert not claude.calls and not run.RESULTS.exists()
 
 
@@ -216,6 +216,7 @@ def test_it_wont_start_without_instructions(run, repo, claude, monkeypatch):
     assert not claude.calls
 
 
+@pytest.mark.skipif(not shutil.which("make"), reason="needs make")
 @pytest.mark.parametrize("extra, starts", [([], False), (["confirm=1"], True), (["confirm=0"], False)])
 @pytest.mark.parametrize("exported", ["", "1"])
 def test_make_only_starts_with_confirm(monkeypatch, exported, extra, starts):

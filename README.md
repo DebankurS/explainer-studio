@@ -247,7 +247,7 @@ Two more engines, **Orpheus 3B** (LoRA fine-tuning) and **Dia 1.6B** (zero-shot 
 | `make train version=v2 [epochs=300]` | fine-tune your voice on the GPU host (runs in the background) |
 | `make train-status version=v2` | GPU usage, progress, saved checkpoints |
 | `make train-eval version=v2 ckpts="1800 3000"` | export checkpoints, score them against zero-shot F5 on held-out sentences, then copy the samples back |
-| `make check` | lint, format check, imports, shell syntax, ShellCheck, and the compute backend in use |
+| `make check` | every code check (lint, format, imports, shell syntax, ShellCheck, tests, plugin manifests, agent docs), with a list of the ones that failed, and the compute backend in use |
 
 ## Project layout
 
@@ -256,6 +256,7 @@ explainer/          the Python package
   voice.py          voice core: voices, narration cache, scripts, voice-over assembly (any style)
   manim_style.py    NarratedScene for the Manim style
   config.py         reads config.env; the .work/ and output/ paths
+  new.py            starts a video, for `make new`
   draft.py          previews for `make draft` and `make studio`
   sheet.py          contact sheets for `make sheet`
   app.py, result.py the `explainer` command that the Makefile calls, and what it returns
@@ -266,7 +267,7 @@ examples/           reference sources; copy one into .work/ to build it
   attention/        transformer attention (Manim)
   hello_voiceover/  script → voice-over track
 templates/          starters used by `make new`
-scripts/            narrate.sh, new_video.sh, compute.sh (GPU job dispatcher), cleanup.sh, migrate.sh
+scripts/            narrate.sh, compute.sh (GPU job dispatcher), cleanup.sh, migrate.sh
 voice_kit/          recording sessions, clip processing, training and narration scripts
 gpu/                uv environments for the GPU host (F5-TTS, Chatterbox, Orpheus, Dia)
 docs/               STYLES.md, TECH_NOTES.md, assets

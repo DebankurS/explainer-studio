@@ -11,6 +11,7 @@ import soundfile as sf
 
 from explainer import app, render_check
 from explainer import draft as module
+from explainer import new as starting
 from explainer.checks import record_check
 from explainer.draft import draft
 from explainer.voice import line_key, spoken_text
@@ -233,6 +234,27 @@ def test_the_shape_comes_from_the_video_unless_asked(remotion, tool, saved, aske
     assert shape in result.message
     if saved:
         assert json.loads((remotion / "video.json").read_text()) == saved
+
+
+@pytest.mark.parametrize("style", ["manim", "remotion"])
+def test_a_video_started_as_vertical_is_drafted_vertical(repo, monkeypatch, style):
+    for folder in ("templates", "explainer/fonts"):
+        shutil.copytree(ROOT / folder, repo / folder, ignore=shutil.ignore_patterns("node_modules"))
+    (repo / module.REMOTION_CLI).parent.mkdir(parents=True)
+    (repo / module.REMOTION_CLI).touch()
+    monkeypatch.setattr(module.shutil, "which", lambda name: f"/bin/{name}")
+    monkeypatch.setattr(starting, "ROOT", repo)
+    monkeypatch.setattr(starting, "WORK", repo / ".work")
+    monkeypatch.setattr(starting, "install_packages", lambda folder: None)
+    assert starting.new("topic", style, vertical=True).ok
+    tool = Manim() if style == "manim" else Tool()
+    tool.folder = "854p15"
+    monkeypatch.setattr(module, "run_tool", tool)
+    result = draft("topic")
+    assert result.ok, result.message
+    assert "vertical" in result.message
+    [(command, _)] = tool.calls
+    assert "480,854" in command if style == "manim" else json.loads(option(command, "--props")) == {"format": "vertical"}
 
 
 def test_a_saved_shape_that_makes_no_sense(remotion, tool):

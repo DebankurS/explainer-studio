@@ -49,7 +49,7 @@ def person_present():
     return sys.stdin.isatty() and sys.stderr.isatty()
 
 
-def ask(question, option, args):
+def ask(question, option, args, example=None, choices=""):
     answer = ""
     if person_present() and not args.json:
         print(question, end=" ", file=sys.stderr, flush=True)
@@ -58,8 +58,8 @@ def ask(question, option, args):
         except EOFError:
             print(file=sys.stderr)
     if not answer:
-        example = f"explainer {args.command} {option}"
-        raise WrongUsage(args.command, f"{option} is missing.", example, "missing_option")
+        example = example or f"explainer {args.command} {option}"
+        raise WrongUsage(args.command, f"{option} is missing.{choices}", example, "missing_option")
     return answer
 
 
@@ -108,8 +108,37 @@ def run_draft(args):
     return draft(args.name or ask("Which video?", "<name>", args), lines=args.lines, fmt=args.format, live=args.live)
 
 
-def name_option(parser):
-    parser.add_argument("names", nargs="?", action="append", metavar="<name>", help="the video's name")
+def style_name(text):
+    from explainer.new import STYLES
+
+    if text not in STYLES:
+        raise argparse.ArgumentTypeError(f"the style must be {' or '.join(STYLES)}")
+    return text
+
+
+def new_options(parser):
+    parser.add_argument("name", nargs="?", metavar="<name>", help="the video's name, such as gradient_descent")
+    parser.add_argument("--style", type=style_name, metavar="manim|remotion|voiceover", help="how the video is made")
+    parser.add_argument("--vertical", action="store_true", help="make it 9:16 instead of 16:9")
+
+
+def ask_style(name, args):
+    from explainer.new import STYLES
+
+    listed = "".join(f"\n  {number}) {style:<11}{what}" for number, (style, what) in enumerate(STYLES.items(), 1))
+    example = f"explainer new {name} --style manim{' --vertical' if args.vertical else ''}"
+    answer = ask(f"Which style?{listed}\nChoose 1-{len(STYLES)}:", "--style", args, example, f" The styles are:{listed}")
+    style = dict(zip("123", STYLES)).get(answer, answer)
+    if style not in STYLES:
+        raise WrongUsage("new", f"{answer!r} isn't one of the styles.", example)
+    return style
+
+
+def run_new(args):
+    from explainer.new import name_problem, new
+
+    name = args.name or ask("What is the video's name?", "<name>", args)
+    return name_problem(name) or new(name, args.style or ask_style(name, args), args.vertical)
 
 
 def names_option(parser):
@@ -130,7 +159,7 @@ def not_ready(args):
 
 
 EVERYDAY = {
-    "new": Command("start a video", name_option, not_ready, "make new name={}"),
+    "new": Command("start a video", new_options, run_new),
     "draft": Command("make a quick preview", draft_options, run_draft),
     "finish": Command("narrate and render one or more videos", names_option, not_ready, "make finish video={}"),
 }
