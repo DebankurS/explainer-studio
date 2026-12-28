@@ -119,7 +119,7 @@ A line in `config.env` is `KEY=value`. The value can be in single or double quot
 ### Drafts (`explainer/draft.py`)
 
 - **Style and shape:** the style comes from the files in `.work/<n>/`. The shape comes from `format` in `.work/<n>/video.json`, read by `formats.saved_format()`; without the file or the key it's landscape. An option changes it for one draft.
-- **Remotion:** every draft and live preview builds the files in `public/` again from `script.md` (`voice.draft_track()`). A line without checked audio gets silence, estimated times and a null `file`, so `render_check` refuses to render it. One draft uses the audio of one voice: the voice of the narration already in `public/`, `EXPLAINER_VOICE` or `EXPLAINER_PUBLISH_VOICE`, whichever has audio for the most lines, in that order when equal.
+- **Remotion:** every draft and live preview builds the files in `public/` again from `script.md` (`voice.draft_track()`). A line without checked audio gets silence, estimated times and a null `file`, so `render_check` refuses to render it. One draft uses the audio of one voice. It keeps the voice of the narration already in `public/`, so a draft never replaces the publish voice with the default one. With no narration there, it takes `EXPLAINER_VOICE` or `EXPLAINER_PUBLISH_VOICE`, whichever has audio for more lines.
 - **Manim** estimates in `tts()`. `NarratedScene` writes its lines to the file named in `EXPLAINER_DRAFT_REPORT`, so the command can say which ones have no audio.
 - **Remotion's command line** is started with `node`, not `npx`, which would offer to download missing packages.
 

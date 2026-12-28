@@ -263,7 +263,9 @@ def draft_track(script, voices, voice_dir, out_dir):
         return []
     sources = [assembled_paths(texts, Path(out_dir) / "timeline.json", voice_dir), *(line_paths(texts, v, voice_dir) for v in voices)]
     narrated = [[path if path and is_checked(path) else None for path in paths] for paths in sources]
-    return write_track(entries, max(narrated, key=lambda paths: len(paths) - paths.count(None)), out_dir)[0]
+    in_use = {path for path in narrated[0] if path}
+    best = max(narrated, key=lambda paths: (sum(path in in_use for path in paths), len(paths) - paths.count(None)))
+    return write_track(entries, best, out_dir)[0]
 
 
 def write_track(entries, paths, out_dir, gap=0.6, lead=0.5):

@@ -170,6 +170,21 @@ def test_a_video_narrated_with_the_publish_voice_keeps_it(remotion):
     assert [line["file"] for line in timeline(remotion)] == published
 
 
+@pytest.mark.parametrize("narrated_again", [True, False])
+def test_undoing_a_change_does_not_switch_the_voice(remotion, narrated_again):
+    published = [narrate(remotion, text, 1, PUBLISH).name for text in LINES]
+    (remotion / "script.md").write_text(SCRIPT.replace(LINES[1], "Something else."))
+    draft("topic")
+    for text in LINES:
+        narrate(remotion, text, 2, MINE)
+    if not narrated_again:
+        (remotion / "voice" / published[1]).unlink()
+        published[1] = None
+    (remotion / "script.md").write_text(SCRIPT)
+    draft("topic")
+    assert [line["file"] for line in timeline(remotion)] == published
+
+
 def test_narration_from_an_earlier_voice_setting_is_kept(remotion, monkeypatch):
     earlier = [narrate(remotion, text, 1).name for text in LINES]
     draft("topic")
