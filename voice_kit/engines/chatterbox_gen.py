@@ -9,6 +9,7 @@ from chatterbox.tts import ChatterboxTTS
 
 sys.path.insert(0, str(next(p for p in Path(__file__).resolve().parents if (p / "refs.py").exists())))
 from device import pick_device
+from downloads import hub
 from refs import build_ref
 
 EXAGGERATION = 0.5
@@ -19,7 +20,7 @@ def main(items_path, out_dir):
     items = json.loads(Path(items_path).read_text())
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
-    model = ChatterboxTTS.from_pretrained(device=pick_device())
+    model = ChatterboxTTS.from_local(hub("chatterbox"), pick_device())
     prepared = None
     for i, item in enumerate(items, 1):
         target = out / f"{item['key']}.wav"

@@ -1,13 +1,16 @@
 import argparse
-import csv
 import json
 import os
 import shutil
 import sys
+import tomllib
 from pathlib import Path
 
+from training import minutes, training_clips
+
 ROOT = Path(__file__).resolve().parent
-F5_SPEC = "f5-tts>=1.2.0"
+LOCK = ROOT.parent / "gpu" / "uv.lock"
+SUPPORT = ["heldout.py", "heldout.txt", "downloads.py", "training.py"]
 BUDGET_HOURS = 10.0
 
 
@@ -28,15 +31,19 @@ def kaggle_username(require_auth=True):
     return user
 
 
+def f5_requirement():
+    package = next(p for p in tomllib.loads(LOCK.read_text())["package"] if p["name"] == "f5-tts")
+    wheel = package["wheels"][0]
+    return f"f5-tts @ {wheel['url']}#{wheel['hash'].replace(':', '=')}"
+
+
 def prepare_dataset(clips_dir, out_dir, slug):
     clips_dir = Path(clips_dir)
     out_dir = Path(out_dir)
     manifest = clips_dir / "manifest.csv"
     if not manifest.exists():
         sys.exit(f"{manifest} not found; run make voice-process first")
-    rows = [r for r in csv.DictReader(open(manifest)) if r.get("file") and r["status"] in ("OK", "FREE")]
-    if not rows:
-        sys.exit(f"no OK or FREE clips in {manifest}")
+    rows, _ = training_clips(clips_dir)
     if out_dir.exists():
         shutil.rmtree(out_dir)
     staged_clips = out_dir / "clips"
@@ -52,14 +59,15 @@ def prepare_dataset(clips_dir, out_dir, slug):
         "isPrivate": True,
     }
     (out_dir / "dataset-metadata.json").write_text(json.dumps(meta, indent=2) + "\n")
-    return len(rows), sum(float(r["duration"]) for r in rows) / 60.0
+    return len(rows), minutes(rows)
 
 
 def kernel_script(version, epochs, dataset_slug, budget_hours=BUDGET_HOURS):
     name = f"mine_{version}"
     dataset_dir = dataset_slug.split("/")[-1]
-    return f"""import csv
-import json
+    support = {file: (ROOT / file).read_text(encoding="utf-8") for file in SUPPORT}
+    return f"""import json
+import os
 import shutil
 import subprocess
 import sys
@@ -70,6 +78,8 @@ from pathlib import Path
 NAME = {name!r}
 EPOCHS = {int(epochs)}
 DATASET_DIR = {dataset_dir!r}
+COMMIT = {os.environ.get("VK_COMMIT") or "unknown"!r}
+SUPPORT = {support!r}
 BUDGET_S = {float(budget_hours) * 3600:.0f}
 STABLE_S = 120
 WORK = Path("/kaggle/working")
@@ -77,13 +87,19 @@ INPUT = Path("/kaggle/input")
 CKPTS = WORK / "ckpts" / NAME
 DATA = WORK / "train_data"
 TRAIN_DATA = DATA / f"{{NAME}}_pinyin"
-VOCAB = DATA / "Emilia_ZH_EN_pinyin" / "vocab.txt"
+KIT = Path("/tmp/voice_kit")
 STARTED = time.monotonic()
 
-subprocess.run([sys.executable, "-m", "pip", "install", "-q", {F5_SPEC!r}], check=True)
+subprocess.run([sys.executable, "-m", "pip", "install", "-q", {f5_requirement()!r}], check=True)
+KIT.mkdir(exist_ok=True)
+for file, text in SUPPORT.items():
+    (KIT / file).write_text(text, encoding="utf-8")
+sys.path.insert(0, str(KIT))
+os.environ["VK_COMMIT"] = COMMIT
 
 import torch
-from cached_path import cached_path
+import training
+from downloads import ensure
 
 
 def arch_supported():
@@ -102,9 +118,7 @@ if not arch_supported():
 print(f"gpu: {{torch.cuda.get_device_name(0)}}, torch {{torch.__version__}}", flush=True)
 
 CKPTS.mkdir(parents=True, exist_ok=True)
-VOCAB.parent.mkdir(parents=True, exist_ok=True)
-if not VOCAB.exists():
-    shutil.copy(cached_path("hf://SWivid/F5-TTS/F5TTS_v1_Base/vocab.txt"), VOCAB)
+ensure("f5-vocab", WORK)
 
 f5_pkg = Path(str(files("f5_tts")))
 f5_root = f5_pkg.parents[1]
@@ -119,20 +133,21 @@ for sub, target in (("data", DATA), ("ckpts", WORK / "ckpts")):
 previous = sorted(INPUT.glob(f"**/ckpts/{{NAME}}/model_last.pt"))
 if previous:
     shutil.copy2(previous[-1], CKPTS / "model_last.pt")
+    for record in previous[-1].parent.glob("run-*.json"):
+        shutil.copy2(record, CKPTS / record.name)
     print(f"resuming from {{previous[-1]}}", flush=True)
 
 clips_root = INPUT / DATASET_DIR / "clips"
 if not clips_root.exists():
     clips_root = next(INPUT.glob("**/clips/manifest.csv")).parent
 meta = WORK / "metadata.csv"
-rows = [r for r in csv.DictReader(open(clips_root / "manifest.csv")) if r.get("file") and r["status"] in ("OK", "FREE")]
-with open(meta, "w") as f:
-    f.write("audio_file|text\\n")
-    for r in rows:
-        f.write(f"{{clips_root / r['file']}}|{{r['text']}}\\n")
+training.write_metadata(clips_root, meta)
 
 prep = f5_pkg / "train/datasets/prepare_csv_wavs.py"
 subprocess.run([sys.executable, str(prep), str(meta), str(TRAIN_DATA)], check=True)
+training.check_prepared(TRAIN_DATA, clips_root)
+training.base_weights()
+training.write_record(NAME, EPOCHS, clips_root, CKPTS)
 
 
 def update_of(path):
@@ -162,24 +177,7 @@ def last_saved():
     return last.stat().st_mtime if last.exists() else 0.0
 
 
-trainer = subprocess.Popen(
-    [
-        "f5-tts_finetune-cli",
-        "--exp_name", "F5TTS_v1_Base",
-        "--dataset_name", NAME,
-        "--finetune",
-        "--tokenizer", "pinyin",
-        "--learning_rate", "1e-5",
-        "--batch_size_per_gpu", "3200",
-        "--batch_size_type", "frame",
-        "--max_samples", "64",
-        "--epochs", str(EPOCHS),
-        "--num_warmup_updates", "100",
-        "--save_per_updates", "300",
-        "--last_per_updates", "100",
-        "--keep_last_n_checkpoints", "-1",
-    ]
-)
+trainer = subprocess.Popen([sys.executable, str(KIT / "training.py"), "finetune", NAME, str(EPOCHS)])
 stopped = False
 while trainer.poll() is None:
     time.sleep(30)
