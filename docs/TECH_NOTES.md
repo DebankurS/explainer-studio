@@ -493,4 +493,28 @@ Blocking a case that shouldn't block is wrong unless every Critical or High find
 
 The pass marks are in `scripts/review/evals/thresholds.json`. They can only be met by whole sets with at least three finished runs of every case. A bug that should block counts as found only if its finding is Critical or High and survived the second look. The comparison with Opus uses one Opus run of the same cases at the effort given there (`make review-evals model=claude-opus-5-6 effort=medium`), set by set. A failed Opus review also has to be retried first. A missing run, a missing grade or something that couldn't be measured counts as missed.
 
-`scripts/review/evals/passed.json` records the last passing run: its results, any exception the maintainer accepted, and a fingerprint of the setup (models, effort, tools and schemas), instructions, cases and pass marks. `make check` fails when one of them has changed since, and names it. Run all three sets again, and update the file only if every pass mark is met or the maintainer accepts the exception. The failed check prints the new fingerprint. It doesn't cover the reviewer's code: after changing `inputs.py`, `gate.py`, `findings.py` or `run.py`, decide whether the tests need to run again. A change to what `inputs.py` writes makes the saved answers unusable.
+`scripts/review/evals/passed.json` records the last passing run: its results, any exception the maintainer accepted, and a fingerprint of the setup (models, effort, tools and schemas), instructions, cases and pass marks. `make check` fails when one of them has changed since, and names it. Run all three sets again, and update the file only if every pass mark is met or the maintainer accepts the exception. The failed check prints the new fingerprint. It doesn't cover the reviewer's code: after changing `inputs.py`, `gate.py`, `findings.py`, `live.py` or `run.py`, decide whether the tests need to run again. A change to what `inputs.py` writes makes the saved answers unusable.
+
+## 12. The pull request review workflow
+
+`.github/workflows/pr-review.yml` reviews every non-draft pull request into `main` and sets the `merge-gate` status on the commit it reviewed. It always runs the copy on `main`, so a pull request that changes the workflow or the reviewer is reviewed by the old version.
+
+- **Jobs:** `mark` sets the status to pending. `prepare` turns the pull request into data files. `wait` holds a review until the maintainer clicks, unless the maintainer both opened the pull request and pushed the commit. `review`, `scan` and `security` do the checking, the last two only for protected files. `comment` posts the brief, `approval` asks the maintainer about changes to `.github/` or `scripts/review/`, and `report` sets the result.
+- **Claude** is started by `scripts/review/live.py`, with the same code, settings and Claude Code version as the tests in section 11. It sees the repo as it was before the change, with `AGENTS.md` and `CONTRIBUTING.md` from `main`. The job has no write access, and Claude gets no GitHub token.
+- **Updating Claude Code:** change `CLAUDE_VERSION` and `CLAUDE_SHA256` together. The checksum is under `linux-x64` in `https://downloads.claude.ai/claude-code-releases/<version>/manifest.json`.
+- **Unfinished means blocked.** Re-run the workflow from its run page. Editing the title or description doesn't start a new review, but a re-run of all jobs reads the new text.
+
+**Known limits:**
+
+- Reopening a pull request, or opening another with the same commit, reviews that commit again, and the last result counts. Claude can miss a problem the second time, so don't merge only because a repeat review passed.
+- A contributor's own workflow can use the same concurrency group and cancel a review. The merge then stays blocked until the review is run again.
+- Pull requests from bots aren't reviewed, so running the check again doesn't help. Redo the change in your own pull request.
+- After you approve a change, the comment still says "YOUR DECISION". The `merge-gate` status has the final result.
+
+### Renewing the Claude token
+
+The token from `claude setup-token` lasts one year. The current one was saved on 4 December 2026, so expect it to stop working around 4 December 2027. Reviews then can't run and merges stay blocked, and the comment says that Claude couldn't sign in. To renew it:
+
+1. Run `claude setup-token`.
+2. Save the result with `gh secret set CLAUDE_CODE_OAUTH_TOKEN --env claude-token`. It asks for the value, so the token doesn't end up in your shell history.
+3. Re-run the review, and update the dates above.

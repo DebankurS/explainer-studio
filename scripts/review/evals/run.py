@@ -59,7 +59,9 @@ MAX_ERROR = 300
 
 
 class Stop(Exception):
-    pass
+    def __init__(self, reason, sign_in=False):
+        super().__init__(reason)
+        self.sign_in = sign_in
 
 
 def priced_as(model):
@@ -161,7 +163,8 @@ def read_answer(result, requests, model, stderr):
     if str(result.get("subtype")).startswith("error_max") or (result.get("terminal_reason") in OWN_FAILURES and not unavailable):
         return None, result.get("terminal_reason") or result["subtype"]
     reason = result.get("result") or "; ".join(result.get("errors") or []) or stderr.decode(errors="replace").strip()[-500:]
-    raise Stop(f"Claude couldn't run: {reason or 'it gave no result'}")
+    sign_in = result.get("api_error_status") in (401, 403) or "not logged in" in reason.casefold()
+    raise Stop(f"Claude couldn't run: {reason or 'it gave no result'}", sign_in)
 
 
 def claude_env():

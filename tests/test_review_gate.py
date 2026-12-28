@@ -438,10 +438,10 @@ def test_claude_cannot_talk_its_way_to_a_pass(tmp_path):
     assert verdict_of(comment) == [findings.STOP] and state == "failure" and "🟢" not in findings.html.unescape(comment)
 
 
-def run_main(run, monkeypatch, jobs, repo="o/r"):
+def run_main(run, monkeypatch, jobs, *extra, repo="o/r"):
     out = run.outputs / "comment.md"
     argv = ["gate.py", "--jobs", jobs, "--inputs", str(run.inputs), "--outputs", str(run.outputs), "--repo", repo, "--comment", str(out)]
-    monkeypatch.setattr(sys, "argv", argv)
+    monkeypatch.setattr(sys, "argv", [*argv, *extra])
     gate.main()
     return out.read_text()
 
@@ -449,9 +449,29 @@ def run_main(run, monkeypatch, jobs, repo="o/r"):
 def test_command_line(tmp_path, monkeypatch, capsys):
     run = Run(tmp_path)
     assert verdict_of(run_main(run, monkeypatch, json.dumps(PLAIN_JOBS))) == [findings.CLEAR]
-    assert capsys.readouterr().out == "state=success\nreason=every needed check passed\n"
+    assert capsys.readouterr().out == "state=success\nreason=every needed check passed\nwaiting=false\n"
     for jobs in ("", "{", "[]", '{"prepare": "failure", "prepare": "success", "review": "success"}'):
         assert verdict_of(run_main(run, monkeypatch, jobs)) == [findings.UNCHECKED]
         assert capsys.readouterr().out.startswith("state=failure\nreason=")
     with pytest.raises(SystemExit):
         run_main(run, monkeypatch, json.dumps(PLAIN_JOBS), repo="o/r)[x](y")
+
+
+def test_the_workflow_adds_its_own_facts(tmp_path, monkeypatch, capsys):
+    run = Run(tmp_path)
+    path = run.inputs / "facts.json"
+    path.write_text(json.dumps(without(without(facts(), "first_time"), "sign_in_failed")))
+    assert "first contribution" not in run_main(run, monkeypatch, json.dumps(PLAIN_JOBS))
+    assert "state=success" in capsys.readouterr().out
+    assert "(first contribution)" in run_main(run, monkeypatch, json.dumps(PLAIN_JOBS), "--first-time", "true")
+    failed = json.dumps(PLAIN_JOBS | {"review": "failure"})
+    comment = run_main(run, monkeypatch, failed, "--first-time", "", "--sign-in-failed", "true")
+    assert "The Claude token may have expired" in comment
+
+
+def test_only_a_missing_approval_asks_for_one(tmp_path, monkeypatch, capsys):
+    run = Run(tmp_path, ".github/workflows/ci.yml")
+    asked = without(JOBS, "approval")
+    for jobs, waiting in ((asked, "true"), (JOBS, "false"), (asked | {"security": "failure"}, "false")):
+        run_main(run, monkeypatch, json.dumps(jobs))
+        assert capsys.readouterr().out.endswith(f"\nwaiting={waiting}\n")

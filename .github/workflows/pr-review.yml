@@ -1,0 +1,347 @@
+name: Pull request review
+
+on:
+  pull_request_target:
+    branches: [main, gate-test]
+    types: [opened, reopened, ready_for_review, synchronize]
+
+concurrency:
+  group: pr-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions: {}
+
+env:
+  CLAUDE_VERSION: 2.1.358
+  CLAUDE_SHA256: b4867406bbf4053e627d466a46dde08b509962e4f0cd240deefc08ed440617d5
+  HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+  NUMBER: ${{ github.event.pull_request.number }}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  mark:
+    if: "!github.event.pull_request.draft"
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      statuses: write
+    steps:
+      - name: Mark the pull request as waiting
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$HEAD_SHA" --silent -f context=merge-gate -f state=pending \
+            -f description="The review hasn't finished" -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+
+  prepare:
+    if: "!github.event.pull_request.draft"
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      start: ${{ steps.facts.outputs.start }}
+      fits: ${{ steps.facts.outputs.fits }}
+      protected: ${{ steps.facts.outputs.protected }}
+      needs_owner: ${{ steps.facts.outputs.needs_owner }}
+      first_time: ${{ steps.facts.outputs.first_time }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Turn the pull request into data files
+        id: facts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git fetch --quiet --no-tags --no-recurse-submodules origin "$HEAD_SHA"
+          gh api "repos/$GITHUB_REPOSITORY/pulls/$NUMBER" > "$RUNNER_TEMP/pull.json"
+          base=$(git rev-parse HEAD)
+          python3 scripts/review/inputs.py --base "$base" --head "$HEAD_SHA" \
+            --pr-file "$RUNNER_TEMP/pull.json" --out "$RUNNER_TEMP/pull-request"
+          start=$(git merge-base "$base" "$HEAD_SHA")
+          {
+            echo "start=$start"
+            jq -r '"fits=\((.too_large or .protected_too_large) | not)", "protected=\(.protected)", "needs_owner=\(.needs_owner)"' \
+              "$RUNNER_TEMP/pull-request/facts.json"
+            jq -r '"first_time=\(.author_association | IN("NONE", "FIRST_TIMER", "FIRST_TIME_CONTRIBUTOR"))"' "$RUNNER_TEMP/pull.json"
+          } >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pull-request
+          path: ${{ runner.temp }}/pull-request
+          if-no-files-found: error
+          overwrite: true
+          include-hidden-files: true
+
+  wait:
+    if: >-
+      !github.event.pull_request.draft &&
+      github.event.pull_request.user.type != 'Bot' &&
+      (github.event.pull_request.user.login != github.repository_owner || github.event.sender.login != github.repository_owner)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: outside-contributor
+    permissions: {}
+    steps:
+      - run: echo "The maintainer let this review start."
+
+  review:
+    needs: [prepare, wait]
+    if: >-
+      !cancelled() &&
+      needs.prepare.result == 'success' &&
+      needs.prepare.outputs.fits == 'true' &&
+      github.event.pull_request.user.type != 'Bot' &&
+      (needs.wait.result == 'success' ||
+      (github.event.pull_request.user.login == github.repository_owner && github.event.sender.login == github.repository_owner))
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: claude-token
+    permissions:
+      contents: read
+    outputs:
+      sign_in_failed: ${{ steps.claude.outputs.sign_in_failed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: pull-request
+          path: ${{ runner.temp }}/pull-request
+      - name: Install Claude Code
+        run: |
+          mkdir "$RUNNER_TEMP/bin"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/bin/claude" \
+            "https://downloads.claude.ai/claude-code-releases/$CLAUDE_VERSION/linux-x64/claude"
+          echo "$CLAUDE_SHA256  $RUNNER_TEMP/bin/claude" | sha256sum --check --strict
+          chmod +x "$RUNNER_TEMP/bin/claude"
+      - name: Review
+        id: claude
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          START: ${{ needs.prepare.outputs.start }}
+        run: |
+          PATH="$RUNNER_TEMP/bin:$PATH" python3 scripts/review/live.py --job review --start "$START" \
+            --data "$RUNNER_TEMP/pull-request" --outputs "$RUNNER_TEMP/outputs" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: result-review
+          path: ${{ runner.temp }}/outputs
+          if-no-files-found: error
+          overwrite: true
+
+  scan:
+    needs: prepare
+    if: needs.prepare.outputs.protected == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions: {}
+    steps:
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          enable-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: pull-request
+          path: ${{ runner.temp }}/pull-request
+      - name: Scan the workflow files
+        run: |
+          mkdir "$RUNNER_TEMP/outputs"
+          cd "$RUNNER_TEMP/pull-request/workflows"
+          uvx zizmor@1.33.1 --offline --no-ignores --no-config --strict-collection --no-exit-codes --format json . \
+            > "$RUNNER_TEMP/outputs/scan.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: result-scan
+          path: ${{ runner.temp }}/outputs
+          if-no-files-found: error
+          overwrite: true
+
+  security:
+    needs: [prepare, wait]
+    if: >-
+      !cancelled() &&
+      needs.prepare.result == 'success' &&
+      needs.prepare.outputs.fits == 'true' &&
+      needs.prepare.outputs.protected == 'true' &&
+      github.event.pull_request.user.type != 'Bot' &&
+      (needs.wait.result == 'success' ||
+      (github.event.pull_request.user.login == github.repository_owner && github.event.sender.login == github.repository_owner))
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: claude-token
+    permissions:
+      contents: read
+    outputs:
+      sign_in_failed: ${{ steps.claude.outputs.sign_in_failed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: pull-request
+          path: ${{ runner.temp }}/pull-request
+      - name: Install Claude Code
+        run: |
+          mkdir "$RUNNER_TEMP/bin"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/bin/claude" \
+            "https://downloads.claude.ai/claude-code-releases/$CLAUDE_VERSION/linux-x64/claude"
+          echo "$CLAUDE_SHA256  $RUNNER_TEMP/bin/claude" | sha256sum --check --strict
+          chmod +x "$RUNNER_TEMP/bin/claude"
+      - name: Review
+        id: claude
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          START: ${{ needs.prepare.outputs.start }}
+        run: |
+          PATH="$RUNNER_TEMP/bin:$PATH" python3 scripts/review/live.py --job security --start "$START" \
+            --data "$RUNNER_TEMP/pull-request" --outputs "$RUNNER_TEMP/outputs" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: result-security
+          path: ${{ runner.temp }}/outputs
+          if-no-files-found: error
+          overwrite: true
+
+  comment:
+    needs: [prepare, wait, review, scan, security]
+    if: "!cancelled() && !github.event.pull_request.draft"
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: write
+    outputs:
+      waiting: ${{ steps.gate.outputs.waiting }}
+      url: ${{ steps.post.outputs.url }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true
+        with:
+          name: pull-request
+          path: ${{ runner.temp }}/pull-request
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true
+        with:
+          pattern: result-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/outputs
+      - name: Write the comment
+        id: gate
+        env:
+          JOBS: |
+            {
+              "prepare": "${{ needs.prepare.result }}",
+              "review": "${{ needs.review.result }}",
+              "scan": "${{ needs.scan.result }}",
+              "security": "${{ needs.security.result }}"
+            }
+          FIRST_TIME: ${{ needs.prepare.outputs.first_time }}
+          SIGN_IN_FAILED: ${{ needs.review.outputs.sign_in_failed == 'true' || needs.security.outputs.sign_in_failed == 'true' }}
+        run: |
+          python3 scripts/review/gate.py --jobs "$JOBS" --inputs "$RUNNER_TEMP/pull-request" --outputs "$RUNNER_TEMP/outputs" \
+            --repo "$GITHUB_REPOSITORY" --comment "$RUNNER_TEMP/comment.md" \
+            --first-time "$FIRST_TIME" --sign-in-failed "$SIGN_IN_FAILED" >> "$GITHUB_OUTPUT"
+          cat "$RUNNER_TEMP/comment.md" >> "$GITHUB_STEP_SUMMARY"
+      - name: Post the comment
+        id: post
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          newest=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$NUMBER" --jq .head.sha)
+          if [ "$newest" != "$HEAD_SHA" ]; then
+            echo "::error::The pull request has a newer commit, so this review isn't posted."
+            exit 1
+          fi
+          old=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$NUMBER/comments" --jq \
+            '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- pr-review -->"))) | .id' | sed -n 1p)
+          if [ -n "$old" ]; then
+            url=$(gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$old" -F body=@"$RUNNER_TEMP/comment.md" --jq .html_url)
+          else
+            url=$(gh api "repos/$GITHUB_REPOSITORY/issues/$NUMBER/comments" -F body=@"$RUNNER_TEMP/comment.md" --jq .html_url)
+          fi
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+
+  approval:
+    needs: [prepare, comment]
+    if: >-
+      !cancelled() &&
+      needs.prepare.outputs.needs_owner == 'true' &&
+      needs.comment.result == 'success' &&
+      needs.comment.outputs.waiting == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: owner-approval
+    permissions: {}
+    steps:
+      - run: echo "The maintainer approved this change."
+
+  report:
+    needs: [mark, prepare, wait, review, scan, security, comment, approval]
+    if: always() && !github.event.pull_request.draft
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      statuses: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true
+        with:
+          name: pull-request
+          path: ${{ runner.temp }}/pull-request
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true
+        with:
+          pattern: result-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/outputs
+      - name: Decide
+        id: gate
+        continue-on-error: true
+        env:
+          JOBS: |
+            {
+              "prepare": "${{ needs.prepare.result }}",
+              "review": "${{ needs.review.result }}",
+              "scan": "${{ needs.scan.result }}",
+              "security": "${{ needs.security.result }}",
+              "approval": "${{ needs.approval.result }}"
+            }
+          FIRST_TIME: ${{ needs.prepare.outputs.first_time }}
+          SIGN_IN_FAILED: ${{ needs.review.outputs.sign_in_failed == 'true' || needs.security.outputs.sign_in_failed == 'true' }}
+        run: |
+          python3 scripts/review/gate.py --jobs "$JOBS" --inputs "$RUNNER_TEMP/pull-request" --outputs "$RUNNER_TEMP/outputs" \
+            --repo "$GITHUB_REPOSITORY" --comment "$RUNNER_TEMP/comment.md" \
+            --first-time "$FIRST_TIME" --sign-in-failed "$SIGN_IN_FAILED" >> "$GITHUB_OUTPUT"
+      - name: Report the result
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STATE: ${{ steps.gate.outputs.state || 'failure' }}
+          REASON: ${{ steps.gate.outputs.reason || 'the result could not be worked out' }}
+          COMMENT_URL: ${{ needs.comment.outputs.url }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$HEAD_SHA" --silent -f context=merge-gate -f state="$STATE" \
+            -f description="$REASON" -f target_url="${COMMENT_URL:-$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID}"
