@@ -80,7 +80,7 @@ setup:
 	@echo "next: make models"
 
 models:
-	scripts/get_models.sh $(if $(training),--voice-training,)
+	uv run explainer setup --models-only$(if $(training), --training)
 
 deploy-gpu:
 	$(COMPUTE_SH) setup
@@ -168,12 +168,6 @@ format:
 
 check:
 	uv run python -S -P scripts/dev.py check
-	@$(COMPUTE_SH) info
-	@if grep -qi microsoft /proc/version 2>/dev/null; then \
-		gpu=$$(PATH="$$PATH:/usr/lib/wsl/lib" nvidia-smi --query-gpu=name,driver_version,memory.total --format=csv,noheader 2>/dev/null | head -1); \
-		if [ -n "$$gpu" ]; then echo "wsl2: $$gpu"; else echo "wsl2: no GPU found via nvidia-smi (install the NVIDIA driver on Windows, not inside WSL)"; fi; \
-		case "$(CURDIR)" in /mnt/*) echo "note: repo is under /mnt/; keep it in the WSL filesystem (~/...) for speed";; esac; \
-	fi
 
 review-evals:
 	@uv run python -S -P scripts/dev.py review-evals $(foreach option,model check effort set case runs grades,$(if $($(option)),--$(option) "$($(option))",)) $(if $(filter command,$(origin confirm)),$(if $(filter 1,$(confirm)),--confirm,),)
