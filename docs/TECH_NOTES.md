@@ -349,7 +349,7 @@ It runs where the line was generated: on the GPU host for F5 and Chatterbox (thr
 | `environment`, `base_model` | Python, F5-TTS, PyTorch, CUDA and GPU; the base model's repo, commit and SHA-256 |
 | `dataset` | `clips` (id, audio SHA-256 and text, in training order), their combined `sha256`, and `minutes` |
 | `heldout` | SHA-256 of the sentence list, and the clip ids left out |
-| `existing_checkpoints` | checkpoints present when the run started; F5 resumes from the newest |
+| `existing_checkpoints` | raw (`model_*`) and exported (`trained_*`) checkpoints present when the run started; F5 resumes from the newest raw one |
 
 Before writing it, `training.py` stops if F5 skipped a clip while preparing the dataset, so the record never lists audio that wasn't used.
 

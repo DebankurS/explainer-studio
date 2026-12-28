@@ -177,3 +177,12 @@ def test_train_sh_shows_the_files_f5_skips():
     ]
     assert all(re.search(kept, line) for line in shown)
     assert not re.search(kept, "Saving to train_data/mine_v2_pinyin ...")
+
+
+def test_an_exported_checkpoint_from_before_the_records_makes_the_history_incomplete(kit):
+    ckpts = kit / "ckpts/mine_v1"
+    ckpts.mkdir(parents=True)
+    (ckpts / "trained_3000.pt").touch()
+    (ckpts / "pretrained_model_1250000.safetensors").touch()
+    assert record(kit, "mine_v1")["existing_checkpoints"] == ["trained_3000.pt"]
+    assert training.trained_texts(training.load_records(ckpts)) is None

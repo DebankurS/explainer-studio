@@ -100,7 +100,7 @@ def write_record(name, epochs, clips_dir, ckpts):
         "base_model": {"repo": base.repo, "revision": base.revision, "sha256": base.files[F5_BASE]},
         "dataset": {"sha256": digest(clips), "minutes": minutes(train), "clips": clips},
         "heldout": {"sha256": digest(heldout.sentences()), "clips": [r["id"] for r in held]},
-        "existing_checkpoints": sorted(p.name for p in Path(ckpts).glob("model_*.pt")),
+        "existing_checkpoints": sorted(p.name for kind in ("model", "trained") for p in Path(ckpts).glob(f"{kind}_*.pt")),
     }
     path = Path(ckpts) / f"run-{started:%Y%m%dT%H%M%S%fZ}.json"
     path.parent.mkdir(parents=True, exist_ok=True)

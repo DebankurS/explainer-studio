@@ -64,16 +64,24 @@ def evaluation(tmp_path, monkeypatch):
     monkeypatch.setattr(eval_ckpts, "OUT", tmp_path / "out")
     monkeypatch.setattr(eval_ckpts, "REF_IDS", ["s01"])
     monkeypatch.setattr(eval_ckpts, "build_ref", lambda spec, out_dir=None: ("ref.wav", "ref text"))
+    exported = [tmp_path / "ckpts" / f"trained_{update}.pt" for update in (300, 600)]
     (tmp_path / "ckpts").mkdir()
-    (tmp_path / "ckpts/trained_300.pt").touch()
-    (tmp_path / "ckpts/trained_600.pt").touch()
+    for path in exported:
+        path.touch()
+
+    def train():
+        for path in exported:
+            path.unlink()
+        training.write_record("mine_v2", 300, clips, tmp_path / "ckpts")
+        for path in exported:
+            path.touch()
 
     def run(*names):
         monkeypatch.setattr(sys, "argv", ["eval_ckpts.py", *names])
         eval_ckpts.main()
         return json.loads((tmp_path / "out/results.json").read_text())
 
-    yield SimpleNamespace(module=eval_ckpts, run=run, asked=asked, root=tmp_path, clips=clips)
+    yield SimpleNamespace(module=eval_ckpts, run=run, train=train, asked=asked, root=tmp_path, clips=clips)
     sys.modules.pop("eval_ckpts", None)
 
 
@@ -105,7 +113,7 @@ def test_each_checkpoint_is_compared_with_zero_shot(evaluation):
 
 
 def test_results_name_the_runs_behind_the_checkpoints(evaluation, capsys):
-    training.write_record("mine_v2", 300, evaluation.clips, evaluation.root / "ckpts")
+    evaluation.train()
     results = evaluation.run("trained_300")
     assert results["trained_on_heldout"] == []
     assert results["runs"][0]["dataset"].keys() == {"sha256", "minutes"}
@@ -117,7 +125,7 @@ def test_checkpoints_that_may_have_seen_the_lines_are_flagged(evaluation, capsys
     assert "no complete run record" in capsys.readouterr().out
     held = (evaluation.root / "heldout.txt").read_text()
     (evaluation.root / "heldout.txt").write_text("Never recorded.\n")
-    training.write_record("mine_v2", 300, evaluation.clips, evaluation.root / "ckpts")
+    evaluation.train()
     (evaluation.root / "heldout.txt").write_text(held)
     assert evaluation.run("trained_300")["trained_on_heldout"] == ["s02", "s04"]
     assert "trained on 2 of these lines" in capsys.readouterr().out
