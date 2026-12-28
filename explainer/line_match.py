@@ -317,7 +317,14 @@ def name_token(text, start, end, spoken):
 
 def is_ordinary(name):
     word = name.lower()
-    return word in FILLERS | NEGATIONS or word in SCALE_WORDS or word in DIGITS or word in TEENS or word in TENS_WORDS
+    return (
+        word in FILLERS | NEGATIONS
+        or word in CONTRACTED_NOT
+        or word in SCALE_WORDS
+        or word in DIGITS
+        or word in TEENS
+        or word in TENS_WORDS
+    )
 
 
 def without_accents(text):
@@ -329,7 +336,7 @@ def tokenize(text, names=None):
     tokens, at = [], 0
     if names:
         listed = "|".join(re.escape(name) for name in sorted(names, key=len, reverse=True))
-        for m in re.finditer(rf"(?<!\w)({listed})(s?)(?!\w)", text):
+        for m in re.finditer(rf"(?<!\w)({listed})(s?)(?!\w|['’](?!s\b)\w)", text):
             tokens += pieces(text, at, m.start())
             tokens.append(name_token(text, m.start(), m.end(), names[m.group(1)] + m.group(2)))
             at = tokens[-1].end

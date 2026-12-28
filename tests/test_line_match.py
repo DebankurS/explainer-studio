@@ -114,6 +114,15 @@ def test_a_name_does_not_hide_another_mistake(script, heard):
     assert not matches(script, heard, names_in(script))
 
 
+@pytest.mark.parametrize("word", ["CANNOT", "CAN'T", "DON’T"])
+def test_a_negation_in_capitals_is_not_a_name(word):
+    script = f"You {word} stop."
+    names = names_in(script)
+    assert names
+    assert matches(script, f"You {word.lower()} stop.", names)
+    assert not matches(script, "You can stop.", names)
+
+
 def test_a_name_must_be_listed_to_be_misspelt():
     assert not matches("Mixtral has experts.", "Mixed all has experts.", {})
 
