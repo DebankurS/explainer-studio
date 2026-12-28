@@ -74,3 +74,14 @@ Quote the before and after stage times in the PR. The first run after a reboot o
 - Keep changes focused, and describe what you changed and why.
 - Run `make check` before opening a PR, and re-sync the agent docs (`/sync-agent-docs` in Claude Code, or follow `.claude/skills/sync-agent-docs/SKILL.md`). Every PR runs the same check in CI, and Claude comments on any agent doc the change made stale. That review runs on every push to the PR (a newer push cancels a review still running); add the `recheck-docs` label to run it again without pushing (the label is removed once the review finishes).
 - For changes to visuals or voice, include a short clip or screenshot if you can.
+
+### The automatic review
+
+Claude reviews every pull request that isn't a draft and posts one comment, which it updates on each push.
+
+- **Serious problems block the merge.** Critical and High findings stop it for everyone, the maintainer included. Medium and Low ones are only reported. A review that failed or didn't finish blocks too, until it is run again.
+- **Some files get an extra security check:** `.github/`, `scripts/review/`, `.claude/`, `AGENTS.md`, `CLAUDE.md` and `CONTRIBUTING.md`. Changes to the first two also need the maintainer's approval.
+- **If you're not the maintainer,** work from a fork. Your review starts once the maintainer allows it, so it can take a while.
+- **If you think a finding is wrong,** say so in the pull request. There is no label or comment that skips the review.
+
+For the maintainer: when the review misses a serious bug, or blocks a merge over a false alarm, add it as a new test case ([`docs/TECH_NOTES.md`](docs/TECH_NOTES.md), section 11).
