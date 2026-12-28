@@ -212,7 +212,12 @@ def main(argv=None):
     else:
         remotion = (video_dir / "package.json").exists()
         out_dir = work_dir(video_dir) / "public" if remotion else OUTPUT / video_dir.name
-        out, lines, seconds = assemble(args.script, voice, voice_dir, out_dir, gap=args.gap)
+        try:
+            out, lines, seconds = assemble(args.script, voice, voice_dir, out_dir, gap=args.gap)
+        except FileNotFoundError as error:
+            publish = " publish=1" if args.publish else ""
+            print(f"{error}\nRun make voiceover video={video_dir.name}{publish} to narrate and assemble them.", file=sys.stderr)
+            return 1
         shown = out.relative_to(ROOT) if out.is_relative_to(ROOT) else out
         extra = [] if remotion else [p.name for p in publish_voiceover(args.script, out, seconds)]
         files = ["voiceover.wav", "timeline.json", "subtitles.srt", "captions.json", *extra]

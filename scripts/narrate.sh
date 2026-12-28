@@ -22,6 +22,7 @@ BUILD="$REPO/.work/$NAME"
 VOICE="$BUILD/voice"
 PENDING="$VOICE/pending.json"
 RAW="$REPO/voice_kit/generated/${NAME}_raw"
+STAGED="$RAW/checked"
 RETRIES="${NARRATE_RETRIES:-2}"
 PUBLISH=""
 [[ "$TARGET" == *.md && "${2:-}" == "--publish" ]] && PUBLISH="--publish"
@@ -67,26 +68,27 @@ while :; do
   COUNT="$(json "len(d)")"
   export TIMINGS_LINES=$COUNT
   rm -rf "$RAW"
-  mkdir -p "$RAW"
+  mkdir -p "$STAGED"
   if [[ "$ENGINE" == "kokoro" ]]; then
     echo "$COUNT lines to generate locally with Kokoro"
     t=$(now)
     uv run --project "$REPO" python -u "$REPO/voice_kit/engines/kokoro_gen.py" "$PENDING" "$RAW" | progress_bars
     stage_done generate "$t" "$COUNT"
     t=$(now)
-    (cd "$REPO/voice_kit" && uv run --project "$REPO" python -u transcribe.py "$PENDING" "$RAW" "$VOICE" | progress_bars)
+    (cd "$REPO/voice_kit" && uv run --project "$REPO" python -u transcribe.py "$PENDING" "$RAW" "$STAGED" | progress_bars)
     stage_done transcribe "$t" "$COUNT"
     t=$(now)
-    (cd "$REPO/voice_kit" && uv run --project "$REPO" python -u trim_leak.py "$PENDING" "$VOICE" | progress_bars)
+    (cd "$REPO/voice_kit" && uv run --project "$REPO" python -u trim_leak.py "$PENDING" "$STAGED" | progress_bars)
     stage_done trim "$t" "$COUNT"
     t=$(now)
-    FAILED="$(cd "$REPO/voice_kit" && uv run --project "$REPO" python -u verify.py "$PENDING" "$VOICE" | progress_bars | tee /dev/stderr | tail -1)"
+    FAILED="$(cd "$REPO/voice_kit" && uv run --project "$REPO" python -u verify.py "$PENDING" "$STAGED" | progress_bars | tee /dev/stderr | tail -1)"
     stage_done verify "$t" "$COUNT"
   else
     echo "$COUNT lines to generate with $ENGINE"
     "$REPO/scripts/compute.sh" run-pending "$PENDING" "$RAW"
-    FAILED="$("$REPO/scripts/compute.sh" check "$PENDING" "$RAW" "$VOICE" | tee /dev/stderr | tail -1)"
+    FAILED="$("$REPO/scripts/compute.sh" check "$PENDING" "$RAW" "$STAGED" | tee /dev/stderr | tail -1)"
   fi
+  (cd "$REPO/voice_kit" && uv run --project "$REPO" python accept.py "$PENDING" "$STAGED" "$VOICE" "$FAILED")
   if [[ "$FAILED" == "[]" ]]; then
     rm "$PENDING"
     break
@@ -94,8 +96,7 @@ while :; do
   if [[ "$ENGINE" == "kokoro" || $attempt -ge $RETRIES ]]; then
     reason="reword those lines"
     [[ "$ENGINE" == "kokoro" ]] || reason="still failing after $RETRIES new takes; reword those lines"
-    uv run --project "$REPO" python -c "import json, sys, pathlib; [pathlib.Path(sys.argv[1], k + '.wav').unlink(missing_ok=True) for k in json.loads(sys.argv[2])]" "$VOICE" "$FAILED"
-    echo "verification failed for: $FAILED ($reason); their audio was removed so the next run generates them again" >&2
+    echo "verification failed for: $FAILED ($reason); their audio was not saved, so the next run generates them again" >&2
     exit 1
   fi
   attempt=$((attempt + 1))

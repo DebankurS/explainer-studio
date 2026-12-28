@@ -76,7 +76,9 @@ def level_measured(wav, loudness, peak, target=TARGET_LUFS, ceiling=CEILING_DBFS
     if loudness is None or on_target(loudness, peak, target, ceiling):
         return None
     audio, sr = sf.read(str(wav))
-    sf.write(str(wav), correct(audio, sr, target, ceiling), sr, subtype="PCM_16")
+    partial = Path(wav).with_name(f".{Path(wav).stem}.partial.wav")
+    sf.write(str(partial), correct(audio, sr, target, ceiling), sr, subtype="PCM_16")
+    os.replace(partial, wav)
     return loudness_of(*sf.read(str(wav)))
 
 

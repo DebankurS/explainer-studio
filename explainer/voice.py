@@ -7,6 +7,7 @@ from pathlib import Path
 import numpy as np
 import soundfile as sf
 
+from explainer.checks import is_checked, unchecked_text
 from explainer.config import WORK, load_config
 from explainer.words import estimate_words, load_words
 
@@ -125,7 +126,7 @@ def tts(text, voice, voice_dir):
     key = line_key(spoken, voice, take)
     record_key(voice_dir, key, text)
     path = voice_dir / f"{key}.wav"
-    if path.exists():
+    if is_checked(path):
         with wave.open(str(path)) as w:
             return str(path), w.getnframes() / w.getframerate()
     pending = voice_dir / "pending.json"
@@ -225,19 +226,22 @@ def timeline_entry(index, start, duration, text, path, words):
 
 def assemble(script, voice, voice_dir, out_dir, gap=0.6, lead=0.5):
     entries = parse_script(script)
+    takes = load_takes(voice_dir)
+    texts = [entry["text"] for entry in entries if "text" in entry]
+    paths = [Path(voice_dir) / f"{line_key(spoken_text(text, voice), voice, takes.get(text, 0))}.wav" for text in texts]
+    unchecked = [(number, text) for number, (text, path) in enumerate(zip(texts, paths), 1) if not is_checked(path)]
+    if unchecked:
+        raise FileNotFoundError(unchecked_text(unchecked))
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     chunks, timeline, sr, t = [], [], None, lead
-    takes = load_takes(voice_dir)
     for entry in entries:
         if "pause" in entry:
             t += entry["pause"]
             chunks.append(("pause", entry["pause"]))
         if "text" not in entry:
             continue
-        path = Path(voice_dir) / f"{line_key(spoken_text(entry['text'], voice), voice, takes.get(entry['text'], 0))}.wav"
-        if not path.exists():
-            raise FileNotFoundError(f"no audio for line: {entry['text'][:60]!r}; run scripts/narrate.sh first")
+        path = paths[len(timeline)]
         audio, rate = sf.read(path, dtype="float32")
         if sr is None:
             sr = rate
