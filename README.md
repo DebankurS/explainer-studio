@@ -85,7 +85,7 @@ Install the tools for your system:
 | System | Command |
 |---|---|
 | macOS | `brew install uv ffmpeg whisper.cpp node && brew install --cask mactex` |
-| Linux (Debian, Ubuntu) | `sudo apt install ffmpeg texlive-latex-extra texlive-fonts-extra libcairo2-dev libpango1.0-dev pkg-config cmake build-essential`, install [uv](https://docs.astral.sh/uv/getting-started/installation/), and build [whisper.cpp](https://github.com/ggml-org/whisper.cpp) so `whisper-cli` is on your `PATH`: `git clone https://github.com/ggml-org/whisper.cpp && cmake -S whisper.cpp -B whisper.cpp/build -DCMAKE_BUILD_TYPE=Release && cmake --build whisper.cpp/build -j --target whisper-cli`, then add `whisper.cpp/build/bin` to your `PATH`. With an NVIDIA GPU and the CUDA toolkit (`nvcc`), add `-DGGML_CUDA=ON` to the first `cmake`; transcription is much faster than on the CPU |
+| Linux (Debian, Ubuntu) | `sudo apt install ffmpeg texlive-latex-extra texlive-fonts-extra libcairo2-dev libpango1.0-dev pkg-config cmake build-essential`, install [uv](https://docs.astral.sh/uv/getting-started/installation/), and build [whisper.cpp](https://github.com/ggml-org/whisper.cpp) so `whisper-cli` is on your `PATH`: `git clone --depth 1 --branch v1.9.6 https://github.com/ggml-org/whisper.cpp && cmake -S whisper.cpp -B whisper.cpp/build -DCMAKE_BUILD_TYPE=Release && cmake --build whisper.cpp/build -j --target whisper-cli`, then add `whisper.cpp/build/bin` to your `PATH`. With an NVIDIA GPU and the CUDA toolkit (`nvcc`), add `-DGGML_CUDA=ON` to the first `cmake`; transcription is much faster than on the CPU |
 | Windows (WSL2 Ubuntu) | Same packages inside WSL2 Ubuntu (TeX Live, Node.js 20.19+, `uv`, `whisper-cli`). Install the NVIDIA driver **on Windows only**, never inside WSL, and clone the repo in the WSL filesystem (`~/explainer-studio`), not `/mnt/c` |
 
 The Remotion style also needs Node.js 20.19 or later (Homebrew's `node` on macOS; on Linux, use [nodejs.org](https://nodejs.org/) or nvm, since distribution packages are often older).
@@ -208,7 +208,7 @@ More on both, and on adding new styles: [`docs/STYLES.md`](docs/STYLES.md).
 1. **Record** a session: `make session name=02_general`, then `make record …` for each take. It's mostly unscripted free talk, about 10 minutes, with a live meter and a quality check after every take.
 2. **Process** it with `make voice-process`: denoise, transcribe, and cut it into verified clips.
 3. **Train** on the GPU host with `make train version=v1`: fine-tune F5-TTS, about 30 minutes on a 16 GB GPU. `make train-status version=v1` shows progress.
-4. **Choose** a checkpoint: `make train-eval version=v1 ckpts="…"` exports and scores them and copies the samples back; listen, then set `EXPLAINER_VOICE` in `config.env`.
+4. **Choose** a checkpoint: `make train-eval version=v1 ckpts="…"` exports them, compares them with the original F5 model on sentences kept out of training, and copies the samples back; listen, then set `EXPLAINER_VOICE` in `config.env`.
 
 Every new recording session can feed a new model version. The full guide is [`voice_kit/README.md`](voice_kit/README.md).
 
@@ -246,7 +246,7 @@ Two more engines, **Orpheus 3B** (LoRA fine-tuning) and **Dia 1.6B** (zero-shot 
 | `make voice-process` | recording sessions → training clips; unchanged sessions are skipped (`fresh=1` rebuilds them all) |
 | `make train version=v2 [epochs=300]` | fine-tune your voice on the GPU host (runs in the background) |
 | `make train-status version=v2` | GPU usage, progress, saved checkpoints |
-| `make train-eval version=v2 ckpts="1800 3000"` | export and score checkpoints, then copy the samples back |
+| `make train-eval version=v2 ckpts="1800 3000"` | export checkpoints, score them against zero-shot F5 on held-out sentences, then copy the samples back |
 | `make check` | lint, format check, imports, shell syntax, ShellCheck, and the compute backend in use |
 
 ## Project layout
