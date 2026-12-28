@@ -228,7 +228,8 @@ def pieces(text, begin=0, stop=None):
             tokens.append(Token(*spot, raw, ("minus", "negative")))
         elif i and following and found[i - 1][0] == following[0] == "number":
             tokens.append(Token(*spot, raw, ("to", "minus", "or"), skippable=True))
-        if currency and not (following and following[1].lower() in SCALE_WORDS) and (kind == "number" or raw.lower() in SCALE_WORDS):
+        is_size = lambda word: word.lower() in SCALE_WORDS or word in SCALE_LETTERS
+        if currency and not (following and is_size(following[1])) and (kind == "number" or is_size(raw)):
             tokens.append(currency)
             currency = None
     return tokens
