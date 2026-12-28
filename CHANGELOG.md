@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.21.6 (2026-12-29)
+
+### Clearer `make sheet`, and one way to read `config.env`
+- `make sheet` words its output differently, and says what to do next when it can't make the sheets. `every=` also takes decimals.
+- If a setting appears twice in `config.env`, the last line always wins, and an empty environment variable no longer hides the value in the file. Before, both depended on the command.
+
 ## 0.21.5 (2026-12-29)
 
 ### Only checked narration is used

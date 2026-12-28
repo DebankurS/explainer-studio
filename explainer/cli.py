@@ -7,18 +7,16 @@ from pathlib import Path
 
 import soundfile as sf
 
+from explainer.config import OUTPUT, ROOT, WORK
 from explainer.formats import format_args, other_outputs, probe, size_problem
 from explainer.loudness import TARGET_LUFS, level_dir
 from explainer.publish import publish_video, publish_voiceover
 from explainer.ranges import draft_range
 from explainer.timings import report
 from explainer.voice import (
-    OUTPUT,
     PRONUNCIATIONS_FILE,
-    ROOT,
     VOICE_MINE,
     VOICE_PUBLISH,
-    WORK,
     assemble,
     collect,
     parse_script,
