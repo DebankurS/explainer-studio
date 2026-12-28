@@ -510,8 +510,8 @@ def test_rows_are_in_a_fixed_order():
 def test_long_brief_text_is_trimmed():
     long = " ".join(["word"] * 60)
     comment = render(brief=BRIEF | {"what": long})
-    assert "word " * 19 + "word…" in comment
-    assert "word " * 20 + "word" not in comment
+    assert "word " * 24 + "word…" in comment
+    assert "word " * 25 + "word" not in comment
     assert len(render(brief=BRIEF | {"what": "x" * 100_000})) < 3000
 
 
