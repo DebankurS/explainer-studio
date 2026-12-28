@@ -4,8 +4,7 @@ import sys
 from pathlib import Path
 
 import soundfile as sf
-from device import pick_device
-from f5_tts.api import F5TTS
+from f5_model import load
 from refs import build_ref
 
 ROOT = Path(__file__).resolve().parent
@@ -25,16 +24,11 @@ def finetuned(name):
 
 def load_model(name):
     if name == "base":
-        return F5TTS(model="F5TTS_v1_Base", device=pick_device())
+        return load()
     spec = finetuned(name)
     if spec:
         dataset, update = spec
-        return F5TTS(
-            model="F5TTS_v1_Base",
-            ckpt_file=str(ROOT / "ckpts" / dataset / f"trained_{update}.pt"),
-            vocab_file=str(ROOT / "train_data" / f"{dataset}_pinyin" / "vocab.txt"),
-            device=pick_device(),
-        )
+        return load(ROOT / "ckpts" / dataset / f"trained_{update}.pt", ROOT / "train_data" / f"{dataset}_pinyin" / "vocab.txt")
     raise ValueError(f"unknown model {name}; use base, ftN, or ftvK-N")
 
 
