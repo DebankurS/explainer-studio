@@ -11,7 +11,7 @@ usage: scripts/compute.sh <verb> [args]
   info                                 the backend in use (COMPUTE in config.env)
   setup                                install or update the engines where jobs run
   run-pending <pending.json> <out_dir> generate narration lines with a GPU engine
-  check <pending.json> <raw_dir> <voice_dir>  trim, time and verify generated lines with Whisper on the host
+  check <pending.json> <raw_dir> <out_dir>  trim, time and verify generated lines with Whisper on the host
   train <version> [epochs]             start fine-tuning in the background
   status <version>                     GPU usage, latest update, saved checkpoints
   eval <version> <ckpt>...             export and score checkpoints

@@ -109,6 +109,6 @@ if [[ $remotion -gt 0 || -n "$stale_lock" ]]; then
   fi
 fi
 
-echo "migrated ${#names[@]} video(s) into .work/: $moved moved, $skipped skipped; no narration was regenerated"
+echo "migrated ${#names[@]} video(s) into .work/: $moved moved, $skipped skipped"
 [[ $skipped -eq 0 ]] || echo "skipped items are still in videos/<name>/ or build/<name>/; nothing was overwritten"
-echo "check one: make narrate video=<name> (or make voiceover video=<name> keep=1) should say all narration is already cached"
+echo "next: make narrate video=<name> (or make voiceover video=<name> keep=1); older narration has no record of being checked, so it is made again once"

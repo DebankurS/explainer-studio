@@ -1,0 +1,211 @@
+import json
+import os
+import shutil
+import signal
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+
+pytestmark = pytest.mark.skipif(os.name != "posix" or shutil.which("rsync") is None, reason="needs bash and rsync")
+
+UV = """
+import os, sys
+from pathlib import Path
+state = Path(os.environ["STATE"])
+with open(state / "seen", "a") as f:
+    f.writelines(p.stem + "\\n" for p in Path(os.environ["VOICE_DIR"]).glob("*.wav"))
+args = sys.argv[2:]
+if args[0] == "--project":
+    args = args[2:]
+args = args[1:] if args[0] == "python" else ["-m", "explainer.cli", *args[1:]]
+os.execv(sys.executable, [sys.executable, *args])
+"""
+
+GENERATE = """
+import json, os, sys
+from pathlib import Path
+import numpy as np
+import soundfile as sf
+items, out, said = json.loads(Path(sys.argv[1]).read_text()), Path(sys.argv[2]), Path(os.environ["STATE"]) / "said"
+out.mkdir(parents=True, exist_ok=True)
+said.mkdir(exist_ok=True)
+for item in items:
+    t = np.arange(24000) / 24000
+    sf.write(out / f"{item['key']}.wav", 0.1 * np.sin(2 * np.pi * 220 * t), 24000, subtype="PCM_16")
+    wrong = "wrong" in item["text"] or ("flaky" in item["text"] and "seed" not in item)
+    (said / item["key"]).write_text("Nothing like it." if wrong else item["text"])
+"""
+
+WHISPER = """
+import json, os, signal, sys
+from pathlib import Path
+state = Path(os.environ["STATE"])
+if os.environ.get("STOP") == "check":
+    os.killpg(0, signal.SIGKILL)
+for flag, wav in zip(sys.argv, sys.argv[1:]):
+    if flag == "-f":
+        key = Path(wav).stem
+        with open(state / "checked", "a") as f:
+            f.write(key + "\\n")
+        text = (state / "said" / key).read_text()
+        words = text.split()
+        tokens = [{"text": f" {w}", "t_dtw": round(100 * i / len(words))} for i, w in enumerate(words, 1)]
+        Path(wav + ".json").write_text(json.dumps({"transcription": [{"text": f" {text}", "tokens": tokens}]}))
+        print(f"output_json: saving output to '{wav}.json'", file=sys.stderr)
+"""
+
+SSH = """
+import os, sys
+host = os.environ["HOST"]
+os.chdir(host)
+os.execvpe("bash", ["bash", "-c", sys.argv[2]], {**os.environ, "HOME": host})
+"""
+
+RSYNC = """
+import os, signal, subprocess, sys
+args = [os.path.join(os.environ["HOST"], a.removeprefix("gpu:")) if a.startswith("gpu:") else a for a in sys.argv[1:]]
+code = subprocess.run([os.environ["RSYNC"], *args]).returncode
+if os.environ.get("STOP") == "copied" and any("_checked/" in a for a in args):
+    os.killpg(0, signal.SIGKILL)
+sys.exit(code)
+"""
+
+REALPATH = "import os, sys\nprint(os.path.realpath(sys.argv[-1]))"
+UNAME = "print('Linux')"
+
+
+def program(path, code):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(f"#!{sys.executable}\n{code.strip()}\n")
+    path.chmod(0o755)
+
+
+def fake_worker(folder):
+    folder.mkdir(parents=True, exist_ok=True)
+    for path in [*(ROOT / "voice_kit").glob("*.py"), ROOT / "voice_kit" / "check_pending.sh"]:
+        shutil.copy(path, folder)
+    program(folder / "run_pending.sh", GENERATE)
+
+
+class Project:
+    def __init__(self, folder, compute):
+        self.repo, self.state, self.host = folder / "repo", folder / "state", folder / "host"
+        self.voice = self.repo / ".work" / "demo" / "voice"
+        self.state.mkdir()
+        for name in ("scripts", "explainer"):
+            shutil.copytree(ROOT / name, self.repo / name, ignore=shutil.ignore_patterns("review", "__pycache__"))
+        fake_worker(self.repo / "voice_kit")
+        program(self.repo / "voice_kit" / "engines" / "kokoro_gen.py", GENERATE)
+        fake_worker(self.host / "voice_kit")
+        shutil.copytree(self.repo / "explainer", self.host / "voice_kit" / "explainer")
+        (self.host / "voice_kit" / "generated").mkdir()
+        programs = {"uv": UV, "whisper-cli": WHISPER, "ssh": SSH, "rsync": RSYNC, "realpath": REALPATH, "uname": UNAME}
+        for name, code in programs.items():
+            program(folder / "bin" / name, code)
+        clean = {k: v for k, v in os.environ.items() if not k.startswith(("EXPLAINER_", "GPU_", "COMPUTE", "NARRATE_", "VK_", "KOKORO_"))}
+        self.env = {
+            **clean,
+            "PATH": f"{folder / 'bin'}:{os.environ['PATH']}",
+            "PYTHONPATH": str(self.repo),
+            "STATE": str(self.state),
+            "HOST": str(self.host),
+            "VOICE_DIR": str(self.voice),
+            "RSYNC": shutil.which("rsync"),
+            "EXPLAINER_VOICE": "chatterbox:s02" if compute else "kokoro:af_heart",
+            "COMPUTE": compute,
+        }
+        if compute == "ssh":
+            self.env["GPU_HOST"] = "gpu"
+
+    def write(self, *lines):
+        self.voice.parent.mkdir(parents=True, exist_ok=True)
+        (self.voice.parent / "script.md").write_text("\n\n".join(lines) + "\n")
+
+    def narrate(self, **env):
+        command = ["bash", str(self.repo / "scripts" / "narrate.sh"), str(self.voice.parent / "script.md")]
+        return subprocess.run(
+            command, cwd=self.repo, env={**self.env, **env}, capture_output=True, text=True, start_new_session=True, timeout=120
+        )
+
+    def logged(self, name):
+        path = self.state / name
+        return path.read_text().split() if path.exists() else []
+
+    def finished(self):
+        index = json.loads((self.voice / "index.json").read_text())
+        return sorted(
+            index[p.name.split(".")[0]] for p in self.voice.glob("*.check.json") if (self.voice / f"{p.name.split('.')[0]}.wav").exists()
+        )
+
+    def wavs(self):
+        return {p.stem for p in self.voice.glob("*.wav")}
+
+    def failed_keys(self):
+        return {p.name for p in (self.state / "said").iterdir() if p.read_text() == "Nothing like it."}
+
+
+@pytest.fixture
+def project(tmp_path, request):
+    return Project(tmp_path, request.param)
+
+
+EVERY_WORKER = pytest.mark.parametrize(
+    "project", ["", "ssh", "local"], indirect=True, ids=["kokoro", "gpu-over-ssh", "gpu-on-this-machine"]
+)
+
+
+@EVERY_WORKER
+def test_lines_generated_but_not_checked_are_checked_by_the_next_run(project):
+    project.write("The first line.", "The second line.")
+    assert project.narrate(STOP="check").returncode == -signal.SIGKILL
+    assert len(list((project.state / "said").iterdir())) == 2
+    assert project.logged("checked") == []
+    again = project.narrate()
+    assert again.returncode == 0, again.stdout + again.stderr
+    assert len(set(project.logged("checked"))) == 2
+    assert project.finished() == ["The first line.", "The second line."]
+
+
+@pytest.mark.parametrize("project", [""], indirect=True)
+def test_checked_lines_are_reused(project):
+    project.write("The first line.")
+    assert project.narrate().returncode == 0
+    again = project.narrate()
+    assert again.returncode == 0 and "all narration already cached" in again.stdout
+    assert len(project.logged("checked")) == 1
+
+
+@pytest.mark.parametrize("project", ["ssh"], indirect=True)
+def test_a_stop_while_copying_back_leaves_no_failed_line_to_reuse(project):
+    project.write("The first line.", "This one is wrong.")
+    assert project.narrate(STOP="copied").returncode == -signal.SIGKILL
+    assert project.wavs() == set()
+    again = project.narrate(NARRATE_RETRIES="0")
+    assert again.returncode == 1
+    assert len(project.logged("checked")) == 4
+    assert project.finished() == ["The first line."]
+
+
+@pytest.mark.parametrize("project", ["ssh"], indirect=True)
+def test_failed_takes_never_reach_voice(project):
+    project.write("The first line.", "This one is flaky.", "This one is wrong.")
+    run = project.narrate(NARRATE_RETRIES="1")
+    assert run.returncode == 1
+    assert project.finished() == ["The first line.", "This one is flaky."]
+    assert len(project.failed_keys()) == 3
+    assert not project.failed_keys() & {*project.logged("seen"), *project.wavs()}
+
+
+@pytest.mark.parametrize("project", [""], indirect=True)
+def test_a_failed_kokoro_line_stops_the_run_and_never_reaches_voice(project):
+    project.write("The first line.", "This one is wrong.")
+    run = project.narrate()
+    assert run.returncode == 1
+    assert "This one is wrong." in run.stdout + run.stderr and "reword" in run.stderr
+    assert project.finished() == ["The first line."]
+    assert len(project.failed_keys()) == 1
+    assert not project.failed_keys() & {*project.logged("seen"), *project.wavs()}

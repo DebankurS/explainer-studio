@@ -8,7 +8,7 @@ The reference for how everything works and why. The READMEs explain how to use t
 ┌──────── Local machine (repo, source of truth) ───────────────────────────────────────────────┐
 │ Manim:                <video>.py ── manim --dry_run ── NarratedScene.vo(text)                │
 │ Remotion, voice-over: script.md ── explainer collect (one line per paragraph)                │
-│        │ each line: cached .work/<n>/voice/<key>.wav? ── yes ─► reuse                        │
+│        │ each line: checked .work/<n>/voice/<key>.wav? ─ yes ─► reuse                        │
 │        │                                          └─ no ─► .work/<n>/voice/pending.json      │
 │        ▼                                                                                     │
 │ engine kokoro (default) ─► engines/kokoro_gen.py on the local CPU ─► transcribe, below       │
@@ -24,10 +24,12 @@ The reference for how everything works and why. The READMEs explain how to use t
 │   ─► word timings ─► verify.py (whisper.cpp, CUDA when nvcc is found;    │
 │   must print [])                                                         │
 └──────────────────────────────────────────────────────────────────────────┘
-        │ rsync back: checked .wav + .whisper.json + .words.json into voice/
+        │ rsync back into <n>_raw/checked/: .wav + .whisper.json + .words.json,
+        │ and .check.json for the lines that passed
         ▼
 ┌──────── Local machine ───────────────────────────────────────────────────────────────┐
 │ Kokoro lines only: transcribe.py ─► trim_leak.py ─► verify.py (must print [])        │
+│ accept.py: lines that passed ─► voice/<key>.wav, then voice/<key>.check.json         │
 │ explainer level (each line to -16 LUFS; skips lines already there)                   │
 │ explainer words (from the cached transcript; Whisper only if it is missing)          │
 │                                 ┌─► Manim: render ─► output/<n>.mp4                  │
@@ -79,6 +81,7 @@ The package is installed editable through `[build-system]` hatchling in `pyproje
 | `explainer/voice.py` | numpy, soundfile (no Manim) | **voice core**, independent of visual style: config, voice strings, `tts()` cache, script parsing, voice-over assembly, and the `.work/` and `output/` paths (`work_dir()`, `voice_dir_of()`) |
 | `explainer/manim_style.py` | manim | `NarratedScene`, the Manim adapter: `vo()` yields a `Line` with word cues, and checks the layout |
 | `explainer/words.py` | numpy, soundfile, whisper-cli (no Manim) | word timing: Whisper DTW token times (`-dtw large.v3.turbo -nfa -nf`) grouped into words, aligned to the script's words with difflib; caches the raw transcript as `voice/<key>.whisper.json` and the timings as `voice/<key>.words.json` |
+| `explainer/checks.py` | words | the record that a line passed the check, moving passed lines into `voice/`, and what a final render says about lines without one |
 | `explainer/formats.py` | ffprobe | output sizes, flags, file names and safe areas |
 | `explainer/ranges.py` | formats | the lines or frames a partial draft renders |
 | `explainer/publish.py` | voice core | a finished video's chapters, transcript and subtitles |
@@ -105,7 +108,7 @@ The package is installed editable through `[build-system]` hatchling in `pyproje
 ### Word timing (`explainer/words.py`)
 
 - `tts()` records `voice/index.json` (`{key: text}`), so every cached clip knows its text. `explainer words <voice_dir>` (run at the end of `scripts/narrate.sh`) adds `<key>.words.json` to clips that lack it.
-- **Transcript cache.** Each line is transcribed once: `<key>.whisper.json`, next to the wav in `voice/`, is the raw `-ojf` output of `whisper-cli -l en -nf -ojf -np -nfa -dtw large.v3.turbo`. The `transcribe` stage (`voice_kit/transcribe.py`, timed in `scripts/narrate.sh`; the first step of `check_pending.sh` on a GPU worker) copies each new wav from the raw folder into `voice/`, writes its cache and deletes any old `<key>.words.json`, so `fresh=1` and retakes never keep stale word times. `trim_leak.py`, `verify.py` and `explainer words` read the cache (`explainer.words.cached_whisper`) and run Whisper only when it's missing; a trimmed line is transcribed again. `parse_words` turns the cache into timed words and `parse_text` into the heard text. Speech onset is measured from the current wav when the cache is read, since levelling changes only gain. `voice_kit/process.py` calls `run_whisper` directly and caches its results per session instead (see `process.py` below).
+- **Transcript cache.** Each line is transcribed once: `<key>.whisper.json`, next to the wav in `voice/`, is the raw `-ojf` output of `whisper-cli -l en -nf -ojf -np -nfa -dtw large.v3.turbo`. The `transcribe` stage (`voice_kit/transcribe.py`, timed in `scripts/narrate.sh`; the first step of `check_pending.sh` on a GPU worker) copies each new wav from the raw folder into the folder where the batch is checked, writes its cache and deletes any old `<key>.words.json`, so `fresh=1` and retakes never keep stale word times. `trim_leak.py`, `verify.py` and `explainer words` read the cache (`explainer.words.cached_whisper`) and run Whisper only when it's missing; a trimmed line is transcribed again. `parse_words` turns the cache into timed words and `parse_text` into the heard text. Speech onset is measured from the current wav when the cache is read, since levelling changes only gain. `voice_kit/process.py` calls `run_whisper` directly and caches its results per session instead (see `process.py` below).
 - **One Whisper call per batch.** `explainer.words.run_whisper` passes every wav to a single `whisper-cli` call (`-f` per file), so the model loads once for the `transcribe` stage and once more for the lines `trim_leak.py` cut (none if nothing was cut). Wavs go in as they are (whisper.cpp decodes 24 kHz itself). There is no `-of`: each transcript lands at `<input>.json` beside its wav, is read and deleted. With `-of`, a failed input shifts the remaining transcripts onto the wrong names (whisper.cpp 1.9.6). Inputs must exist; a line whose transcript is missing or unreadable is transcribed again on its own, and fails the stage if that call does too. Progress comes from the `output_json: saving output to` lines on `whisper-cli`'s stderr, so if that message changes upstream the bar only jumps to the end.
 - `explainer level <voice_dir>` (run by `scripts/narrate.sh` just before `explainer words`) levels each clip to -16 LUFS (true peak -1.5 dBFS) without ffmpeg, keeping its length: it measures the clip with pyloudnorm, applies a gain toward the target, and a light lookahead limiter (4x oversampled) holds the true peak under the ceiling. It repeats up to 4 times, stopping once the clip is within 0.1 LU of the target and under the ceiling. When 4 or more clips need levelling they run in a thread pool (80% of the CPU cores, at most 8), since NumPy and SciPy release the GIL for the heavy steps and threads start instantly (a process pool spent longer starting up than levelling 10 lines); results are identical to a serial run. This replaced single-pass ffmpeg `loudnorm` plus the same correction: on 43 test files (Kokoro lines, F5 lines and recordings) it took 5.6 s instead of 15.1 s serially, every file landed within 0.1 LU of the target at or under -1.7 dBTP, and scored against the original line it was no worse (PESQ-WB median 4.61 for both; worst file 4.50 against 4.27; STOI 1.00). The limiter touches about 3% of samples. Clips within 1 LU of the target with peaks under the ceiling are skipped, so reruns don't process audio twice and older videos get levelled on their next `make narrate` without regenerating anything. Before this, narration kept whatever level the engine produced, often far below the -14 to -16 LUFS that video platforms use.
 - Whisper's default segment timestamps (`-ml 1`) lag by about one word, so token-level DTW times are used instead. A word's end is its last token's DTW time, its start is the previous word's end, and the first word starts where the audio first rises above -50 dBFS.
@@ -117,17 +120,18 @@ The package is installed editable through `[build-system]` hatchling in `pyproje
 - `voice_dir` is `.work/<n>/voice/`, where `<n>` is the name of the folder holding the scene's own `.py` file (found through `sys.modules[type(self).__module__].__file__`). `.work/` is relative to the `explainer` package, so a remote render finds the narration in its job folder.
 - `vo(text, pad=0.45)` is a context manager:
   1. `tts()` returns `(path, duration)`.
-  2. If the audio exists, `add_sound(path)` puts it on the soundtrack at the current time.
+  2. If the line has checked audio, `add_sound(path)` puts it on the soundtrack at the current time.
   3. The animations inside the block run.
   4. On exit it waits for `duration + pad - elapsed` if that's positive.
   - If the animations run longer than the narration, the next line simply starts later; nothing is cut.
+- **Final render:** `make render` sets `EXPLAINER_FINAL_RENDER=1`. The first line without checked audio then skips the drawing of everything after it, and `tear_down()` prints every such line and exits with an error. Drafts and dry runs don't set it, so they still work without audio.
 - `chapter(title)` records the current time as a chapter's start, inside or outside a `vo()` block.
 - `clear_scene(run_time=0.8)` fades out every mobject, then calls `clear()`.
 
 ### `tts(text, voice, voice_dir)`
 
 - **Cache key:** `md5(f"{voice}|{text}")[:12]` for take 0, and `md5(f"{voice}|{text}|take{N}")[:12]` for take N. Changing either the voice string or the text means a new key and new audio. Renaming `VOICE_MINE` would orphan every cached line.
-- **Hit:** returns the WAV path and its duration, read from the WAV header.
+- **Hit:** the wav exists and has a valid check record (see `<key>.check.json` below). Returns the WAV path and its duration, read from the WAV header.
 - **Miss:** appends `{key, text, **voice_item(voice)}` to `voice_dir/pending.json`, without duplicates. It returns `(None, max(1.0, words / 2.6))`, a placeholder duration so drafts and dry runs keep realistic timing.
 
 ### Voice strings
@@ -139,6 +143,19 @@ The package is installed editable through `[build-system]` hatchling in `pyproje
 | `chatterbox:s02+s05` | `{"engine": "chatterbox", "ref": "s02+s05"}` |
 
 ## 4. File formats
+
+### `voice/<key>.check.json` (check record)
+
+```json
+{"version": 1}
+```
+
+It says that `voice/<key>.wav` passed the check, and which version of the check: `CHECK_VERSION` in `explainer/checks.py`. Raise it when what counts as a pass changes, and every line is generated and checked again. Other fields are allowed and ignored.
+
+- **Written by `verify.py`** for each line that passes, on the machine that ran the check. `accept.py` then moves the line into `voice/`: it deletes the line's old record, moves the wav first and the record last, so a stop in between leaves a line without a record. If a line passed but its record is missing or has another version, the GPU worker runs different code: nothing is saved, and the message says to run `make deploy-gpu`.
+- **A line without a valid record is never treated as finished.** `tts()` queues it again, and `explainer assemble` and the final `make render` stop and name it. For Remotion, `python -m explainer.checks .work/<n>` checks the lines in `public/timeline.json` before the render; for Manim, see `NarratedScene`.
+- **It holds no hash of the wav,** because levelling changes the wav after the check. Levelling writes to a hidden file beside the wav and then replaces it, so a stop can't leave half a file with a valid record.
+- **Older `voice/` folders** have no records, so their lines are generated again once. Take numbers stay.
 
 ### `pending.json` (narration batch)
 
@@ -264,7 +281,7 @@ The fine-tuned F5 often starts a line with the end of its reference ("But stick 
 2. A 3-word probe made from the expected start of the text is compared with each position among the first 12 heard words.
 3. If the best match is at position > 0 with a score of at least 0.8, the audio is cut 80 ms before that word, with a 10 ms linear fade-in, and the trimmed line is transcribed again.
 
-Otherwise the file is left unchanged. It works in place on `voice/` (the `transcribe` stage copied the wavs there). In the attention video, 31 of 37 lines were trimmed (by 1.4–2.1 s).
+Otherwise the file is left unchanged. It works in place on the copies made by the `transcribe` stage, before they reach `voice/`. In the attention video, 31 of 37 lines were trimmed (by 1.4–2.1 s).
 
 ### Pronunciations
 
@@ -276,9 +293,9 @@ The starting entries were picked by generating each name several ways with a Cha
 
 ### `verify.py`
 
-When lines fail, `narrate.sh` gives them a new take (`explainer retake-failed`, which bumps the take in `retakes.json`, so the key and seed change) and generates them again, up to `NARRATE_RETRIES` times (default 2). Kokoro is deterministic, so its failures stop at once: reword the line. Lines still failing after the last retry are removed from `voice/`, so the next `make narrate` generates them again.
+When lines fail, `narrate.sh` gives them a new take (`explainer retake-failed`, which bumps the take in `retakes.json`, so the key and seed change) and generates them again, up to `NARRATE_RETRIES` times (default 2). Kokoro is deterministic, so its failures stop at once: reword the line. Failed lines and failed takes never reach `voice/`, so the next `make narrate` generates them again.
 
-Each batch generates into an empty raw folder, `voice_kit/generated/<n>_raw/` (and `generated/<n>_raw/` in the GPU host's `GPU_DIR`), so an earlier batch's audio is never reused and only the current batch is copied back. The host's raw folder, checked folder and pending file are removed once the checked lines are copied home, and the local raw folder when `narrate.sh` exits; `scripts/cleanup.sh` removes any left over from older versions. An engine that exits with an error stops narration with its last 20 lines of output.
+Each batch generates into an empty raw folder, `voice_kit/generated/<n>_raw/` (and `generated/<n>_raw/` in the GPU host's `GPU_DIR`), so an earlier batch's audio is never reused and only the current batch is copied back. Lines are transcribed, trimmed and checked in `<n>_raw/checked/` (on a GPU worker in its own checked folder, copied back there), and `accept.py` moves the ones that passed into `voice/`. The host's raw folder, checked folder and pending file are removed once the checked lines are copied home, and the local raw folder when `narrate.sh` exits; `scripts/cleanup.sh` removes any left over from older versions. An engine that exits with an error stops narration with its last 20 lines of output.
 
 It runs where the line was generated: on the GPU host for F5 and Chatterbox (through `check_pending.sh`, after transcription, the leak trim and word timing), and locally for Kokoro. The host builds whisper.cpp in `~/voice_kit/whisper.cpp` and downloads the model to `~/voice_kit/models/` during `make deploy-gpu`; `EXPLAINER_WHISPER_MODEL` points `explainer/words.py` at it. The heard text is the joined segment texts of the line's cached transcript (`-nf`, no temperature fallback), compared with its text (same normalisation and similarity as `process.py`). Threshold: **0.93**. It prints `OK` or `BAD` per line, with what was heard for failures, then a JSON list of failed keys, which must be `[]` before rendering.
 
@@ -368,7 +385,7 @@ Each run also appends one JSON record to `.work/<n>/timings.jsonl`: `at`, `video
 
 | Folder | Contents |
 |---|---|
-| `.work/<n>/` | authored sources at the top (`baseline.md`, `narration.md`, `script.md`, the scene `.py`, Remotion's `src/`, `package.json`, `remotion.config.ts`, `tsconfig.json`) and generated files in subfolders: `voice/` (narration, word timings, `index.json`, `lines.json`, `retakes.json`, `pending.json`), `media/` (Manim), `public/` (Remotion), `sheets/`; plus `draft.mp4` (Remotion), `finish.log` and `timings.jsonl` |
+| `.work/<n>/` | authored sources at the top (`baseline.md`, `narration.md`, `script.md`, the scene `.py`, Remotion's `src/`, `package.json`, `remotion.config.ts`, `tsconfig.json`) and generated files in subfolders: `voice/` (checked narration, check records, word timings, `index.json`, `lines.json`, `retakes.json`, `pending.json`), `media/` (Manim), `public/` (Remotion), `sheets/`; plus `draft.mp4` (Remotion), `finish.log` and `timings.jsonl` |
 | `output/` | `<n>.mp4` from `make render`, with `<n>.chapters.txt`, `<n>.transcript.txt` and `<n>.srt`; `<n>/` from `make voiceover` on a voice-over video |
 
 - **Cleanup after a final render** (`scripts/cleanup.sh`): `make render` (local or `where=remote`), `make voiceover` on a voice-over video (no `package.json`), and `make finish` through them, delete `.work/<n>/` as their last step, so a failed render stops `make` before it. The script accepts only a plain folder name (letters, digits, `_` and `-`), refuses symlinks, and first checks that the render's own output, such as `output/<n>.vertical.mp4` (or `output/<n>/voiceover.wav`), exists and isn't empty. It then removes the now-empty `.work/`. `keep=1` skips it. `make draft`, `make narrate`, `make studio`, `make redo` and a Remotion video's `make voiceover` never delete. `make finish` writes `.work/<n>/finish.log`, so a successful video's log goes with its folder and a failed one's stays. `make sheet` writes to `.work/<n>/sheets/`, or to `$TMPDIR/explainer-sheets/<n>/` once that folder is gone.
@@ -382,7 +399,7 @@ Each run also appends one JSON record to `.work/<n>/timings.jsonl`: `at`, `video
 `make render video=<n> where=remote` calls `scripts/compute.sh render`, which uses the same SSH host as narration (`GPU_HOST`; a WSL2 instance works the same way):
 
 1. Copies `pyproject.toml`, `uv.lock`, `README.md`, `explainer/` and `.work/<n>/` into a new folder, `$RENDER_DIR/<n>-<timestamp>-<pid>` (`RENDER_DIR` defaults to `~/explainer-render`), leaving out `node_modules/`, `out/`, `media/`, `sheets/`, `draft.mp4`, logs, `__pycache__/` and `pending.json` (and `voice/` for Remotion, whose narration is in `public/`). For Remotion it adds the root `package.json` and `tsconfig.json`, but not `package-lock.json`: a lockfile written on macOS records only the macOS build of platform-specific packages such as `@rspack/binding` (npm/cli#4828), so a Linux install from it can't find the native binding. `package.json` pins exact versions, so the host resolves the same packages for its own platform. Narration must already be done; nothing is synthesised there.
-2. **Manim:** `uv sync`, then the same `manim -r <size> --frame_rate 30` command, with `EXPLAINER_VOICE` and `EXPLAINER_PUBLISH_VOICE` passed through so the scene finds the same narration files. It warns when lines had no narration.
+2. **Manim:** `uv sync`, then the same `manim -r <size> --frame_rate 30` command, with `EXPLAINER_VOICE` and `EXPLAINER_PUBLISH_VOICE` passed through so the scene finds the same narration files. Before anything is copied, a local dry run stops the render if a line has no checked audio; it also writes `timeline.json` and `chapters.json` for the files next to the mp4.
 3. **Remotion:** sources `~/.nvm/nvm.sh` if present, runs `npm install --prefer-offline` in the job folder, retrying online when that fails (npm's cached version list can predate a version the lockfile pins) (the workspace root; there is no lockfile there, so `npm ci` can't be used), then the same `npx remotion render` command as a local render. Remotion downloads its own headless browser into the job's `node_modules`.
 4. Copies the mp4 back to `output/`, under the same name a local render uses, where a local render puts it, so `make sheet` works unchanged.
 5. Deletes the job folder, whether the render worked or not.

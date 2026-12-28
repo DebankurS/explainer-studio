@@ -4,6 +4,7 @@ from pathlib import Path
 
 from process import norm_words, similarity
 
+from explainer.checks import discard_record, record_check
 from explainer.words import cached_whisper, parse_text
 
 THRESHOLD = 0.93
@@ -18,6 +19,7 @@ def main(pending_path, audio_dir):
     bad = []
     for i, item in enumerate(items, 1):
         wav = Path(audio_dir) / f"{item['key']}.wav"
+        discard_record(wav)
         if not wav.exists():
             print(f"MISSING {i:>2} {item['text'][:60]}", flush=True)
             bad.append(item["key"])
@@ -27,6 +29,8 @@ def main(pending_path, audio_dir):
         if similarity < THRESHOLD:
             print(f"BAD {i:>2} {similarity:.3f}  {item['text'][:60]}\n      heard: {text}", flush=True)
             bad.append(item["key"])
+        else:
+            record_check(wav)
         print(f"PROGRESS verify {i} {len(items)}", flush=True)
     print(json.dumps(bad))
 
