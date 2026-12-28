@@ -24,13 +24,21 @@ CHAPTER = re.compile(r"^##\s+(.+?)(?:\s+#+)?$")
 PRONUNCIATIONS_FILE = Path(__file__).resolve().with_name("pronunciations.json")
 
 
+def config_value(text):
+    text = text.strip()
+    quoted = re.fullmatch(r"""(?:"([^"]*)"|'([^']*)')\s*(?:#.*)?""", text)
+    if quoted:
+        return quoted.group(1) if quoted.group(1) is not None else quoted.group(2)
+    return "" if text.startswith("#") else re.split(r"\s#", text, maxsplit=1)[0].rstrip()
+
+
 def load_config():
     values = {}
     if CONFIG_FILE.exists():
         for line in CONFIG_FILE.read_text().splitlines():
             if "=" in line and not line.lstrip().startswith("#"):
                 key, value = line.split("=", 1)
-                values[key.strip()] = value.strip()
+                values[key.strip()] = config_value(value)
     return {**values, **{k: v for k, v in os.environ.items() if k.startswith(("EXPLAINER_", "GPU_"))}}
 
 
