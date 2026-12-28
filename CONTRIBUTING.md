@@ -57,7 +57,26 @@ The skills in `skills/` ship to each agent through its own manifest:
 | `gemini-extension.json` | Gemini CLI |
 | `assets/icon.png` | plugin directory listings |
 
-Releases are part of the PR. A PR with user-facing changes runs `make bump part=patch` (fixes) or `part=minor` (features, changed defaults); `part=major` is for breaking changes. It raises `version` in all four places that hold it and turns the changelog's `Unreleased` entries into a dated `## X.Y.Z` section. On `main`, after the checks pass, CI tags `vX.Y.Z` and creates a GitHub release when that tag doesn't exist yet; merges without a version change (docs, CI) release nothing. The Gemini extension gallery indexes tagged repos, and Claude Code and Codex fetch updates when the version changes. `make check` fails when the versions differ.
+`make check` fails when these versions, or the newest heading in `CHANGELOG.md`, differ.
+
+## Releases
+
+Pull requests don't change the version or `CHANGELOG.md`. Instead, a pull request that changes what people get adds a note to `changes/`, whose name says how big the change is. [`changes/README.md`](changes/README.md) shows how to write one and when you need it. CI fails if it is missing.
+
+When there is something worth releasing, the maintainer runs:
+
+```bash
+uv run python scripts/dev.py release --dry-run
+uv run python scripts/dev.py release
+```
+
+The first shows the new version and its changelog text, and changes nothing. The second opens a pull request that sets the version in all four files, adds the changelog section and removes the used notes. It needs the GitHub CLI (`gh`), signed in as the maintainer, and leaves your own branch and files alone.
+
+- **It merges by itself** when its checks pass. If something else merges first, press "Update branch" on its page. Notes that arrive in the meantime wait for the next release.
+- **After the merge,** CI tags `vX.Y.Z` and creates a GitHub release with the changelog text. The Gemini extension gallery indexes tagged repos, and Claude Code and Codex fetch updates when the version changes, so release soon after a change people should get.
+- **The biggest change decides the number.** From 0.22.3, a `patch` note gives 0.22.4, and a `minor` or `major` one gives 0.23.0. From 1.0.0 on, a `major` note raises the first number.
+- **Version 1.0.0** is a decision: `uv run python scripts/dev.py release 1.0.0`.
+- **To correct the text of a release,** close its pull request, delete its branch, correct the note in a pull request of its own, and run the command again.
 
 ## Benchmarking a speed change
 
@@ -72,6 +91,7 @@ Quote the before and after stage times in the PR. The first run after a reboot o
 ## Pull requests
 
 - Keep changes focused, and describe what you changed and why.
+- If you change what people get, add a note to `changes/` (see [Releases](#releases)).
 - Run `make check` before opening a PR, and re-sync the agent docs (`/sync-agent-docs` in Claude Code, or follow `.claude/skills/sync-agent-docs/SKILL.md`). Every PR runs the same check in CI, and Claude comments on any agent doc the change made stale. That review runs on every push to the PR (a newer push cancels a review still running); add the `recheck-docs` label to run it again without pushing (the label is removed once the review finishes).
 - For changes to visuals or voice, include a short clip or screenshot if you can.
 

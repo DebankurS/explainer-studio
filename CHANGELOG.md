@@ -1,7 +1,5 @@
 # Changelog
 
-## Unreleased
-
 ## 0.22.0 (2026-12-29)
 
 ### Training runs you can trace, scored on sentences the model never saw
