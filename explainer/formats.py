@@ -1,6 +1,7 @@
 import json
 import subprocess
 from fractions import Fraction
+from pathlib import Path
 
 FORMATS = ("landscape", "vertical")
 QUALITIES = ("1080", "4k")
@@ -29,6 +30,13 @@ def check(fmt, quality):
 def pixel_size(fmt, quality="1080"):
     check(fmt, quality)
     return SIZES[fmt, quality]
+
+
+def saved_format(work):
+    path = Path(work) / "video.json"
+    fmt = json.loads(path.read_text(encoding="utf-8")).get("format", "landscape") if path.is_file() else "landscape"
+    check(fmt, "1080")
+    return fmt
 
 
 def format_of(width, height):

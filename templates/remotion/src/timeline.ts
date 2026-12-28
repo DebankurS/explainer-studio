@@ -11,7 +11,7 @@ export type Line = {
   readonly start: number;
   readonly end: number;
   readonly text: string;
-  readonly file: string;
+  readonly file: string | null;
   readonly words: Word[];
 };
 

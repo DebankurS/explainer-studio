@@ -1,21 +1,18 @@
-import json
 import math
 import os
+import re
 
 from explainer.formats import FPS
 
 DRAFT_LINES = "EXPLAINER_DRAFT_LINES"
+DRAFT_REPORT = "EXPLAINER_DRAFT_REPORT"
 
 
-def line_range(first, last=""):
-    if not first:
-        raise ValueError("to= needs from=: from=<line> drafts one line, from=<line> to=<line> a range")
-    for name, value in (("from", first), ("to", last or first)):
-        if not (value.isascii() and value.isdigit() and int(value) > 0):
-            raise ValueError(f"{name}={value}: expected a line number, counting from 1")
-    first, last = int(first), int(last or first)
-    if last < first:
-        raise ValueError(f"from={first} to={last}: from must not be after to")
+def line_range(text):
+    numbers = re.fullmatch(r"([0-9]+)(?:-([0-9]+))?", text)
+    first, last = (int(numbers[1]), int(numbers[2] or numbers[1])) if numbers else (0, 0)
+    if not 0 < first <= last:
+        raise ValueError(f"{text!r} isn't a line, such as 12, or a range of lines, such as 12-15, counting from 1")
     return first, last
 
 
@@ -34,14 +31,3 @@ def frame_range(timeline, first, last):
         raise ValueError(past_the_end(first, last, len(timeline)))
     start, end, video_end = (round(t * FPS, 6) for t in (timeline[first - 1]["start"], timeline[last - 1]["end"], timeline[-1]["end"]))
     return math.floor(start), min(math.ceil(end), math.ceil(video_end) - 1)
-
-
-def draft_range(work, first, last):
-    first, last = line_range(first, last)
-    if not (work / "package.json").exists():
-        return f"{first}-{last}"
-    timeline = work / "public" / "timeline.json"
-    if not timeline.exists():
-        raise ValueError(f"timeline.json is missing from .work/{work.name}/public/: run `make voiceover video={work.name}` first")
-    start, end = frame_range(json.loads(timeline.read_text()), first, last)
-    return f"{start}-{end}"

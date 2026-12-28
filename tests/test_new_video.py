@@ -143,7 +143,8 @@ def test_vertical_is_saved_with_the_video(repo, new, style):
     assert code == 0
     saved = repo / ".work/topic/video.json"
     assert json.loads(saved.read_text(encoding="utf-8")) == {"format": "vertical"}
-    assert "add format=vertical to every make draft, make render and make finish" in result["message"]
+    assert "add format=vertical to make render and make finish" in result["message"]
+    assert "make draft" not in result["message"]
 
 
 def test_a_landscape_video_saves_no_shape(repo, new):
@@ -164,9 +165,8 @@ def test_it_ends_with_one_command(new, style, vertical):
     if style == "voiceover" and vertical:
         pytest.skip("a voice-over has no shape")
     _, result = new(style, *vertical)
-    assert re.findall(r"make \w+ video=topic(?: format=vertical)?", result["next"]) == [
-        {"manim": "make draft video=topic" + " format=vertical" * bool(vertical)}.get(style, "make voiceover video=topic")
-    ]
+    command = "make voiceover video=topic" if style == "voiceover" else "make draft video=topic"
+    assert re.findall(r"make \w+ video=topic.*", result["next"]) == [command]
 
 
 @pytest.mark.parametrize("missing", ["npm", "node"])

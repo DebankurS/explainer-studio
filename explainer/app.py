@@ -22,7 +22,6 @@ INTERNAL = (
     "timings",
     "finalize",
     "format-args",
-    "draft-range",
 )
 
 
@@ -83,8 +82,30 @@ def run_sheet(args):
     return sheet(args.name or ask("Which video?", "<name>", args), every=args.every, file=args.file)
 
 
-def name_option(parser):
-    parser.add_argument("names", nargs="?", action="append", metavar="<name>", help="the video's name")
+def line_numbers(text):
+    from explainer.ranges import line_range
+
+    try:
+        return line_range(text)
+    except ValueError as error:
+        raise argparse.ArgumentTypeError(str(error)) from None
+
+
+def draft_options(parser):
+    parser.add_argument("name", nargs="?", metavar="<name>", help="the video's name")
+    parser.add_argument("--lines", type=line_numbers, metavar="12-15", help="draft only these narration lines, or one: --lines 12")
+    shape = parser.add_mutually_exclusive_group()
+    for fmt in ("vertical", "landscape"):
+        shape.add_argument(f"--{fmt}", dest="format", action="store_const", const=fmt, help=f"make this draft {fmt}")
+    parser.add_argument("--live", action="store_true", help="open the live preview instead (Remotion)")
+
+
+def run_draft(args):
+    from explainer.draft import draft
+
+    if args.live and args.lines:
+        raise WrongUsage(args.command, "--live opens the whole video, so it doesn't take --lines.", "explainer draft --help")
+    return draft(args.name or ask("Which video?", "<name>", args), lines=args.lines, fmt=args.format, live=args.live)
 
 
 def style_name(text):
@@ -139,7 +160,7 @@ def not_ready(args):
 
 EVERYDAY = {
     "new": Command("start a video", new_options, run_new),
-    "draft": Command("make a quick preview", name_option, not_ready, "make draft video={}"),
+    "draft": Command("make a quick preview", draft_options, run_draft),
     "finish": Command("narrate and render one or more videos", names_option, not_ready, "make finish video={}"),
 }
 OTHERS = {
