@@ -661,7 +661,7 @@ def main():
     if missing_prompts():
         print(f"not written yet: {', '.join(missing_prompts())} in scripts/review/prompts/")
     if steps.missing and not args.confirm:
-        print("nothing was started: add confirm=1 to start")
+        print("nothing was started: add --confirm to start (confirm=1 with make)")
     elif steps.missing:
         if missing_prompts():
             raise SystemExit("stopped: the instructions aren't written yet")
