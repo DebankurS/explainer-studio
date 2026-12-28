@@ -82,6 +82,7 @@ The package is installed editable through `[build-system]` hatchling in `pyproje
 | `explainer/manim_style.py` | manim | `NarratedScene`, the Manim adapter: `vo()` yields a `Line` with word cues, and checks the layout |
 | `explainer/words.py` | numpy, soundfile, whisper-cli (no Manim) | word timing: Whisper DTW token times (`-dtw large.v3.turbo -nfa -nf`) grouped into words, aligned to the script's words with difflib; caches the raw transcript as `voice/<key>.whisper.json` and the timings as `voice/<key>.words.json` |
 | `explainer/checks.py` | words | the record that a line passed the check, moving passed lines into `voice/`, and what a final render says about lines without one |
+| `explainer/render_check.py` | checks | stops a Remotion render when a line in `public/timeline.json` has no valid check record |
 | `explainer/formats.py` | ffprobe | output sizes, flags, file names and safe areas |
 | `explainer/ranges.py` | formats | the lines or frames a partial draft renders |
 | `explainer/publish.py` | voice core | a finished video's chapters, transcript and subtitles |
@@ -153,7 +154,7 @@ The package is installed editable through `[build-system]` hatchling in `pyproje
 It says that `voice/<key>.wav` passed the check, and which version of the check: `CHECK_VERSION` in `explainer/checks.py`. Raise it when what counts as a pass changes, and every line is generated and checked again. Other fields are allowed and ignored.
 
 - **Written by `verify.py`** for each line that passes, on the machine that ran the check. `accept.py` then moves the line into `voice/`: it deletes the line's old record, moves the wav first and the record last, so a stop in between leaves a line without a record. If a line passed but its record is missing or has another version, the GPU worker runs different code: nothing is saved, and the message says to run `make deploy-gpu`.
-- **A line without a valid record is never treated as finished.** `tts()` queues it again, and `explainer assemble` and the final `make render` stop and name it. For Remotion, `python -m explainer.checks .work/<n>` checks the lines in `public/timeline.json` before the render; for Manim, see `NarratedScene`.
+- **A line without a valid record is never treated as finished.** `tts()` queues it again, and `explainer assemble` and the final `make render` stop and name it. For Remotion, `python -m explainer.render_check .work/<n>` checks the lines in `public/timeline.json` before the render; for Manim, see `NarratedScene`.
 - **It holds no hash of the wav,** because levelling changes the wav after the check. Levelling writes to a hidden file beside the wav and then replaces it, so a stop can't leave half a file with a valid record.
 - **Older `voice/` folders** have no records, so their lines are generated again once. Take numbers stay.
 

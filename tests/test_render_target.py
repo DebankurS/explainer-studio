@@ -6,7 +6,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 FINAL = "EXPLAINER_FINAL_RENDER=1"
-CHECK = "python -m explainer.checks"
+CHECK = "python -m explainer.render_check"
 
 pytestmark = pytest.mark.skipif(shutil.which("make") is None or shutil.which("uv") is None, reason="needs make and uv")
 

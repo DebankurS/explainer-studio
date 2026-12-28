@@ -1,4 +1,5 @@
 import json
+import subprocess
 import sys
 from pathlib import Path
 
@@ -6,7 +7,7 @@ import numpy as np
 import pytest
 import soundfile as sf
 
-from explainer import checks, loudness
+from explainer import checks, loudness, render_check
 from explainer.checks import CHECK_VERSION, accept, is_checked, record_check, record_path
 from explainer.words import whisper_path, words_path
 
@@ -151,14 +152,15 @@ def remotion(tmp_path):
     return work
 
 
-def test_a_remotion_render_goes_ahead_when_every_line_is_checked(remotion, capsys):
-    assert checks.main([str(remotion)]) == 0
-    assert capsys.readouterr().err == ""
+def test_a_remotion_render_goes_ahead_when_every_line_is_checked(remotion):
+    command = [sys.executable, "-m", "explainer.render_check", str(remotion)]
+    run = subprocess.run(command, capture_output=True, text=True)
+    assert (run.returncode, run.stdout, run.stderr) == (0, "", "")
 
 
 def test_a_remotion_render_names_the_lines_without_checked_audio(remotion, capsys):
     record_path(remotion / "voice" / "b.wav").unlink()
-    assert checks.main([str(remotion)]) == 1
+    assert render_check.main([str(remotion)]) == 1
     err = capsys.readouterr().err
     assert "line 2: Line b." in err and "Line a." not in err and "Line c." not in err
     assert "make voiceover video=demo" in err
@@ -166,5 +168,5 @@ def test_a_remotion_render_names_the_lines_without_checked_audio(remotion, capsy
 
 def test_a_remotion_render_needs_a_timeline(remotion, capsys):
     (remotion / "public" / "timeline.json").unlink()
-    assert checks.main([str(remotion)]) == 1
+    assert render_check.main([str(remotion)]) == 1
     assert "make voiceover video=demo" in capsys.readouterr().err

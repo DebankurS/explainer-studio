@@ -120,7 +120,7 @@ render:
 	$(NEED_WORK)
 	@[ -n "$(IS_REMOTION)" ] || [ ! -f $(WORK)/script.md ] || { echo "$(WORK) is a voice-over: use make voiceover video=$(video)"; exit 1; }
 	$(if $(FORMAT_ARGS),)
-	$(if $(IS_REMOTION),@uv run python -m explainer.checks $(WORK),)
+	$(if $(IS_REMOTION),@uv run python -m explainer.render_check $(WORK),)
 ifeq ($(where),remote)
 ifeq ($(IS_REMOTION),)
 	cd $(WORK) && $(FINAL) $(TEX) uv run manim --dry_run --progress_bar none $(MANIM_SIZE) $(MEDIA_DIR) $(video).py $(SCENE_CLASS) > /dev/null
