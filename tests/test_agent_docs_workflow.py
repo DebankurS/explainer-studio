@@ -22,6 +22,7 @@ def claude_step():
 def test_the_copy_on_main_always_runs():
     assert list(FLOW[True]) == ["pull_request_target"]
     trigger = FLOW[True]["pull_request_target"]
+    assert trigger["branches"] == ["main"]
     assert trigger["types"] == ["opened", "synchronize", "reopened", "ready_for_review", "labeled"]
     assert "scripts/**" in trigger["paths"] and "AGENTS.md" in trigger["paths"]
 

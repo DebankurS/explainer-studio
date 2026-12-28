@@ -513,7 +513,7 @@ The pass marks are in `scripts/review/evals/thresholds.json`. They can only be m
 
 ### The agent-docs review
 
-`.github/workflows/agent-docs.yml` also runs the copy on `main`, only for pull requests from this repo. `review` has the Claude token and can't write; it reads the pull request through git and never checks it out. `post` has no Claude token; it posts the comment and removes the `recheck-docs` label.
+`.github/workflows/agent-docs.yml` also runs the copy on `main`, only for pull requests from this repo into `main`. `review` has the Claude token and can't write; it reads the pull request through git and never checks it out. `post` has no Claude token; it posts the comment and removes the `recheck-docs` label.
 
 Both workflows take the token from the `claude-token` environment, which only `main` can use, so a workflow pushed to another branch can't read it. GitHub blocks `pull_request_target` in public repos by default. Settings → Actions → Policies allows it for these two files only.
 
