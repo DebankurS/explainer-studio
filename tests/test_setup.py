@@ -322,3 +322,8 @@ def test_the_next_step_repeats_the_same_options(computer, options, again):
     check = setup.setup(check=True, **options)
     assert check.next == again
     assert problem_with(check, "Whisper")["fix"] == f"run: {again}"
+
+
+@pytest.mark.parametrize("command", [ways[way] for ways in setup.INSTALL.values() for way in ("brew", "apt") if way in ways])
+def test_install_commands_can_be_pasted_into_a_terminal(command):
+    subprocess.run(["bash", "-n", "-c", command], check=True)

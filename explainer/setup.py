@@ -28,7 +28,7 @@ INSTALL = {
         " && git clone --depth 1 --branch v1.9.6 https://github.com/ggml-org/whisper.cpp ~/whisper.cpp"
         " && cmake -S ~/whisper.cpp -B ~/whisper.cpp/build -DCMAKE_BUILD_TYPE=Release"
         " && cmake --build ~/whisper.cpp/build -j --target whisper-cli"
-        " (then add ~/whisper.cpp/build/bin to your PATH)",
+        " && sudo ln -sf ~/whisper.cpp/build/bin/whisper-cli /usr/local/bin/whisper-cli",
         "page": "https://github.com/ggml-org/whisper.cpp",
     },
     "LaTeX": {
