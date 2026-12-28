@@ -639,3 +639,8 @@ def test_command_line_needs_the_secret(tmp_path, monkeypatch):
     with pytest.raises(SystemExit) as stop:
         run(tmp_path, monkeypatch, found(), secret="")
     assert stop.value.code
+
+
+def test_a_percent_encoded_key_is_caught():
+    key = "ghp_" + "a1B2" * 9
+    assert findings.leaks("".join(f"%{byte:02X}" for byte in key.encode()))

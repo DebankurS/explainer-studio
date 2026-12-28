@@ -62,6 +62,7 @@ def check_facts(facts):
         raise ValueError("the facts disagree about the protected files")
 
 
+WAITING = "waiting for the maintainer's approval"
 UNUSABLE = "gave a result that can't be used"
 JOB_NAMES = {
     "prepare": "the preparation",
@@ -91,7 +92,7 @@ def judge(jobs, facts, findings):
             problem = UNUSABLE if results.get(name) == "unreadable" else "didn't finish successfully"
             return UNCHECKED, f"{JOB_NAMES[name]} {problem}", rerun
     if facts["needs_owner"] and results.get("approval") != "success":
-        return DECIDE, "waiting for the maintainer's approval", "Check the items above. Approve only if you're happy with each one."
+        return DECIDE, WAITING, "Check the items above. Approve only if you're happy with each one."
     return CLEAR, "every needed check passed", "You can merge once the other checks pass."
 
 
@@ -112,8 +113,10 @@ def read_not_shown(path):
     return names
 
 
-def read_facts(folder, repo):
+def read_facts(folder, repo, extra):
     facts = load_json((folder / "facts.json").read_bytes())
+    if type(facts) is dict:
+        facts |= extra
     check_facts(facts)
     pull = load_json((folder / "pr.json").read_bytes())
     author = pull.get("author") if type(pull) is dict else None
@@ -146,9 +149,9 @@ def join_briefs(reviews):
     }
 
 
-def build(jobs, inputs, outputs, repo):
+def build(jobs, inputs, outputs, repo, extra=()):
     try:
-        facts = read_facts(inputs, repo)
+        facts = read_facts(inputs, repo, dict(extra))
     except (OSError, ValueError):
         verdict, _, action = judge(jobs, None, [])
         reason = "the facts about this pull request are missing or unreadable"
@@ -189,6 +192,8 @@ def main():
     parser.add_argument("--outputs", required=True, type=Path)
     parser.add_argument("--repo", required=True)
     parser.add_argument("--comment", required=True, type=Path)
+    parser.add_argument("--first-time")
+    parser.add_argument("--sign-in-failed")
     args = parser.parse_args()
     if not re.fullmatch(r"[A-Za-z0-9-]+/[A-Za-z0-9._-]+", args.repo):
         raise SystemExit("--repo must look like OWNER/NAME")
@@ -196,9 +201,10 @@ def main():
         jobs = load_json(args.jobs)
     except ValueError:
         jobs = {}
-    comment, state, reason = build(jobs, args.inputs, args.outputs, args.repo)
+    extra = {"first_time": args.first_time == "true", "sign_in_failed": args.sign_in_failed == "true"}
+    comment, state, reason = build(jobs, args.inputs, args.outputs, args.repo, extra)
     args.comment.write_text(comment, encoding="utf-8")
-    print(f"state={state}\nreason={reason}")
+    print(f"state={state}\nreason={reason}\nwaiting={'true' if reason == WAITING else 'false'}")
 
 
 if __name__ == "__main__":
