@@ -155,6 +155,8 @@ def make_draft(video, lines, fmt, live):
     said, names = notes(timeline)
     if lines and not remotion and any(line["file"] for line in timeline):
         said.insert(0, "A Manim draft of only some lines has no sound, even for lines that have audio.")
+    if shape == "vertical":
+        said.insert(0, "For a vertical result, also add format=vertical to make render or make finish.")
     what = "the whole video" if not lines else f"line {lines[0]}" if lines[0] == lines[1] else "lines {}-{}".format(*lines)
     message = "\n".join([f"Drafted {what}, {shape}.", *said])
     return Result(True, "draft", video, message=message, problems=names, files=[str(mp4)], next=f"make sheet video={video}")

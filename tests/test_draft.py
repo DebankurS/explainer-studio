@@ -232,6 +232,7 @@ def test_the_shape_comes_from_the_video_unless_asked(remotion, tool, saved, aske
     result = draft("topic", fmt=asked)
     assert json.loads(option(tool.command, "--props")) == {"format": shape}
     assert shape in result.message
+    assert ("add format=vertical to make render" in result.message) == (shape == "vertical")
     if saved:
         assert json.loads((remotion / "video.json").read_text()) == saved
 
