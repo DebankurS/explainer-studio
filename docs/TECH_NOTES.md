@@ -511,6 +511,12 @@ The pass marks are in `scripts/review/evals/thresholds.json`. They can only be m
 - Pull requests from bots aren't reviewed, so running the check again doesn't help. Redo the change in your own pull request.
 - After you approve a change, the comment still says "YOUR DECISION". The `merge-gate` status has the final result.
 
+### The agent-docs review
+
+`.github/workflows/agent-docs.yml` also runs the copy on `main`, only for pull requests from this repo into `main`. `review` has the Claude token and can't write; it reads the pull request through git and never checks it out. `post` has no Claude token; it posts the comment and removes the `recheck-docs` label.
+
+Both workflows take the token from the `claude-token` environment, which only `main` can use, so a workflow pushed to another branch can't read it. GitHub blocks `pull_request_target` in public repos by default. Settings → Actions → Policies allows it for these two files only.
+
 ### Renewing the Claude token
 
 The token from `claude setup-token` lasts one year. The current one was saved on 4 December 2026, so expect it to stop working around 4 December 2027. Reviews then can't run and merges stay blocked, and the comment says that Claude couldn't sign in. To renew it:
