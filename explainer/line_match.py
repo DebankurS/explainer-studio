@@ -237,7 +237,10 @@ def pieces(text, begin=0, stop=None):
 
 def spoken_number(tokens, i, text):
     def word(k):
-        if not 0 <= k < len(tokens) or tokens[k].name or (k > 0 and re.search(r"[,;:.!?]", text[tokens[k - 1].end : tokens[k].start])):
+        if not 0 <= k < len(tokens) or tokens[k].name:
+            return None
+        left, right = (k - 1, k) if k > i else (k, k + 1)
+        if k != i and re.search(r"[,;:.!?]", text[tokens[left].end : tokens[right].start]):
             return None
         return tokens[k].forms[0] if not tokens[k].number else tokens[k].number
 

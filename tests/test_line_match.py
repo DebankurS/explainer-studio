@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from explainer.line_match import differences, matches
+from explainer.line_match import differences, matches, number_words
 from explainer.voice import names_in
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "voice_kit"))
@@ -298,6 +298,24 @@ def test_differences_show_the_words_as_written():
     script = "The model can't see 0.001 of the future tokens."
     assert differences(script, "The model can see 0.01 of the future.") == [("can't", "can"), ("0.001", "0.01"), ("tokens.", "")]
     assert differences(script, script) == []
+
+
+def said_numbers():
+    whole = [*range(0, 130), 200, 305, 442, 999, 1000, 1001, 1500, 2048, 10000, 26000, 100000, 175000, 1000000, 2300000, 7000000000]
+    for n in whole:
+        yield " ".join(number_words(n)), f"{n:,}"
+        yield f"{' '.join(number_words(n))} point oh five", f"{n:,}.05"
+    for year in [1100, 1905, 1947, 1999, 2010, 2024]:
+        first, last = divmod(year, 100)
+        rest = "hundred" if not last else ("oh " if last < 10 else "") + " ".join(number_words(last))
+        yield f"{' '.join(number_words(first))} {rest}", str(year)
+
+
+@pytest.mark.parametrize("line", ["{} of them", "Then, {} of them.", "It ended. {} of them", "from {}, or so", "about {}"])
+def test_every_number_matches_its_digits_anywhere_in_a_line(line):
+    assert [pair for pair in said_numbers() if not matches(line.format(pair[0]), line.format(pair[1]))] == []
+    said = list(said_numbers())
+    assert [a for (a, _), (_, b) in zip(said, said[1:]) if matches(line.format(a), line.format(b))] == []
 
 
 def test_an_added_word_is_a_difference():
