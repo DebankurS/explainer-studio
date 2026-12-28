@@ -1,7 +1,7 @@
 name: Agent docs
 
 on:
-  pull_request:
+  pull_request_target:
     types: [opened, synchronize, reopened, ready_for_review, labeled]
     paths:
       - Makefile
@@ -23,16 +23,22 @@ concurrency:
   group: agent-docs-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 
+permissions: {}
+
 jobs:
-  sync:
+  review:
     if: >-
       !github.event.pull_request.draft &&
       (github.event.action != 'labeled' || github.event.label.name == 'recheck-docs') &&
       github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: claude-token
     permissions:
       contents: read
-      pull-requests: write
+      pull-requests: read
+    outputs:
+      verdict: ${{ steps.claude.outputs.structured_output }}
     steps:
       - id: token
         env:
@@ -41,54 +47,73 @@ jobs:
           if [ -n "$TOKEN" ]; then
             echo "present=true" >> "$GITHUB_OUTPUT"
           else
-            echo "::notice::Set the CLAUDE_CODE_OAUTH_TOKEN secret to review agent docs on each PR."
+            echo "::notice::Save CLAUDE_CODE_OAUTH_TOKEN in the claude-token environment to review agent docs on each PR."
           fi
 
       - if: steps.token.outputs.present == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: main
+          persist-credentials: false
           fetch-depth: 0
+
+      - name: Fetch the pull request's commit without checking it out
+        if: steps.token.outputs.present == 'true'
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: git fetch --quiet --no-tags --no-recurse-submodules origin "$HEAD_SHA"
 
       - if: steps.token.outputs.present == 'true'
         id: claude
         uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-          github_token: ${{ secrets.GITHUB_TOKEN }}
+          github_token: ${{ github.token }}
           prompt: |
             REPO: ${{ github.repository }}
             PR NUMBER: ${{ github.event.pull_request.number }}
             BASE: origin/${{ github.base_ref }}
+            PR COMMIT: ${{ github.event.pull_request.head.sha }}
 
             Run the sync-agent-docs skill (.claude/skills/sync-agent-docs/SKILL.md) in review mode on this pull request.
-            Follow the skill as checked out from the base branch, never a copy the PR changes. Read the PR's versions of the docs and code through git (diff, show, or a worktree of the PR head).
+            The working folder holds main, not the pull request. Follow the skill as checked out there, never a copy the PR changes.
+            Read the PR's versions of the docs and code through git, for example `git diff BASE...COMMIT` and `git show COMMIT:path`. Never check them out or run them.
+            Skip `scripts/check_agent_docs.py`: CI already runs it on the pull request.
             Return the review comment in the `comment` field instead of posting it; the workflow posts it. Leave `comment` empty when nothing is stale.
           claude_args: |
-            --allowedTools "Read,Grep,Glob,Bash(git diff:*),Bash(git log:*),Bash(python3 scripts/check_agent_docs.py),Bash(gh pr view:*),Bash(gh pr diff:*)"
+            --allowedTools "Read,Grep,Glob,Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(gh pr view:*),Bash(gh pr diff:*)"
             --json-schema '{"type":"object","properties":{"in_sync":{"type":"boolean"},"stale_lines":{"type":"integer"},"summary":{"type":"string"},"comment":{"type":"string"}},"required":["in_sync","stale_lines","summary","comment"]}'
 
-      - if: steps.token.outputs.present == 'true'
+  post:
+    needs: review
+    if: "!cancelled() && needs.review.result != 'skipped'"
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PR: ${{ github.event.pull_request.number }}
+    steps:
+      - name: Post the comment
         env:
-          VERDICT: ${{ steps.claude.outputs.structured_output }}
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          PR: ${{ github.event.pull_request.number }}
+          VERDICT: ${{ needs.review.outputs.verdict }}
         run: |
           if [ -z "$VERDICT" ]; then
             echo "### Agent docs: no verdict returned" >> "$GITHUB_STEP_SUMMARY"
-          elif [ "$(jq -r .in_sync <<< "$VERDICT")" = "true" ]; then
+            exit 0
+          fi
+          if [ "$(jq -r .in_sync <<< "$VERDICT")" = "true" ]; then
             echo "### Agent docs: in sync ✅" >> "$GITHUB_STEP_SUMMARY"
           else
             echo "### Agent docs: $(jq -r .stale_lines <<< "$VERDICT") stale line(s), see the PR comment" >> "$GITHUB_STEP_SUMMARY"
           fi
-          if [ -n "$VERDICT" ]; then jq -r .summary <<< "$VERDICT" >> "$GITHUB_STEP_SUMMARY"; fi
-          if [ -n "$VERDICT" ] && [ "$(jq -r .in_sync <<< "$VERDICT")" = "false" ] && [ -n "$(jq -r '.comment // ""' <<< "$VERDICT")" ]; then
+          jq -r .summary <<< "$VERDICT" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$(jq -r .in_sync <<< "$VERDICT")" = "false" ] && [ -n "$(jq -r '.comment // ""' <<< "$VERDICT")" ]; then
             jq -r .comment <<< "$VERDICT" | gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body-file -
           fi
 
       - if: always() && github.event.action == 'labeled'
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          PR: ${{ github.event.pull_request.number }}
         run: gh pr edit "$PR" --repo "$GITHUB_REPOSITORY" --remove-label recheck-docs
