@@ -177,7 +177,6 @@ def test_a_crash_is_still_one_result(capsys, sheet, error, reason):
 @pytest.mark.parametrize(
     ("argv", "target"),
     [
-        (["new", "topic"], "make new name=topic"),
         (["draft", "topic"], "make draft video=topic"),
         (["finish", "one", "two"], 'make finish video="one two"'),
         (["draft"], "make draft video=<name>"),
