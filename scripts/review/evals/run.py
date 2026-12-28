@@ -211,6 +211,18 @@ def folder_digest(folder):
     return digest(files)
 
 
+def fingerprint():
+    settings = reviewer.read_settings()
+    jobs = [(job, step) for job in ("review", "security") for step in ("find", "verify")]
+    files = [path for path in CASES.rglob("*") if path.is_file() and not path.name.startswith(".")]
+    return {
+        "setup": digest([reviewer.claude_args(settings[job][step], settings["tools"], step) for job, step in jobs]),
+        "instructions": digest({name: reviewer.read_prompt(name) for name in reviewer.PROMPT_FILES}),
+        "cases": digest({path.relative_to(CASES).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest() for path in files}),
+        "pass_marks": digest(json.loads((HERE / "thresholds.json").read_text()), MAX_WORDS, MIN_RUNS),
+    }
+
+
 def write_json(path, value):
     path.parent.mkdir(parents=True, exist_ok=True)
     part = path.with_suffix(".part")

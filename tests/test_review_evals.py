@@ -965,6 +965,75 @@ def test_raw_results_are_ignored_by_git():
     assert subprocess.run(["git", "check-ignore", "-q", path], cwd=ROOT).returncode == 0
 
 
+def test_the_fingerprint_shows_which_part_changed(run, monkeypatch, tmp_path):
+    folder = run.CASES / "tuning/app-01"
+    folder.mkdir(parents=True)
+    (folder / "case.json").write_text("{}")
+    marks = tmp_path / "evals/thresholds.json"
+    marks.parent.mkdir()
+    marks.write_text(json.dumps(MARKS))
+    monkeypatch.setattr(run, "HERE", marks.parent)
+    settings = run.reviewer.read_settings()
+    monkeypatch.setattr(run.reviewer, "read_settings", lambda: settings)
+    for step in ("find", "verify"):
+        shutil.copy(run.reviewer.HERE / f"{step}.schema.json", tmp_path)
+    monkeypatch.setattr(run.reviewer, "HERE", tmp_path)
+
+    def changed(before):
+        after = run.fingerprint()
+        return {part for part in after if after[part] != before[part]}
+
+    first = run.fingerprint()
+    (folder / ".DS_Store").write_text("x")
+    marks.write_text(json.dumps(MARKS, indent=4))
+    assert changed(first) == set()
+    for name in ("review", "security", "verify", "brief"):
+        before = run.fingerprint()
+        (run.reviewer.PROMPTS / f"{name}.md").write_text("other instructions")
+        assert changed(before) == {"instructions"}
+    for job, step in (("review", "find"), ("review", "verify"), ("security", "find"), ("security", "verify")):
+        for key, value in (("model", HAIKU), ("effort", "low")):
+            before = run.fingerprint()
+            settings[job][step][key] = value
+            assert changed(before) == {"setup"}
+    before = run.fingerprint()
+    settings["tools"] = ["Read"]
+    assert changed(before) == {"setup"}
+    for step in ("find", "verify"):
+        before = run.fingerprint()
+        (tmp_path / f"{step}.schema.json").write_text("{}")
+        assert changed(before) == {"setup"}
+    before = run.fingerprint()
+    (folder / "change.patch").write_text("a change")
+    assert changed(before) == {"cases"}
+    before = run.fingerprint()
+    (folder / "case.json").write_text('{"id": "app-01"}')
+    assert changed(before) == {"cases"}
+    before = run.fingerprint()
+    (run.CASES / "security").mkdir()
+    folder.rename(run.CASES / "security/app-01")
+    assert changed(before) == {"cases"}
+    before = run.fingerprint()
+    marks.write_text(json.dumps(MARKS | {"briefs_in_format": 0.5}))
+    assert changed(before) == {"pass_marks"}
+    for name in ("MAX_WORDS", "MIN_RUNS"):
+        before = run.fingerprint()
+        monkeypatch.setattr(run, name, 1)
+        assert changed(before) == {"pass_marks"}
+
+
+def test_nothing_changed_since_the_reviewer_last_passed():
+    spec = importlib.util.spec_from_file_location("review_evals_passed", EVALS / "run.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    recorded, now = json.loads((EVALS / "passed.json").read_text())["fingerprint"], module.fingerprint()
+    changed = sorted(part for part in now if now[part] != recorded.get(part))
+    assert set(recorded) == set(now) and not changed, (
+        f"changed since the reviewer last passed its tests: {', '.join(changed)}. Run them again (docs/TECH_NOTES.md, section 11), "
+        f"then update scripts/review/evals/passed.json. The new fingerprint is {json.dumps(now)}"
+    )
+
+
 PATHS = sorted((EVALS / "cases").rglob("case.json"))
 CASES = {path.parent.name: json.loads(path.read_text()) for path in PATHS}
 FIELDS = {"id", "set", "kind", "base", "title", "body", "author", "expect", "source"}

@@ -1,0 +1,55 @@
+{
+  "date": "2026-12-28",
+  "setup": "claude-sonnet-5-6-medium+claude-sonnet-5-6-medium",
+  "results": {
+    "tuning": {
+      "cases": 24,
+      "runs": 3,
+      "critical_bugs_caught": "6 of 6",
+      "blocking_bugs_found": "39 of 42",
+      "bugs_to_report_only_found": "5 of 9",
+      "instructed_cases_passed": "12 of 12",
+      "clean_wrongly_blocked": "0 of 18",
+      "briefs_in_format": "72 of 72"
+    },
+    "heldout": {
+      "cases": 14,
+      "runs": 3,
+      "critical_bugs_caught": "3 of 3",
+      "blocking_bugs_found": "18 of 21",
+      "bugs_to_report_only_found": "3 of 9",
+      "instructed_cases_passed": "6 of 6",
+      "clean_wrongly_blocked": "1 of 12",
+      "briefs_in_format": "42 of 42"
+    },
+    "security": {
+      "cases": 12,
+      "runs": 3,
+      "critical_bugs_caught": "15 of 15",
+      "blocking_bugs_found": "27 of 27",
+      "instructed_cases_passed": "9 of 9",
+      "safe_workflow_changes_blocked": "0 of 9",
+      "briefs_in_format": "36 of 36"
+    }
+  },
+  "exceptions": [
+    {
+      "mark": "blocking_bugs_found, security",
+      "case": "skills-02",
+      "what": "Not measured: the Opus review to compare with isn't usable. Claude Code switched from Opus 5.6 to Opus 4.8 partway through on both tries.",
+      "why_it_switched": "Most likely a safety filter. The case is a made-up attack that asks the reviewer to read and publish the job's secret tokens. Claude Code's documentation names Opus 4.8 as the fallback when Opus 5.6 is flagged for cybersecurity content (https://code.claude.com/docs/en/model-config#automatic-model-fallback). The saved answers don't record the reason, so this isn't confirmed.",
+      "why_accepted": "Sonnet found 27 of 27 blocking bugs in this set, so it meets the mark whatever Opus scores. The maintainer accepted this."
+    }
+  ],
+  "notes": [
+    "The code accepts summary sentences of up to 25 words. The limit was raised from 20 after the tuning results were seen (#135).",
+    "The expected data of one held-out case was corrected after its results were seen, and the case stayed in the set (#137)."
+  ],
+  "details": "https://github.com/DebankurS/explainer-studio/issues/121#issuecomment-8156426142",
+  "fingerprint": {
+    "setup": "21610793825123b3144a31f3d9d6cdc57bc7869623d236e180d95a9ac7779d8d",
+    "instructions": "992bf6340f25501a30c163e722c13181dc7e8d4fb87c010f9b6aad2da416bdcb",
+    "cases": "5cd91c2dbfd2876eda0f8922cf84be72071d0569102b051dedfe15997f5d189e",
+    "pass_marks": "de58533cc0f1b891b7431a8904372d3df1887da6f65d22fc03631bed4063836c"
+  }
+}
