@@ -89,6 +89,51 @@ HUB = {
             "conds.pt": "6552d70568833628ba019c6b03459e77fe71ca197d5c560cef9411bee9d87f4e",
         },
     ),
+    "orpheus": Repo(
+        "unsloth/orpheus-3b-0.1-ft",
+        "eae2b6e5e429c81b95ac42a883ac64f126583d43",
+        {
+            "config.json": "48720eff2b6096b5b332b87f4a2c23f1c073059c4c34571ba2a0c857487511f1",
+            "generation_config.json": "7743d26d00c238b85ae33b7c4bd0064c5dc7aceb6b28aae7e70e173ba668298a",
+            "model.safetensors.index.json": "38b3093cc8266199752dbd76dda1ccd5bc0702d0d6b75f25a2286536f709163a",
+            "model-00001-of-00002.safetensors": "1064bbba044a8ba0f5e1c88a9f301399c958875ca0db5fb216b7c7d39c91a6ca",
+            "model-00002-of-00002.safetensors": "6fac70f10fa2d2c37e06952366d43a0a4363b7e9e5fe48572b29f4a21b3479a9",
+            "tokenizer.json": "fc3fecb199b4170636dbfab986d25f628157268d37b861f9cadaca60b1353bce",
+            "tokenizer_config.json": "d670e34e9ea7f2e30083a94cc83f1aefc3baa4c93116616fde446322514f5894",
+            "special_tokens_map.json": "f17390e64274b3117a7f99afa87eb1de93097b820842c68bd626aff53d73d7f5",
+            "chat_template.jinja": "5816fce10444e03c2e9ee1ef8a4a1ea61ae7e69e438613f3b17b69d0426223a4",
+        },
+    ),
+    "snac": Repo(
+        "hubertsiuzdak/snac_24khz",
+        "d73ad176a12188fcf4f360ba3bf2c2fbbe8f58ec",
+        {
+            "config.json": "e119b9366d4f5e73c6ca5f31137c4ff361578bbb132953a5203afe037c4012be",
+            "pytorch_model.bin": "4b8164cc6606bfa627f1a784734c1e539891518f1191ed9194fe1e3b9b4bff40",
+        },
+    ),
+    "dia": Repo(
+        "nari-labs/Dia-1.6B-0626",
+        "ef2795fcc29c5abe6ffc91fd33808588b49bbc66",
+        {
+            "config.json": "4f4e9c50e6898fa79d6fe16e9991bebef07a4d3dd6926eee5eb7f7e39c88e04f",
+            "generation_config.json": "df7c1f7e4dc1c3e35811b7b2e49abd89d8a8b9599ec732eb6b0d17d678548ac4",
+            "model.safetensors.index.json": "89664ffd667582a41e71c9aa1a4ba9de8187ec9dcd1e7711d97ec57d6e32dec5",
+            "model-00001-of-00002.safetensors": "9cf8f82d9f87d408f5da9cc0d73a3e9c4d9ca3633a4df3be4d283277b7ff1b1a",
+            "model-00002-of-00002.safetensors": "54bf3a47ac13e28ba6193659d57bc63a46875685b211b071f782c32efc834343",
+            "preprocessor_config.json": "7dfa85b765a7c5b3fb3907abf43ece88cd9edcbf39402e3e32e056b3275e5433",
+            "tokenizer_config.json": "6c84315ff3c5214a5846bc3c08cb23fe01146906e4abf395519316732d602e64",
+            "special_tokens_map.json": "4373f3b7455d5a34196fca520de10a0af2af9d7cc05f6177b4be73a8bcfb3f74",
+        },
+    ),
+    "dia-codec": Repo(
+        "descript/dac_44khz",
+        "c1bc521685adf9cfe247bc39a5ca58917eda1ac4",
+        {
+            "config.json": "4eb55fb9af1990b8d608184ad29b70e358589719af7ea8d3c06998f7c2264a64",
+            "model.safetensors": "6128ebff483a41422b0164d079a3773b0d8d82e64c4293d775994cbf8baf913a",
+        },
+    ),
 }
 
 
