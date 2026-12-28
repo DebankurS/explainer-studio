@@ -1,4 +1,3 @@
-import csv
 import json
 import random
 import sys
@@ -13,12 +12,12 @@ from peft import LoraConfig, PeftModel, get_peft_model
 from snac import SNAC
 from transformers import AutoModelForCausalLM, AutoTokenizer
 
-BASE = "unsloth/orpheus-3b-0.1-ft"
-SNAC_ID = "hubertsiuzdak/snac_24khz"
 VOICE_NAME = "mine"
 ROOT = next(p for p in Path(__file__).resolve().parents if (p / "refs.py").exists())
 sys.path.insert(0, str(ROOT))
 from device import pick_device
+from downloads import hub
+from training import training_clips
 
 DEVICE = pick_device()
 CLIPS = ROOT / "clips"
@@ -35,7 +34,7 @@ AUDIO_OFFSET = 128266
 
 
 def snac_model():
-    return SNAC.from_pretrained(SNAC_ID).eval().to(DEVICE)
+    return SNAC.from_pretrained(str(hub("snac"))).eval().to(DEVICE)
 
 
 def encode_audio(snac, path):
@@ -76,8 +75,10 @@ def prompt_ids(tokenizer, text):
 
 
 def train(epochs, run):
-    rows = [r for r in csv.DictReader(open(CLIPS / "manifest.csv")) if r["file"] and r["status"] != "MISSING"]
-    tokenizer = AutoTokenizer.from_pretrained(BASE)
+    rows, held = training_clips(CLIPS)
+    print(f"{len(rows)} clips; {len(held)} held out for evaluation", flush=True)
+    base = hub("orpheus")
+    tokenizer = AutoTokenizer.from_pretrained(base)
     snac = snac_model()
     samples = []
     for r in rows:
@@ -89,7 +90,7 @@ def train(epochs, run):
         torch.cuda.empty_cache()
     print(f"{len(samples)} samples, longest {max(map(len, samples))} tokens", flush=True)
 
-    model = AutoModelForCausalLM.from_pretrained(BASE, torch_dtype=torch.bfloat16, device_map=DEVICE, attn_implementation="sdpa")
+    model = AutoModelForCausalLM.from_pretrained(base, torch_dtype=torch.bfloat16, device_map=DEVICE, attn_implementation="sdpa")
     model.gradient_checkpointing_enable()
     model.enable_input_require_grads()
     model = get_peft_model(
@@ -134,8 +135,9 @@ def train(epochs, run):
 
 
 def load(adapter):
-    tokenizer = AutoTokenizer.from_pretrained(BASE)
-    model = AutoModelForCausalLM.from_pretrained(BASE, torch_dtype=torch.bfloat16, device_map=DEVICE, attn_implementation="sdpa")
+    base = hub("orpheus")
+    tokenizer = AutoTokenizer.from_pretrained(base)
+    model = AutoModelForCausalLM.from_pretrained(base, torch_dtype=torch.bfloat16, device_map=DEVICE, attn_implementation="sdpa")
     if adapter:
         model = PeftModel.from_pretrained(model, str(ADAPTERS / adapter)).merge_and_unload()
     return tokenizer, model.eval(), snac_model()
