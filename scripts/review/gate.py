@@ -62,6 +62,15 @@ def check_facts(facts):
         raise ValueError("the facts disagree about the protected files")
 
 
+UNUSABLE = "gave a result that can't be used"
+JOB_NAMES = {
+    "prepare": "the preparation",
+    "review": "the code review",
+    "scan": "the workflow scanner",
+    "security": "the security check",
+}
+
+
 def judge(jobs, facts, findings):
     serious = sum(item["severity"] not in SEVERITIES[2:] for item in findings)
     if serious:
@@ -79,7 +88,8 @@ def judge(jobs, facts, findings):
     results = jobs if type(jobs) is dict else {}
     for name in ("prepare", "review", *(("scan", "security") if facts["protected"] else ())):
         if results.get(name) != "success":
-            return UNCHECKED, f"the {name} job didn't succeed", rerun
+            problem = UNUSABLE if results.get(name) == "unreadable" else "didn't finish successfully"
+            return UNCHECKED, f"{JOB_NAMES[name]} {problem}", rerun
     if facts["needs_owner"] and results.get("approval") != "success":
         return DECIDE, "waiting for the maintainer's approval", "Check the items above. Approve only if you're happy with each one."
     return CLEAR, "every needed check passed", "You can merge once the other checks pass."
@@ -158,6 +168,8 @@ def build(jobs, inputs, outputs, repo):
             jobs["scan"] = "unreadable"
     if jobs.get("scan") == "success":
         facts["scan"] = f"{len(scanned)} problem{'s' * (len(scanned) != 1)} found" if scanned else "nothing found"
+    elif jobs.get("scan") == "unreadable":
+        facts["scan"] = UNUSABLE
     else:
         facts["scan"] = "didn't finish" if facts["protected"] else "not needed"
     findings = [*scanned, *(item for review in reviews for item in review[1])]

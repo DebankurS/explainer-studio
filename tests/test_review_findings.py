@@ -477,8 +477,9 @@ def test_fixed_wording():
     protected = {"protected": True, "protected_files": [f"docs/n{n}.md" for n in range(12)]}
     unchecked = render(findings.UNCHECKED, protected, empty)
     assert "| **Risk** | Not known |" in unchecked
-    assert "| **Worst case** | None given. |" in unchecked
-    assert "| **Check this** | Nothing listed. |" in unchecked
+    clear = render(facts=protected, brief=empty)
+    assert "| **Worst case** | None given. |" in clear
+    assert "| **Check this** | Nothing listed. |" in clear
     assert "docs/n9.md and 2 more\n" in unchecked and "docs/n10.md" not in unchecked
     assert "| **Risk** | None found |" in render(facts=protected)
     assert "| **Risk** | Low |" in render(facts=protected, confirmed=[finding(severity="low")])
@@ -517,12 +518,33 @@ def test_long_brief_text_is_trimmed():
 
 def test_a_missing_brief_still_renders():
     comment = render(findings.UNCHECKED, brief=None)
-    assert "## ⚪ NOT CHECKED" in comment and "Not available" in comment and "Claude wrote" not in comment
+    assert "## ⚪ NOT CHECKED" in comment and "Claude wrote" not in comment
+    assert "Not available" in render(findings.STOP, brief=None, confirmed=[finding()])
+
+
+def test_not_checked_says_why_and_leaves_out_empty_rows():
+    protected = {"protected": True, "protected_files": ["AGENTS.md"]}
+    empty = BRIEF | {"worst_case": "", "check": []}
+
+    def comment(brief, facts=protected):
+        shown = {"repo": "o/r", "head": HEAD, "author": "someone", "first_time": False, "scan": "not needed", "not_shown": []}
+        shown |= {"protected": False, "protected_files": [], "owner_files": []} | facts
+        return findings.render(findings.UNCHECKED, "the code review didn't finish", "next", shown, brief, [], [])
+
+    assert "| **Why** | The code review didn't finish. |" in comment(None)
+    assert rows(comment(None)) == ["Why", "Risk", "Do this next"]
+    assert rows(comment(None, {})) == ["Why", "Do this next"]
+    assert rows(comment(empty)) == ["Why", "What changes", "Risk", "Do this next"]
+    assert "Claude wrote “What changes”. Code" in comment(empty)
+    assert rows(comment(BRIEF)) == ["Why", "What changes", "Risk", "Worst case", "Check this", "Do this next"]
+    assert "Claude wrote “What changes”, “Worst case” and the questions under “Check this”. Code" in comment(BRIEF)
+    assert "Claude wrote “What changes” and “Worst case”. Code" in comment(BRIEF | {"check": []})
+    assert "**Why**" not in render(findings.STOP, confirmed=[finding()])
 
 
 def test_missing_facts_still_render():
     comment = findings.render(findings.UNCHECKED, "why", "next", None, None, [], [])
-    assert rows(comment) == ["Do this next"] and "why" in comment
+    assert rows(comment) == ["Why", "Do this next"] and "| **Why** | Why. |" in comment
 
 
 def test_claudes_words_are_labelled():
