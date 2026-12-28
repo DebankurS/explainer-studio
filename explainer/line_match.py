@@ -265,7 +265,7 @@ def spoken_number(tokens, i, text):
             return value, end
         value, end = value * 100, end + 1
         rest, after = under_hundred(end + (word(end) == "and"))
-        return (value + rest, after) if rest else (value, end)
+        return (value + rest, after) if rest and word(after) != "hundred" else (value, end)
 
     if word(i) is not None and tokens[i].number:
         digits, k = tokens[i].number, i + 1
@@ -473,6 +473,8 @@ def number_values(block):
 
 @lru_cache(maxsize=20000)
 def readings(block):
+    if all(t.number or t.forms[0] == "and" for t in block):
+        block = tuple(t for t in block if t.number)
     return {" ".join(forms) for forms in product(*(t.forms for t in block))}
 
 

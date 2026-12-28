@@ -318,5 +318,15 @@ def test_every_number_matches_its_digits_anywhere_in_a_line(line):
     assert [a for (a, _), (_, b) in zip(said, said[1:]) if matches(line.format(a), line.format(b))] == []
 
 
+@pytest.mark.parametrize("line", ["between {} and {} tokens", "from {} to {} tokens", "{}, {} and more", "{} or {}"])
+def test_every_pair_of_numbers_matches_its_digits(line):
+    numbers = [1, 2, 7, 10, 20, 24, 50, 99, 100, 102, 200, 350, 1000, 2000, 2024, 50000, 100000, 1000000]
+    pairs = [(a, b) for a in numbers for b in numbers]
+    said = lambda n: " ".join(number_words(n))
+    assert [p for p in pairs if not matches(line.format(*map(said, p)), line.format(*(f"{n:,}" for n in p)))] == []
+    assert not matches(line.format(said(100), said(200)), line.format("100", "300"))
+    assert not matches(line.format(said(100), said(200)), line.format("200", "200"))
+
+
 def test_an_added_word_is_a_difference():
     assert differences("The model is fast.", "The model is very fast.") == [("", "very")]

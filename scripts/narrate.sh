@@ -97,7 +97,7 @@ while :; do
     tried=""
     [[ $attempt -gt 0 ]] && tried=" after $((attempt + 1)) tries"
     echo "some lines still don't match the script$tried. Each one is shown above with the words that differ." >&2
-    echo "What to do: reword those lines and narrate again. If only a name differs, add it to explainer/pronunciations.json instead, spelled the way the voice should say it." >&2
+    echo "What to do: reword those lines and narrate again. If only a name differs and you are sure the voice says it right, you can add it to explainer/pronunciations.json instead; names listed there are checked less strictly in every video." >&2
     echo "The audio of those lines was not saved. The other lines are done and will be reused." >&2
     exit 1
   fi
