@@ -88,3 +88,11 @@ def test_a_script_stops_when_the_settings_cannot_be_read(repo):
     result = subprocess.run(command, capture_output=True, text=True, env=os.environ, cwd=repo)
     assert result.returncode == 1
     assert "went on" not in result.stdout
+
+
+def test_a_file_in_the_old_windows_encoding_is_read_and_saved_as_utf8(repo, monkeypatch):
+    monkeypatch.setattr("locale.getencoding", lambda: "cp1252")
+    (repo / "config.env").write_bytes("PLAIN=Büro\nREC_DEVICE=Gerät\n".encode("cp1252"))
+    assert in_python(repo) == in_the_recorder(repo) == "Büro"
+    record.save_mic("Mikrofon für Bücher")
+    assert (repo / "config.env").read_text(encoding="utf-8") == "PLAIN=Büro\nREC_DEVICE=Mikrofon für Bücher\n"

@@ -1,3 +1,4 @@
+import locale
 import os
 import re
 import shlex
@@ -21,11 +22,19 @@ def clean(value):
     return re.split(r"(?:^|\s)#", value, maxsplit=1)[0].rstrip()
 
 
+def read_text(path):
+    data = Path(path).read_bytes()
+    try:
+        return data.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        return data.decode(locale.getencoding())
+
+
 def read_config(path=None):
     path = Path(path or CONFIG_FILE)
     if not path.exists():
         return {}
-    pairs = [line.split("=", 1) for line in path.read_text(encoding="utf-8-sig").splitlines() if "=" in line]
+    pairs = [line.split("=", 1) for line in read_text(path).splitlines() if "=" in line]
     return {key.strip(): clean(value) for key, value in pairs if KEY.fullmatch(key.strip())}
 
 

@@ -81,26 +81,30 @@ def run_sheet(args):
     return sheet(args.name or ask("Which video?", "<name>", args), every=args.every, file=args.file)
 
 
+def name_option(parser):
+    parser.add_argument("names", nargs="?", action="append", metavar="<name>", help="the video's name")
+
+
 def names_option(parser):
-    parser.add_argument("names", nargs="*", metavar="<name>", help="the video's name")
+    parser.add_argument("names", nargs="*", metavar="<name>", help="the videos' names")
 
 
 def not_ready(args):
-    names = " ".join(args.names) or "<name>"
-    target = COMMANDS[args.command].use_instead.format(f'"{names}"' if len(args.names) > 1 else names)
+    names = [name for name in args.names if name]
+    shown = f'"{" ".join(names)}"' if len(names) > 1 else (names or ["<name>"])[0]
     return Result(
         False,
         args.command,
-        args.names[0] if len(args.names) == 1 else None,
+        names[0] if len(names) == 1 else None,
         reason="not_ready",
         message=f"explainer {args.command} isn't ready yet. Until it is, make does this.",
-        next=target,
+        next=COMMANDS[args.command].use_instead.format(shown),
     )
 
 
 EVERYDAY = {
-    "new": Command("start a video", names_option, not_ready, "make new name={}"),
-    "draft": Command("make a quick preview", names_option, not_ready, "make draft video={}"),
+    "new": Command("start a video", name_option, not_ready, "make new name={}"),
+    "draft": Command("make a quick preview", name_option, not_ready, "make draft video={}"),
     "finish": Command("narrate and render one or more videos", names_option, not_ready, "make finish video={}"),
 }
 OTHERS = {

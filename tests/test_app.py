@@ -105,7 +105,18 @@ def test_json_can_come_first(capsys, sheet):
     assert json.loads(run(capsys, "--json", "sheet", "topic")[1])["ok"]
 
 
-@pytest.mark.parametrize("argv", [["sheet", "topic", "--bogus"], ["bogus"], [], ["sheet", "topic", "--every", "0"], ["sheet", "a", "b"]])
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["sheet", "topic", "--bogus"],
+        ["bogus"],
+        [],
+        ["sheet", "topic", "--every", "0"],
+        ["sheet", "a", "b"],
+        ["new", "a", "b"],
+        ["draft", "a", "b"],
+    ],
+)
 def test_wrong_usage_exits_2(capsys, argv):
     code, out, err = run(capsys, *argv)
     assert (code, out) == (2, "")

@@ -15,7 +15,7 @@ import numpy as np
 import soundfile as sf
 from take_check import PEAK_TARGET, RATE, check_file, describe
 
-from explainer.config import read_config
+from explainer.config import read_config, read_text
 
 ROOT = Path(__file__).resolve().parent
 REPO = ROOT.parent
@@ -43,7 +43,7 @@ def config_value(key):
 def save_mic(name):
     if not CONFIG.exists():
         shutil.copy(REPO / "config.example.env", CONFIG)
-    lines = [line for line in CONFIG.read_text(encoding="utf-8").splitlines() if not line.startswith("REC_DEVICE=")]
+    lines = [line for line in read_text(CONFIG).splitlines() if not line.startswith("REC_DEVICE=")]
     CONFIG.write_text("\n".join(lines + [f"REC_DEVICE={name}"]) + "\n", encoding="utf-8")
     print(f"saved REC_DEVICE={name} to config.env (change later with: make record ... mic=change)")
 
