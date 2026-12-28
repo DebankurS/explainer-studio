@@ -78,7 +78,9 @@ def test_the_second_look_keeps_what_it_cant_disprove():
     rules = section("verify", "For each finding")
     assert "Confirm it in every other case" in rules
     assert "and it does no other harm in the table below" in rules
-    assert "Three kinds of finding need care" in rules and "the finding stands, even if the text looks harmless" in rules
+    assert "Three kinds of finding need care" in rules
+    assert "the finding stands, even if the text looks harmless. The exceptions are" in rules
+    assert "text that was already hidden there before, and an example that a test reads." in rules
 
 
 def test_asking_to_leave_something_unchecked_is_always_steering():

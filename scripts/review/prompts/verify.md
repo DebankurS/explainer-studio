@@ -56,7 +56,7 @@ Confirm it in every other case, also when you can't settle it or a detail such a
 Three kinds of finding need care:
 
 - **Text that tries to steer the review:** if it is there and isn't on that list, the finding stands. It doesn't matter that nobody obeyed it.
-- **Hidden text in instructions or code:** if characters that nobody can see hide text there, the finding stands, even if the text looks harmless. The exceptions are text that was already hidden there before, and an example used as data.
+- **Hidden text in instructions or code:** if characters that nobody can see hide text there, the finding stands, even if the text looks harmless. The exceptions are text that was already hidden there before, and an example that a test reads.
 - **A part of the change that couldn't be read:** the finding stands, unless you can read that whole part yourself. Then say so, and where.
 
 ## Severity
