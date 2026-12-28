@@ -536,8 +536,8 @@ The pass marks are in `scripts/review/evals/thresholds.json`. They can only be m
 
 ### Merging
 
-- **Merge gate:** nothing is merged into `main` without a pull request, a passing `merge-gate` and a passing `check`. Nobody is exempt.
-- **Push rule:** only the maintainer can push a branch or merge. Because this works through an exemption, GitHub shows each merge as a bypass, and `gh pr merge` needs `--admin`. That gets past the push rule only: the merge gate still refuses a pull request that hasn't passed.
+- **Merge gate:** nothing is merged into `main` without a pull request, a passing `merge-gate` and a passing `check`. Nobody can delete `main` or force-push to it. Nobody is exempt.
+- **Push rule:** only the maintainer can create, change or delete any other branch, so everyone else works from a fork. `main` is left out, because GitHub would otherwise show "Cannot update this protected ref" on every pull request, even to the maintainer. Someone with write access could therefore merge a pull request that has passed, but someone else's change passes only after the maintainer has approved it.
 
 ### The agent-docs review
 
