@@ -26,7 +26,10 @@ def main(arg):
     old = current()
     new = next_version(old, arg) if arg in PARTS else arg
     if not re.fullmatch(r"\d+\.\d+\.\d+", new):
-        sys.exit(f"usage: make bump part={'|'.join(PARTS)} (or version=X.Y.Z); got {arg!r}")
+        sys.exit(
+            f"{arg!r} isn't a version or a part of one. Run: uv run python scripts/dev.py bump patch|minor|major|X.Y.Z "
+            "(or: make bump part=patch|minor|major, or version=X.Y.Z)"
+        )
     if tuple(map(int, new.split("."))) <= tuple(map(int, old.split("."))):
         sys.exit(f"{new} is not newer than {old}")
     changelog = ROOT / "CHANGELOG.md"

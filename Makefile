@@ -87,7 +87,7 @@ deploy-gpu:
 
 new:
 	@[ -n "$(name)" ] || { echo "usage: make new name=<name> [style=manim|remotion|voiceover]"; exit 1; }
-	scripts/new_video.sh $(name) $(style)
+	uv run explainer new "$(name)"$(if $(style), --style "$(style)")
 
 draft:
 	@[ -n "$(video)" ] || { echo "usage: make draft video=<name> [format=landscape|vertical] [from=<line>] [to=<line>]"; exit 1; }
@@ -164,17 +164,10 @@ lint:
 	uv run ruff check .
 
 format:
-	uv run ruff format .
+	uv run python -S -P scripts/dev.py format
 
 check:
-	uv run ruff check .
-	uv run ruff format --check .
-	uv run python -c "import explainer, explainer.app, explainer.cli, explainer.manim_style; print('imports ok')"
-	bash -n scripts/*.sh voice_kit/*.sh
-	uv run shellcheck -S warning scripts/*.sh voice_kit/*.sh
-	uv run pytest -q tests
-	uv run python scripts/check_manifests.py
-	uv run python scripts/check_agent_docs.py
+	uv run python -S -P scripts/dev.py check
 	@$(COMPUTE_SH) info
 	@if grep -qi microsoft /proc/version 2>/dev/null; then \
 		gpu=$$(PATH="$$PATH:/usr/lib/wsl/lib" nvidia-smi --query-gpu=name,driver_version,memory.total --format=csv,noheader 2>/dev/null | head -1); \
@@ -183,7 +176,7 @@ check:
 	fi
 
 review-evals:
-	@uv run python scripts/review/evals/run.py $(foreach option,model check effort set case runs grades,$(if $($(option)),--$(option) "$($(option))",)) $(if $(filter command,$(origin confirm)),$(if $(filter 1,$(confirm)),--confirm,),)
+	@uv run python -S -P scripts/dev.py review-evals $(foreach option,model check effort set case runs grades,$(if $($(option)),--$(option) "$($(option))",)) $(if $(filter command,$(origin confirm)),$(if $(filter 1,$(confirm)),--confirm,),)
 
 train:
 	$(NEED_VERSION)
@@ -211,7 +204,7 @@ migrate:
 
 bump:
 	@[ -n "$(part)$(version)" ] || { echo "usage: make bump part=patch|minor|major (or version=X.Y.Z)"; exit 1; }
-	uv run python scripts/bump.py $(or $(version),$(part))
+	uv run python -S -P scripts/dev.py bump $(or $(version),$(part))
 
 redo:
 	@[ -n "$(video)" ] && [ -n "$(match)" ] || { echo "usage: make redo video=<name> match=\"<phrase>\" [publish=1]"; exit 1; }

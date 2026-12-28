@@ -1,11 +1,14 @@
 ARG CUDA_VERSION=13.2.1
 ARG WHISPER_CPP_REF=v1.9.6
+ARG WHISPER_CPP_COMMIT=96ec4d9823e9d0211944172da35f9f29134af990
 
 FROM nvidia/cuda:${CUDA_VERSION}-devel-ubuntu24.04 AS whisper
 ARG WHISPER_CPP_REF
+ARG WHISPER_CPP_COMMIT
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates cmake git \
     && rm -rf /var/lib/apt/lists/*
 RUN git clone -q --depth 1 --branch "${WHISPER_CPP_REF}" https://github.com/ggml-org/whisper.cpp /tmp/whisper.cpp \
+    && test "$(git -C /tmp/whisper.cpp rev-parse HEAD)" = "${WHISPER_CPP_COMMIT}" \
     && cmake -S /tmp/whisper.cpp -B /tmp/whisper.cpp/build -DGGML_CUDA=ON -DBUILD_SHARED_LIBS=OFF -DCMAKE_BUILD_TYPE=Release \
     && cmake --build /tmp/whisper.cpp/build -j --config Release --target whisper-cli
 

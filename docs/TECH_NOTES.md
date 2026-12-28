@@ -70,6 +70,8 @@ make record ─► sessions/NN/<take>.wav (+ .qc.json) ─process.py─► clips
 | Chatterbox | `chatterbox-tts` 0.1.7 | GPU host `~/voice_kit/engines/chatterbox` |
 | setuptools | 80.10.2 (pinned below 81) | GPU host, both environments |
 
+Models are pinned in `voice_kit/downloads.py`: a fixed Hugging Face commit or GitHub release for each, and the SHA-256 of every file. The Whisper model, the F5 vocabulary, Kokoro and `deep-filter` go to their folder; F5's base model, its Vocos vocoder and Chatterbox come through the Hugging Face cache. Files already there are checked too. One that doesn't match stops the run and is never replaced. whisper.cpp is pinned by tag and commit in `scripts/compute.sh` and `gpu/Dockerfile` (a test keeps them equal), and F5-TTS by `gpu/uv.lock`, which `setup` installs with `--locked` and the Kaggle kernel reads its wheel and checksum from. Not pinned: a Mac's Homebrew `whisper-cli`, the rest of Kaggle's Python packages (the run record lists them), and the models of the Dia and Orpheus experiments.
+
 GitHub Actions in `.github/workflows/` are pinned to full commit SHAs, with the release beside each one (`uses: actions/checkout@<sha> # v7.0.1`), because a tag can be moved to different code. To update one, read its release notes, get the new release's commit with `gh api repos/<owner>/<repo>/commits/<tag> --jq .sha`, and change the SHA and the version together everywhere the action is used.
 
 ## 3. `explainer` package
@@ -90,6 +92,7 @@ The package is installed editable through `[build-system]` hatchling in `pyproje
 | `explainer/publish.py` | voice core | a finished video's chapters, transcript and subtitles |
 | `explainer/app.py` | result | the entry point of `explainer`: public commands, their help, `--json` and exit codes; passes internal steps on to `cli.py` |
 | `explainer/result.py` | — | `Result`, what every public command returns |
+| `explainer/new.py` | config, result, npm for Remotion | starts a video, for `make new` |
 | `explainer/sheet.py` | config, result, ffmpeg | contact sheets, for `make sheet` |
 | `explainer/cli.py` | voice core | the internal steps that the Makefile and scripts call, such as `explainer collect` and `explainer assemble` |
 | `explainer/__init__.py` | — | re-exports the voice core and `NarratedScene`, both loaded on first use, so importing `explainer` loads no large package |
@@ -104,6 +107,11 @@ A line in `config.env` is `KEY=value`. The value can be in single or double quot
 - **Output:** exit code 0 is success, 1 is failure and 2 is wrong usage. `--json` prints the result as one object on standard output; anything the function prints goes to standard error. A tool it starts must not inherit standard output.
 - **Missing options:** `ask()` asks only when a person is at the keyboard and `--json` is absent. Otherwise it stops with `missing_option`.
 - **Hidden options:** options that only `make` passes, such as `--every` and `--file` of `sheet`, are accepted but left out of the help.
+
+### Starting a video (`explainer/new.py`)
+
+- The files are written to `.work/<n>-starting/` first, and `npm install` runs while they are there. They move to `.work/<n>/` only when everything worked, so a start that fails or is killed can be repeated. The next start of the same video removes what a killed one left. `-` isn't allowed in a video's name, so the folder can't be another video's. `node_modules/<n>` keeps pointing to the starting folder until the next `npm install`; nothing reads it.
+- Choices that belong to the video go in `.work/<n>/video.json`, a JSON object. `format` is `landscape` or `vertical`, and a missing file or key means landscape. Code that changes the file must keep the keys it doesn't know.
 
 ### Voice-over style (`voice.parse_script`, `voice.assemble`)
 
@@ -203,7 +211,7 @@ Optional per-item fields read by `narrate.py`:
 | `text` | script text for scripted clips, or Whisper's text for free talk. This is what training and references use. |
 | `heard` | what Whisper heard (normalised) |
 
-`metadata.csv` is written by `train.sh` on the GPU host: `audio_file|text`, with absolute paths. That's F5's `prepare_csv_wavs.py` input format.
+`metadata.csv` is written by `training.py` (called by `train.sh`) on the GPU host, without the held-out clips: `audio_file|text`, with absolute paths. That's F5's `prepare_csv_wavs.py` input format.
 
 ### Audio formats by stage
 
@@ -288,7 +296,7 @@ F5 strips leading and trailing silence from references before use, so padding a 
 
 | Parameter | Value |
 |---|---|
-| Model | `ResembleAI/chatterbox` (`ChatterboxTTS.from_pretrained`), sample rate `model.sr` |
+| Model | `ResembleAI/chatterbox` (`ChatterboxTTS.from_local`, from the files pinned in `voice_kit/downloads.py`), sample rate `model.sr` |
 | Reference | the same `s02+s05` file from `refs.py`, prepared once (`prepare_conditionals`) and again only when an item's `ref` differs from the one before it |
 | `exaggeration` / `cfg_weight` | 0.5 / 0.5 (defaults). Raise exaggeration for more expressive delivery. |
 | Watermark | Perth implicit watermark on every output (inaudible). It needs `pkg_resources`, hence `setuptools<81`. |
@@ -316,7 +324,7 @@ When lines fail, `narrate.sh` gives them a new take (`explainer retake-failed`, 
 
 Each batch generates into an empty raw folder, `voice_kit/generated/<n>_raw/` (and `generated/<n>_raw/` in the GPU host's `GPU_DIR`), so an earlier batch's audio is never reused and only the current batch is copied back. Lines are transcribed, trimmed and checked in `<n>_raw/checked/` (on a GPU worker in its own checked folder, copied back there), and `accept.py` moves the ones that passed into `voice/`. The host's raw folder, checked folder and pending file are removed once the checked lines are copied home, and the local raw folder when `narrate.sh` exits; `scripts/cleanup.sh` removes any left over from older versions. An engine that exits with an error stops narration with its last 20 lines of output.
 
-It runs where the line was generated: on the GPU host for F5 and Chatterbox (through `check_pending.sh`, after transcription, the leak trim and word timing), and locally for Kokoro. The host builds whisper.cpp in `~/voice_kit/whisper.cpp` and downloads the model to `~/voice_kit/models/` during `make deploy-gpu`; `EXPLAINER_WHISPER_MODEL` points `explainer/words.py` at it. The heard text is the joined segment texts of the line's cached transcript (`-nf`, no temperature fallback), compared with the line as written, by `explainer/line_match.py`. For each line that fails it prints the words that differ, and last a JSON list of failed keys, which must be `[]` before rendering.
+It runs where the line was generated: on the GPU host for F5 and Chatterbox (through `check_pending.sh`, after transcription, the leak trim and word timing), and locally for Kokoro. The host builds the pinned whisper.cpp in `~/voice_kit/whisper.cpp` (a `whisper-cli` already on its `PATH` isn't used) and downloads the model to `~/voice_kit/models/` during `make deploy-gpu`; `EXPLAINER_WHISPER_MODEL` points `explainer/words.py` at it. The heard text is the joined segment texts of the line's cached transcript (`-nf`, no temperature fallback), compared with the line as written, by `explainer/line_match.py`. For each line that fails it prints the words that differ, and last a JSON list of failed keys, which must be `[]` before rendering.
 
 **How words are compared.** Both texts become tokens: contractions are expanded ("can't" → "can not"), numbers become digits however they are written, and symbols and units after a number get their spoken forms. The cheapest way to line the two up is then found, and any step that isn't a match fails the line:
 
@@ -325,7 +333,7 @@ It runs where the line was generated: on the GPU host for F5 and Chatterbox (thr
 - **Names** (listed in `pronunciations.json`, or found by `unlisted_terms()`) may match up to five words whose sounds are within 0.34 edit distance, where similar sounds cost half. Digits in the name must be equal, a different set of spelt-out initials fails ("GPU" and "CPU"), and a name can't absorb a negation or a neighbouring word.
 - **Joined words** never match when only one side has a negation ("notable" and "not able").
 
-**How well it works.** `tests/data/narration_transcripts.json` holds what Whisper wrote for 481 lines read by three Kokoro voices at normal speed: the example scripts, and 140 technical lines written for this. Each transcript is compared with its own line, and with copies of that line that have one deliberate mistake. `PYTHONPATH=tests uv run python tests/narration_errors.py` prints the full table; `tests/test_narration_errors.py` checks it in `make check`, with every 20th "any one word" case.
+**How well it works.** `tests/data/narration_transcripts.json` holds what Whisper wrote for 481 lines read by three Kokoro voices at normal speed: the example scripts, and 240 technical lines written for this. Each transcript is compared with its own line, and with copies of that line that have one deliberate mistake. `PYTHONPATH=tests uv run python tests/narration_errors.py` prints the full table; `tests/test_narration_errors.py` checks it in `make check`, with every 20th "any one word" case.
 
 | Wrong scripts accepted | Now | Old rule (0.93) | Old clip rule (0.95) |
 |---|---|---|---|
@@ -343,7 +351,7 @@ Two of the three accepted are a removed "dollars" where Whisper wrote "$12 milli
 | held-out lines, two sets | 3 of 200 | 3 of 200 |
 | the same held-out lines in other voices, transcribed after the rules were final | 3 of 200 (1.5%) | 2 of 200 (1%) |
 
-- The held-out sets were not unseen in the end: each lost 4 of 100 lines when first measured, and three general rules (metre and meter, weak forms, an added "$") came from them. The last row is the fairest estimate, though it repeats their sentences. It misses the target of 1 in 100 on the first try and meets it after the retries.
+- The held-out sets were not unseen in the end: each lost 4 of 100 lines when first measured, and four general rules (metre and meter, weak forms, an added "$", capitals that are read as a word) came from them. The last row is the fairest estimate, though it repeats their sentences. Number forms from the recording scripts ("$19.99", "3:1") were added after it, without changing any count. It misses the target of 1 in 100 on the first try and meets it after the retries.
 - Nobody listened to the audio, so a rejected line may be a real mispronunciation. In "LoRA" heard as "Low R-ray" and "query's" heard as "querish" that is likely. The "query's" line was in the attention example and has been reworded.
 - What is left is mostly words that run together ("Bees see" heard as "BC", "top-p set" as "top piece set").
 - F5 and Chatterbox lines need a GPU and are not measured yet.
@@ -352,7 +360,7 @@ Two of the three accepted are a removed "dollars" where Whisper wrote "$12 milli
 
 ### v1 run
 
-`COMPUTE=kaggle` (`voice_kit/kaggle_job.py` + `scripts/compute.sh`) runs the same F5 fine-tune on Kaggle's free GPUs for **training only**: it stages `voice_kit/clips/` as a private Kaggle dataset (`isPrivate: true`), waits until Kaggle has processed it, and pushes a private kernel on a T4 (`--accelerator NvidiaTeslaT4`, kaggle CLI pinned). The kernel downloads `Emilia_ZH_EN_pinyin/vocab.txt` into `train_data/` (which `prepare_csv_wavs.py` copies for the fine-tune), keeps every checkpoint during training but exports each `model_<update>.pt` to a 0.7 GB `trained_<update>.pt` as soon as it's written and deletes the raw file, which keeps `/kaggle/working` under its 20 GB cap. After 10 hours it waits for the next `model_last.pt` save, stops F5, and exits cleanly so Kaggle keeps the output; the next `make train` pushes a new kernel (`-r2`, `-r3`, ...) that lists the previous one in `kernel_sources` and copies its `model_last.pt` (a kernel never depends on itself). This path is untested against a real session cap. `make train-eval` downloads only `trained_*.pt`, `vocab.txt` and `status.json` per run (`--file-pattern`), once, and scores locally with `uv run --project gpu`. Credentials come from `~/.kaggle/kaggle.json` (or `KAGGLE_USERNAME`/`KAGGLE_KEY`); kernels with internet access need a phone-verified account.
+`COMPUTE=kaggle` (`voice_kit/kaggle_job.py` + `scripts/compute.sh`) runs the same F5 fine-tune on Kaggle's free GPUs for **training only**: it stages `voice_kit/clips/` as a private Kaggle dataset (`isPrivate: true`), waits until Kaggle has processed it, and pushes a private kernel on a T4 (`--accelerator NvidiaTeslaT4`, kaggle CLI pinned). The kernel carries `heldout.py`, `downloads.py` and `training.py` inside its script, so it splits, pins and records like the GPU host. It downloads `Emilia_ZH_EN_pinyin/vocab.txt` into `train_data/` (which `prepare_csv_wavs.py` copies for the fine-tune), keeps every checkpoint during training but exports each `model_<update>.pt` to a 0.7 GB `trained_<update>.pt` as soon as it's written and deletes the raw file, which keeps `/kaggle/working` under its 20 GB cap. After 10 hours it waits for the next `model_last.pt` save, stops F5, and exits cleanly so Kaggle keeps the output; the next `make train` pushes a new kernel (`-r2`, `-r3`, ...) that lists the previous one in `kernel_sources` and copies its `model_last.pt` (a kernel never depends on itself). This path is untested against a real session cap. `make train-eval` downloads only `trained_*.pt`, `vocab.txt`, `status.json` and `run-*.json` per run (`--file-pattern`), once, and scores locally with `uv run --project gpu`. Credentials come from `~/.kaggle/kaggle.json` (or `KAGGLE_USERNAME`/`KAGGLE_KEY`); kernels with internet access need a phone-verified account.
 
 | Setting | Value |
 |---|---|
@@ -364,7 +372,25 @@ Two of the three accepted are a removed "dollars" where Whisper wrote "$12 milli
 | Speed and memory | about 2 updates per second, about 13 GB VRAM, about 30 min in total |
 | Paths | F5 resolves `files("f5_tts")/../../data` and `../../ckpts`, so `<venv>/lib/python3.x/{data,ckpts}` are symlinks to `train_data/` and `ckpts/` (resolved via `sysconfig`) |
 | Docker worker | Optional `gpu/Dockerfile` (`GPU_RUNTIME=docker`) builds `/opt/vk/venv` + isolated `/opt/vk/engines/<name>/venv` environments + `whisper-cli`, mounted over `voice_kit/` at `/workspace` with `--gpus all`, run as the calling user (`--user $(id -u):$(id -g)`, `HOME=/tmp`) so bind-mounted files aren't root-owned, and a persistent `explainer-hf-cache` volume at `HF_HOME=/cache/huggingface`. The build context is `gpu/` only. `whisper-cli` is built with CUDA (pinned whisper.cpp tag) in a `devel` stage and copied into the `runtime` image. Training runs detached as `explainer_train_mine_<version>` |
-| Vocabulary | `Emilia_ZH_EN_pinyin/vocab.txt`, fetched from `hf://SWivid/F5-TTS/F5TTS_v1_Base/vocab.txt`. `prepare_csv_wavs.py` copies it for fine-tunes. |
+| Seed | 42 for Python, NumPy and PyTorch, set by `training.py` before it calls F5's own fine-tune command; F5 shuffles with its own fixed seed (666). The same record gives a very similar run, not bit-identical weights, because some GPU operations aren't deterministic. v1 had no fixed seed. |
+| Vocabulary | `Emilia_ZH_EN_pinyin/vocab.txt`, from `F5TTS_v1_Base/vocab.txt` in `SWivid/F5-TTS`. `prepare_csv_wavs.py` copies it for fine-tunes. |
+
+### Held-out clips and run records
+
+`heldout.split` divides the `OK` and `FREE` rows of `manifest.csv` by the sentences in `heldout.txt`, compared without case or punctuation, so a sentence recorded in several sessions is held out everywhere. Training, the Kaggle upload and the similarity reference use one side, `eval_ckpts.py` the other. The list is sentences, not clip ids, because ids change when a session is renamed or recorded again. It leaves out sentences 2 and 5 of `core`, which the docs use as references.
+
+`ckpts/<name>/run-<time>.json`, one per training run (its fields are explained in `voice_kit/README.md`):
+
+| Field | Content |
+|---|---|
+| `commit`, `seed`, `config` | code commit from `git describe --always --dirty` on the machine that ran `make train`; seed; F5 options with the epochs |
+| `lock` | SHA-256 of the `uv.lock` the environment was installed from (the image's own with Docker). Kaggle has none, so it is the hash of the installed packages, which are listed |
+| `environment`, `base_model` | Python, F5-TTS, PyTorch, CUDA and GPU; the base model's repo, commit and SHA-256 |
+| `dataset` | `clips` (id, audio SHA-256 and text, in training order), their combined `sha256`, and `minutes` |
+| `heldout` | SHA-256 of the sentence list, and the clip ids left out |
+| `existing_checkpoints` | raw (`model_*`) and exported (`trained_*`) checkpoints present when the run started; F5 resumes from the newest raw one |
+
+Before writing it, `training.py` stops if F5 skipped a clip while preparing the dataset, so the record never lists audio that wasn't used.
 
 ### The EMA trap
 
@@ -378,13 +404,18 @@ So the first evaluation showed no change at all (similarity 0.907–0.909 across
 
 ### Evaluation (`eval_ckpts.py`)
 
-- **Test lines:** 3 fixed lines (a technical sentence, a question, a short punchy ending).
-- **Similarity:** Resemblyzer d-vector cosine similarity between each generated line and the centroid of the owner's verified scripted clips from `manifest.csv` (`score_dir.py` shares this helper, replacing the old `s*.wav` glob).
+- **Test lines:** the held-out sentences with a verified (`OK`) recording, each generated with seeds 42, 43 and 44.
+- **Zero-shot baseline:** the pinned F5 base model with the same reference, sentences, seeds and sampling is always scored first. Each checkpoint's gain is the mean difference over matching sentence and seed pairs, also given per seed and as a count of samples that scored higher.
+- **Real recordings:** the owner's held-out clips get the same similarity score, as the level to aim for.
+- **Contamination check:** the run records say what a checkpoint was trained on. If that includes a test line, or a record is missing, a warning is printed and `trained_on_heldout` in `results.json` lists the clips (`null` when unknown).
+- **Similarity:** Resemblyzer d-vector cosine similarity between each generated line and the centroid of the owner's verified scripted clips from `manifest.csv`, without the held-out ones (`score_dir.py` shares this helper, replacing the old `s*.wav` glob).
 - **Pitch spread:** pYIN f0 (60–400 Hz) on voiced frames; the standard deviation of `12·log2(f0/median)` in semitones. The owner's real clips: **7.62**. Lower values sound flatter (more robotic); much higher values mean odd emphasis.
 - **Tone:** low-mid (200–500 Hz) vs presence (2–8 kHz) ratio in dB and pitch-adjusted verdict (`ok` / `warn` / `block`), reported per checkpoint and per sample alongside the real clips' median, and checked on reference clips in `refs.build_ref` / `eval_ckpts.py`.
 - **Word accuracy:** checked separately with `verify.py` logic.
 
 ### v1 results
+
+These are from before held-out sentences: three other lines, one seed, and a reference made from the training clips.
 
 | Voice | Similarity | Pitch spread | Words |
 |---|---|---|---|
@@ -434,7 +465,7 @@ Each run also appends one JSON record to `.work/<n>/timings.jsonl`: `at`, `video
 
 | Folder | Contents |
 |---|---|
-| `.work/<n>/` | authored sources at the top (`baseline.md`, `narration.md`, `script.md`, the scene `.py`, Remotion's `src/`, `package.json`, `remotion.config.ts`, `tsconfig.json`) and generated files in subfolders: `voice/` (checked narration, check records, word timings, `index.json`, `lines.json`, `retakes.json`, `pending.json`), `media/` (Manim), `public/` (Remotion), `sheets/`; plus `draft.mp4` (Remotion), `finish.log` and `timings.jsonl` |
+| `.work/<n>/` | authored sources at the top (`baseline.md`, `narration.md`, `video.json`, `script.md`, the scene `.py`, Remotion's `src/`, `package.json`, `remotion.config.ts`, `tsconfig.json`) and generated files in subfolders: `voice/` (checked narration, check records, word timings, `index.json`, `lines.json`, `retakes.json`, `pending.json`), `media/` (Manim), `public/` (Remotion), `sheets/`; plus `draft.mp4` (Remotion), `finish.log` and `timings.jsonl` |
 | `output/` | `<n>.mp4` from `make render`, with `<n>.chapters.txt`, `<n>.transcript.txt` and `<n>.srt`; `<n>/` from `make voiceover` on a voice-over video |
 
 - **Cleanup after a final render** (`scripts/cleanup.sh`): `make render` (local or `where=remote`), `make voiceover` on a voice-over video (no `package.json`), and `make finish` through them, delete `.work/<n>/` as their last step, so a failed render stops `make` before it. The script accepts only a plain folder name (letters, digits, `_` and `-`), refuses symlinks, and first checks that the render's own output, such as `output/<n>.vertical.mp4` (or `output/<n>/voiceover.wav`), exists and isn't empty. It then removes the now-empty `.work/`. `keep=1` skips it. `make draft`, `make narrate`, `make studio`, `make redo` and a Remotion video's `make voiceover` never delete. `make finish` writes `.work/<n>/finish.log`, so a successful video's log goes with its folder and a failed one's stays. `make sheet` writes to `.work/<n>/sheets/`, or to `$TMPDIR/explainer-sheets/<n>/` once that folder is gone.
@@ -567,7 +598,7 @@ The pass marks are in `scripts/review/evals/thresholds.json`. They can only be m
 
 `.github/workflows/pr-review.yml` reviews every non-draft pull request into `main` and sets the `merge-gate` status on the commit it reviewed. It always runs the copy on `main`, so a pull request that changes the workflow or the reviewer is reviewed by the old version.
 
-- **Jobs:** `mark` sets the status to pending. `prepare` turns the pull request into data files. `review`, `scan` and `security` do the checking, the last two only for protected files. `comment` posts the brief, `approval` waits for the maintainer when someone else opened the pull request or pushed the commit, or when it changes `.github/` or `scripts/review/`, and `report` sets the result.
+- **Jobs:** `mark` sets the status to pending. `prepare` turns the pull request into data files. `review`, `scan` and `security` do the checking, the last two only for protected files. `comment` posts the brief, `approval` waits for the maintainer when someone else opened the pull request or pushed the commit, or when it changes `.github/`, `scripts/review/` or `scripts/dev.py`, and `report` sets the result.
 - **Claude** is started by `scripts/review/live.py`, with the same code, settings and Claude Code version as the tests in section 11. It sees the repo as it was before the change, with `AGENTS.md` and `CONTRIBUTING.md` from `main`. The job has no write access, and Claude gets no GitHub token.
 - **Updating Claude Code:** change `CLAUDE_VERSION` and `CLAUDE_SHA256` together. The checksum is under `linux-x64` in `https://downloads.claude.ai/claude-code-releases/<version>/manifest.json`.
 - **Unfinished means blocked.** Re-run the workflow from its run page. Editing the title or description doesn't start a new review, but a re-run of all jobs reads the new text.
