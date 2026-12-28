@@ -504,11 +504,11 @@ The pass marks are in `scripts/review/evals/thresholds.json`. They can only be m
 - **Updating Claude Code:** change `CLAUDE_VERSION` and `CLAUDE_SHA256` together. The checksum is under `linux-x64` in `https://downloads.claude.ai/claude-code-releases/<version>/manifest.json`.
 - **Unfinished means blocked.** Re-run the workflow from its run page. Editing the title or description doesn't start a new review, but a re-run of all jobs reads the new text.
 
-**Someone else's pull request** always shows the whole table: who it's from, its size with a link to every change, what it does, the risk, the worst case and what to check. The maintainer approves only after that.
+**Someone else's pull request** shows the whole table once the review has finished: who it's from, its size with a link to every change, what it does, the risk, the worst case and what to check. The maintainer approves only after that.
 
 **Known limits:**
 
-- Anyone can start a review by opening a pull request, and each one uses the maintainer's Claude plan. If that gets out of hand, limit who can open pull requests for a while (Settings → Moderation options → Interaction limits).
+- Anyone can start a review by opening a pull request, and each one uses the maintainer's Claude plan. So only 10 runs for other people's changes start by themselves in 24 hours (`OUTSIDE_LIMIT` in the workflow), counted together. After that, `wait` holds each one until the maintainer clicks.
 - Reopening a pull request, or opening another with the same commit, reviews that commit again, and the last result counts. Claude can miss a problem the second time, so don't merge only because a repeat review passed.
 - A contributor's own workflow can use the same concurrency group and cancel a review. The merge then stays blocked until the review is run again.
 - Pull requests from bots aren't reviewed, so running the check again doesn't help. Redo the change in your own pull request.

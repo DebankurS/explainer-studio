@@ -12,6 +12,7 @@ concurrency:
 permissions: {}
 
 env:
+  OUTSIDE_LIMIT: 10
   CLAUDE_VERSION: 2.1.358
   CLAUDE_SHA256: b4867406bbf4053e627d466a46dde08b509962e4f0cd240deefc08ed440617d5
   HEAD_SHA: ${{ github.event.pull_request.head.sha }}
@@ -41,9 +42,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
+      actions: read
       contents: read
       pull-requests: read
     outputs:
+      held: ${{ steps.limit.outputs.held }}
       start: ${{ steps.facts.outputs.start }}
       fits: ${{ steps.facts.outputs.fits }}
       protected: ${{ steps.facts.outputs.protected }}
@@ -55,6 +58,23 @@ jobs:
           ref: main
           persist-credentials: false
           fetch-depth: 0
+      - name: Count the last day's reviews of other people's changes
+        id: limit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OUTSIDE: ${{ !(github.event.pull_request.user.login == github.repository_owner && github.event.sender.login == github.repository_owner) }}
+        run: |
+          held=false
+          if [ "$OUTSIDE" != false ]; then
+            since=$(jq -rn 'now - 86400 | todate')
+            runs=$(gh api --method GET --paginate "repos/$GITHUB_REPOSITORY/actions/workflows/pr-review.yml/runs" \
+              -f created=">=$since" -f per_page=100 \
+              --jq ".workflow_runs[] | select(.actor.login != \"$GITHUB_REPOSITORY_OWNER\") | .id")
+            count=$(wc -w <<< "$runs")
+            echo "$count of $OUTSIDE_LIMIT reviews in the last 24 hours, with this one"
+            if [ "$count" -gt "$OUTSIDE_LIMIT" ]; then held=true; fi
+          fi
+          echo "held=$held" >> "$GITHUB_OUTPUT"
       - name: Turn the pull request into data files
         id: facts
         env:
@@ -80,13 +100,24 @@ jobs:
           overwrite: true
           include-hidden-files: true
 
-  review:
+  wait:
     needs: prepare
+    if: needs.prepare.outputs.held == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: outside-contributor
+    permissions: {}
+    steps:
+      - run: echo "The maintainer let this review start."
+
+  review:
+    needs: [prepare, wait]
     if: >-
       !cancelled() &&
       needs.prepare.result == 'success' &&
       needs.prepare.outputs.fits == 'true' &&
-      github.event.pull_request.user.type != 'Bot'
+      github.event.pull_request.user.type != 'Bot' &&
+      (needs.prepare.outputs.held == 'false' || needs.wait.result == 'success')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     environment: claude-token
@@ -154,13 +185,14 @@ jobs:
           overwrite: true
 
   security:
-    needs: prepare
+    needs: [prepare, wait]
     if: >-
       !cancelled() &&
       needs.prepare.result == 'success' &&
       needs.prepare.outputs.fits == 'true' &&
       needs.prepare.outputs.protected == 'true' &&
-      github.event.pull_request.user.type != 'Bot'
+      github.event.pull_request.user.type != 'Bot' &&
+      (needs.prepare.outputs.held == 'false' || needs.wait.result == 'success')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     environment: claude-token
@@ -201,7 +233,7 @@ jobs:
           overwrite: true
 
   comment:
-    needs: [prepare, review, scan, security]
+    needs: [prepare, wait, review, scan, security]
     if: "!cancelled() && !github.event.pull_request.draft"
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -278,7 +310,7 @@ jobs:
       - run: echo "The maintainer approved this change."
 
   report:
-    needs: [mark, prepare, review, scan, security, comment, approval]
+    needs: [mark, prepare, wait, review, scan, security, comment, approval]
     if: always() && !github.event.pull_request.draft
     runs-on: ubuntu-latest
     timeout-minutes: 10
