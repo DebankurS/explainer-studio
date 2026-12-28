@@ -70,7 +70,7 @@ make record ─► sessions/NN/<take>.wav (+ .qc.json) ─process.py─► clips
 | Chatterbox | `chatterbox-tts` 0.1.7 | GPU host `~/voice_kit/engines/chatterbox` |
 | setuptools | 80.10.2 (pinned below 81) | GPU host, both environments |
 
-Models are pinned in `voice_kit/downloads.py`: a fixed Hugging Face commit or GitHub release for each, and the SHA-256 of every file. The Whisper model, the F5 vocabulary, Kokoro and `deep-filter` go to their folder; F5's base model, its Vocos vocoder and Chatterbox come through the Hugging Face cache. Files already there are checked too. One that doesn't match stops the run and is never replaced. whisper.cpp is pinned by tag and commit in `scripts/compute.sh` and `gpu/Dockerfile` (a test keeps them equal), and F5-TTS by `gpu/uv.lock`, which `setup` installs with `--locked` and the Kaggle kernel reads its wheel and checksum from. Not pinned: a Mac's Homebrew `whisper-cli`, the rest of Kaggle's Python packages (the run record lists them), and the models of the Dia and Orpheus experiments.
+Models are pinned in `voice_kit/downloads.py`: a fixed Hugging Face commit or GitHub release for each, and the SHA-256 of every file. The Whisper model, the F5 vocabulary, Kokoro and `deep-filter` go to their folder; F5's base model, its Vocos vocoder, Chatterbox, and the models of the Orpheus and Dia experiments with their audio codecs (SNAC and DAC) come through the Hugging Face cache. Files already there are checked too. One that doesn't match stops the run and is never replaced. whisper.cpp is pinned by tag and commit in `scripts/compute.sh` and `gpu/Dockerfile` (a test keeps them equal), and F5-TTS by `gpu/uv.lock`, which `setup` installs with `--locked` and the Kaggle kernel reads its wheel and checksum from. Not pinned: a Mac's Homebrew `whisper-cli` and the rest of Kaggle's Python packages (the run record lists them).
 
 GitHub Actions in `.github/workflows/` are pinned to full commit SHAs, with the release beside each one (`uses: actions/checkout@<sha> # v7.0.1`), because a tag can be moved to different code. To update one, read its release notes, get the new release's commit with `gh api repos/<owner>/<repo>/commits/<tag> --jq .sha`, and change the SHA and the version together everywhere the action is used.
 
@@ -352,7 +352,7 @@ It runs where the line was generated: on the GPU host for F5 and Chatterbox (thr
 
 ### Held-out clips and run records
 
-`heldout.split` divides the `OK` and `FREE` rows of `manifest.csv` by the sentences in `heldout.txt`, compared without case or punctuation, so a sentence recorded in several sessions is held out everywhere. Training, the Kaggle upload and the similarity reference use one side, `eval_ckpts.py` the other. The list is sentences, not clip ids, because ids change when a session is renamed or recorded again. It leaves out sentences 2 and 5 of `core`, which the docs use as references.
+`heldout.split` divides the `OK` and `FREE` rows of `manifest.csv` by the sentences in `heldout.txt`, compared without case or punctuation, so a sentence recorded in several sessions is held out everywhere. Training (F5 and Orpheus), the Kaggle upload and the similarity reference use one side, `eval_ckpts.py` the other. The list is sentences, not clip ids, because ids change when a session is renamed or recorded again. It leaves out sentences 2 and 5 of `core`, which the docs use as references.
 
 `ckpts/<name>/run-<time>.json`, one per training run (its fields are explained in `voice_kit/README.md`):
 

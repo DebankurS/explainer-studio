@@ -6,13 +6,13 @@ from pathlib import Path
 import librosa
 import soundfile as sf
 import torch
-from transformers import AutoProcessor, DiaForConditionalGeneration
+from transformers import DacModel, DiaFeatureExtractor, DiaForConditionalGeneration, DiaProcessor, DiaTokenizer
 
 sys.path.insert(0, str(next(p for p in Path(__file__).resolve().parents if (p / "refs.py").exists())))
 from device import pick_device
+from downloads import hub
 from refs import build_ref
 
-MODEL_ID = "nari-labs/Dia-1.6B-0626"
 SR = 44100
 TOKENS_PER_SECOND = 86
 WORDS_PER_SECOND = 2.6
@@ -24,8 +24,10 @@ def main(items_path, out_dir):
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     device = pick_device()
-    processor = AutoProcessor.from_pretrained(MODEL_ID)
-    model = DiaForConditionalGeneration.from_pretrained(MODEL_ID, torch_dtype=torch.bfloat16).to(device).eval()
+    base = hub("dia")
+    codec = DacModel.from_pretrained(hub("dia-codec"))
+    processor = DiaProcessor(DiaFeatureExtractor.from_pretrained(base), DiaTokenizer.from_pretrained(base), codec)
+    model = DiaForConditionalGeneration.from_pretrained(base, torch_dtype=torch.bfloat16).to(device).eval()
     refs = {}
     for i, item in enumerate(items, 1):
         target = out / f"{item['key']}.wav"
