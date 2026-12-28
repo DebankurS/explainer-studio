@@ -33,6 +33,7 @@ def facts(*protected, **changes):
         "protected_too_large": False,
         "first_time": False,
         "sign_in_failed": False,
+        "outside": False,
     } | changes
 
 
@@ -441,7 +442,7 @@ def test_claude_cannot_talk_its_way_to_a_pass(tmp_path):
 def run_main(run, monkeypatch, jobs, *extra, repo="o/r"):
     out = run.outputs / "comment.md"
     argv = ["gate.py", "--jobs", jobs, "--inputs", str(run.inputs), "--outputs", str(run.outputs), "--repo", repo, "--comment", str(out)]
-    monkeypatch.setattr(sys, "argv", [*argv, *extra])
+    monkeypatch.setattr(sys, "argv", [*argv, "--outside", "false", *extra])
     gate.main()
     return out.read_text()
 
@@ -469,9 +470,49 @@ def test_the_workflow_adds_its_own_facts(tmp_path, monkeypatch, capsys):
     assert "The Claude token may have expired" in comment
 
 
+def test_someone_elses_change_needs_approval_too():
+    asked = without(PLAIN_JOBS, "approval")
+    for jobs in (asked, PLAIN_JOBS, asked | {"approval": "failure"}):
+        assert gate.judge(jobs, facts(outside=True), [])[:2] == (findings.DECIDE, gate.WAITING)
+        assert gate.decide(jobs, facts(), [])[0] == "success"
+    assert gate.decide(PLAIN_JOBS | {"approval": "success"}, facts(outside=True), [])[0] == "success"
+    assert gate.judge(JOBS, facts(outside=True), [finding()])[0] == findings.STOP
+
+
+def test_the_brief_shows_what_someone_else_changed(tmp_path, monkeypatch, capsys):
+    run = Run(tmp_path)
+    first = "diff --git a/a b/a\n--- a/a\n+++ b/a\n@@ -1 +1,2 @@\n-old\n+new\n+++ more\n"
+    run.write(run.inputs / "diff.patch", first + "diff --git a/b b/b\n--- /dev/null\n+++ b/b\n@@ -0,0 +1 @@\n+diff --git a/c b/c\n")
+    assert "**Size**" not in run_main(run, monkeypatch, json.dumps(PLAIN_JOBS))
+    capsys.readouterr()
+    comment = run_main(run, monkeypatch, json.dumps(PLAIN_JOBS), "--outside", "true")
+    assert verdict_of(comment) == [findings.DECIDE] and "waiting=true" in capsys.readouterr().out
+    assert "| **From** | someone |" in comment
+    assert "| **Size** | 2 files, 3 lines added, 1 removed. [See every change](https://github.com/o/r/pull/1/files) |" in comment
+    for row in ("What changes", "Risk", "Worst case", "Check this", "Do this next"):
+        assert f"| **{row}** |" in comment
+    assert "| **Check this** | Someone else wrote this change, so it needs your approval." in comment
+    assert "Files that need your approval" not in comment
+    run.facts(".github/workflows/ci.yml")
+    comment = run_main(run, monkeypatch, json.dumps(without(JOBS, "approval")), "--outside", "true")
+    assert "Someone else wrote this change" in comment and "Files that need your approval: .github" in comment
+    run.facts()
+    assert verdict_of(run_main(run, monkeypatch, json.dumps(PLAIN_JOBS), "--outside", "")) == [findings.DECIDE]
+    assert verdict_of(run_main(run, monkeypatch, json.dumps(PLAIN_JOBS), "--outside", "false")) == [findings.CLEAR]
+
+
 def test_only_a_missing_approval_asks_for_one(tmp_path, monkeypatch, capsys):
     run = Run(tmp_path, ".github/workflows/ci.yml")
     asked = without(JOBS, "approval")
     for jobs, waiting in ((asked, "true"), (JOBS, "false"), (asked | {"security": "failure"}, "false")):
         run_main(run, monkeypatch, json.dumps(jobs))
         assert capsys.readouterr().out.endswith(f"\nwaiting={waiting}\n")
+
+
+def test_a_missing_answer_counts_as_someone_else(tmp_path, monkeypatch):
+    run = Run(tmp_path)
+    out = run.outputs / "comment.md"
+    argv = ["gate.py", "--jobs", json.dumps(PLAIN_JOBS), "--inputs", str(run.inputs), "--outputs", str(run.outputs)]
+    monkeypatch.setattr(sys, "argv", [*argv, "--repo", "o/r", "--comment", str(out)])
+    gate.main()
+    assert verdict_of(out.read_text()) == [findings.DECIDE]

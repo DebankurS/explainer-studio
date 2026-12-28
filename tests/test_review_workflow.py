@@ -1,5 +1,7 @@
 import json
+import os
 import re
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -17,19 +19,17 @@ RESULTS = {"prepare", "review", "scan", "security", "approval"}
 MINE = "github.event.pull_request.user.login == github.repository_owner && github.event.sender.login == github.repository_owner"
 CLAUDE_IF = (
     "!cancelled() && needs.prepare.result == 'success' && needs.prepare.outputs.fits == 'true' && {}"
-    f"github.event.pull_request.user.type != 'Bot' && (needs.wait.result == 'success' || ({MINE}))"
+    "github.event.pull_request.user.type != 'Bot' && (needs.prepare.outputs.held == 'false' || needs.wait.result == 'success')"
 )
 CONDITIONS = {
     "mark": "!github.event.pull_request.draft",
     "prepare": "!github.event.pull_request.draft",
-    "wait": "!github.event.pull_request.draft && github.event.pull_request.user.type != 'Bot' && "
-    "(github.event.pull_request.user.login != github.repository_owner || github.event.sender.login != github.repository_owner)",
+    "wait": "needs.prepare.outputs.held == 'true'",
     "review": CLAUDE_IF.format(""),
     "scan": "needs.prepare.outputs.protected == 'true'",
     "security": CLAUDE_IF.format("needs.prepare.outputs.protected == 'true' && "),
     "comment": "!cancelled() && !github.event.pull_request.draft",
-    "approval": "!cancelled() && needs.prepare.outputs.needs_owner == 'true' && needs.comment.result == 'success' && "
-    "needs.comment.outputs.waiting == 'true'",
+    "approval": "!cancelled() && needs.comment.result == 'success' && needs.comment.outputs.waiting == 'true'",
     "report": "always() && !github.event.pull_request.draft",
 }
 
@@ -133,7 +133,8 @@ def test_the_gate_gets_the_results_and_facts(job):
     (step,) = [step for step in steps(job) if "gate.py" in step.get("run", "")]
     failed = "${{ needs.review.outputs.sign_in_failed == 'true' || needs.security.outputs.sign_in_failed == 'true' }}"
     assert step["env"]["SIGN_IN_FAILED"] == failed and step["env"]["FIRST_TIME"] == "${{ needs.prepare.outputs.first_time }}"
-    assert '--first-time "$FIRST_TIME" --sign-in-failed "$SIGN_IN_FAILED"' in step["run"]
+    assert step["env"]["OUTSIDE"] == f"${{{{ !({MINE}) }}}}"
+    assert '--first-time "$FIRST_TIME" --sign-in-failed "$SIGN_IN_FAILED" --outside "$OUTSIDE"' in step["run"]
 
 
 def test_an_outdated_review_isnt_posted():
@@ -163,9 +164,48 @@ def test_no_job_imitates_the_status():
         assert name != "merge-gate" and job.get("name") != "merge-gate"
 
 
-def test_people_other_than_the_maintainer_wait_for_a_click():
-    assert JOBS["wait"]["environment"] == "outside-contributor"
-    assert all({"prepare", "wait"} <= set(JOBS[job]["needs"]) for job in CLAUDE_JOBS)
+def test_only_reviews_over_the_limit_wait_for_a_click():
+    assert {name: job["environment"] for name, job in JOBS.items() if "environment" in job} == {
+        "wait": "outside-contributor",
+        "review": "claude-token",
+        "security": "claude-token",
+        "approval": "owner-approval",
+    }
+    assert all(set(JOBS[job]["needs"]) == {"prepare", "wait"} for job in CLAUDE_JOBS)
+    assert FLOW["env"]["OUTSIDE_LIMIT"] == 10
+
+
+def limit_step():
+    (step,) = [step for step in steps("prepare") if step.get("id") == "limit"]
+    return step
+
+
+@pytest.mark.parametrize(
+    ("outside", "others", "held"),
+    [("true", 10, "true\n"), ("true", 9, "false\n"), ("false", 50, "false\n"), ("true", None, None), ("", 50, "true\n")],
+)
+def test_other_peoples_reviews_are_counted(tmp_path, outside, others, held):
+    runs = [{"id": i, "actor": {"login": "owner" if i % 2 else f"someone{i}"}} for i in range(2 * (others or 0) + 2)]
+    (tmp_path / "runs.json").write_text(json.dumps({"workflow_runs": runs}))
+    (tmp_path / "gh").write_text(
+        '#!/bin/bash\n[ -n "$BROKEN" ] && exit 1\n'
+        'while [ $# -gt 1 ]; do [ "$1" = --jq ] && jq -r "$2" "$HERE/runs.json"; shift; done\nexit 0\n'
+    )
+    (tmp_path / "gh").chmod(0o755)
+    env = {"PATH": f"{tmp_path}:{os.environ['PATH']}", "HERE": str(tmp_path), "OUTSIDE": outside, "OUTSIDE_LIMIT": "10"}
+    env |= {"GITHUB_REPOSITORY": "owner/repo", "GITHUB_REPOSITORY_OWNER": "owner", "GITHUB_OUTPUT": str(tmp_path / "out")}
+    env |= {"BROKEN": "" if others is not None else "1"}
+    done = subprocess.run(["bash", "-eo", "pipefail", "-c", limit_step()["run"]], env=env, capture_output=True, text=True)
+    if held is None:
+        assert done.returncode and not (tmp_path / "out").exists()
+        return
+    assert done.returncode == 0, done.stderr
+    assert (tmp_path / "out").read_text() == f"held={held}"
+
+
+def test_the_limit_knows_who_the_maintainer_is():
+    assert limit_step()["env"]["OUTSIDE"] == f"${{{{ !({MINE}) }}}}"
+    assert JOBS["prepare"]["permissions"] == {"actions": "read", "contents": "read", "pull-requests": "read"}
 
 
 def test_the_brief_comes_before_the_approval():

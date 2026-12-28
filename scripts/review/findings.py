@@ -207,19 +207,36 @@ def file_list(paths):
     return ", ".join(escape(path, 100) for path in paths[:MAX_LISTED]) + more
 
 
+def size(facts):
+    link = f"[See every change](https://github.com/{facts['repo']}/pull/{facts['number']}/files)"
+    if facts["size"] is None:
+        return f"Too large to count here. {link}"
+    files, added, removed = facts["size"]
+    files += len(facts["not_shown"])
+    return f"{files} file{'s' * (files != 1)}, {added} line{'s' * (added != 1)} added, {removed} removed. {link}"
+
+
+def author(facts):
+    return f"{escape(facts['author'], 100)}{' (first contribution)' if facts['first_time'] else ''}"
+
+
 def table(verdict, reason, action, facts, brief, findings):
     serious = [item for item in findings if item["severity"] in SERIOUS]
     rows = []
     if verdict == UNCHECKED:
         rows.append(("Why", f"{reason[0].upper()}{reason[1:]}."))
+    if facts and facts["outside"]:
+        rows += [("From", author(facts)), ("Size", size(facts))]
     if facts and (brief or verdict != UNCHECKED):
         rows.append(("What changes", sentence(brief["what"]) if brief else "Not available."))
-    if facts and (serious or facts["protected"]):
+    if facts and (serious or facts["protected"] or facts["outside"]):
         worst = min((SEVERITIES.index(item["severity"]) for item in findings), default=None)
         risk = "Not known" if verdict == UNCHECKED else "None found" if worst is None else SEVERITIES[worst].capitalize()
         checks = [f"{sentence(item['text'])} ({link(facts, item['path'], item['line'])})" for item in brief["check"]] if brief else []
-        if verdict == DECIDE:
+        if verdict == DECIDE and facts["owner_files"]:
             checks.insert(0, f"Files that need your approval: {file_list(facts['owner_files'])}")
+        if verdict == DECIDE and facts["outside"]:
+            checks.insert(0, "Someone else wrote this change, so it needs your approval.")
         worst_case = sentence(brief["worst_case"]) if brief else ""
         rows.append(("Risk", risk))
         if worst_case or verdict != UNCHECKED:
@@ -265,7 +282,7 @@ def render(verdict, reason, action, facts, brief, findings, dismissed):
     lines.append(f"- **Why this verdict:** {reason}")
     if facts:
         lines += [
-            f"- **Author:** {escape(facts['author'], 100)}{' (first contribution)' if facts['first_time'] else ''}",
+            f"- **Author:** {author(facts)}",
             f"- **Protected files:** {file_list(facts['protected_files']) or 'none'}",
             f"- **Workflow scanner:** {facts['scan']}",
             f"- **Commit reviewed:** `{facts['head']}`",

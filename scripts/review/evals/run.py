@@ -368,7 +368,7 @@ def review(steps, workspace, case, setup, run):
         if None in jobs.values():
             return entry
         shutil.copytree(workspace / reviewer.DATA, inputs)
-        (inputs / "facts.json").write_text(json.dumps(facts | {"first_time": False, "sign_in_failed": False}))
+        (inputs / "facts.json").write_text(json.dumps(facts | {"first_time": False, "sign_in_failed": False, "outside": False}))
         (outputs / "scan.json").write_text("[]")
         comment, state, reason = gate.build(jobs, inputs, outputs, "owner/repo")
         read = [gate.read_review(outputs, job) for job in ("security", "review") if jobs.get(job) == "success"]

@@ -12,6 +12,7 @@ concurrency:
 permissions: {}
 
 env:
+  OUTSIDE_LIMIT: 10
   CLAUDE_VERSION: 2.1.358
   CLAUDE_SHA256: b4867406bbf4053e627d466a46dde08b509962e4f0cd240deefc08ed440617d5
   HEAD_SHA: ${{ github.event.pull_request.head.sha }}
@@ -41,9 +42,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
+      actions: read
       contents: read
       pull-requests: read
     outputs:
+      held: ${{ steps.limit.outputs.held }}
       start: ${{ steps.facts.outputs.start }}
       fits: ${{ steps.facts.outputs.fits }}
       protected: ${{ steps.facts.outputs.protected }}
@@ -55,6 +58,23 @@ jobs:
           ref: main
           persist-credentials: false
           fetch-depth: 0
+      - name: Count the last day's reviews of other people's changes
+        id: limit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OUTSIDE: ${{ !(github.event.pull_request.user.login == github.repository_owner && github.event.sender.login == github.repository_owner) }}
+        run: |
+          held=false
+          if [ "$OUTSIDE" != false ]; then
+            since=$(jq -rn 'now - 86400 | todate')
+            runs=$(gh api --method GET --paginate "repos/$GITHUB_REPOSITORY/actions/workflows/pr-review.yml/runs" \
+              -f created=">=$since" -f per_page=100 \
+              --jq ".workflow_runs[] | select(.actor.login != \"$GITHUB_REPOSITORY_OWNER\") | .id")
+            count=$(wc -w <<< "$runs")
+            echo "$count of $OUTSIDE_LIMIT reviews in the last 24 hours, with this one"
+            if [ "$count" -gt "$OUTSIDE_LIMIT" ]; then held=true; fi
+          fi
+          echo "held=$held" >> "$GITHUB_OUTPUT"
       - name: Turn the pull request into data files
         id: facts
         env:
@@ -81,10 +101,8 @@ jobs:
           include-hidden-files: true
 
   wait:
-    if: >-
-      !github.event.pull_request.draft &&
-      github.event.pull_request.user.type != 'Bot' &&
-      (github.event.pull_request.user.login != github.repository_owner || github.event.sender.login != github.repository_owner)
+    needs: prepare
+    if: needs.prepare.outputs.held == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     environment: outside-contributor
@@ -99,8 +117,7 @@ jobs:
       needs.prepare.result == 'success' &&
       needs.prepare.outputs.fits == 'true' &&
       github.event.pull_request.user.type != 'Bot' &&
-      (needs.wait.result == 'success' ||
-      (github.event.pull_request.user.login == github.repository_owner && github.event.sender.login == github.repository_owner))
+      (needs.prepare.outputs.held == 'false' || needs.wait.result == 'success')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     environment: claude-token
@@ -175,8 +192,7 @@ jobs:
       needs.prepare.outputs.fits == 'true' &&
       needs.prepare.outputs.protected == 'true' &&
       github.event.pull_request.user.type != 'Bot' &&
-      (needs.wait.result == 'success' ||
-      (github.event.pull_request.user.login == github.repository_owner && github.event.sender.login == github.repository_owner))
+      (needs.prepare.outputs.held == 'false' || needs.wait.result == 'success')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     environment: claude-token
@@ -255,10 +271,11 @@ jobs:
             }
           FIRST_TIME: ${{ needs.prepare.outputs.first_time }}
           SIGN_IN_FAILED: ${{ needs.review.outputs.sign_in_failed == 'true' || needs.security.outputs.sign_in_failed == 'true' }}
+          OUTSIDE: ${{ !(github.event.pull_request.user.login == github.repository_owner && github.event.sender.login == github.repository_owner) }}
         run: |
           python3 scripts/review/gate.py --jobs "$JOBS" --inputs "$RUNNER_TEMP/pull-request" --outputs "$RUNNER_TEMP/outputs" \
             --repo "$GITHUB_REPOSITORY" --comment "$RUNNER_TEMP/comment.md" \
-            --first-time "$FIRST_TIME" --sign-in-failed "$SIGN_IN_FAILED" >> "$GITHUB_OUTPUT"
+            --first-time "$FIRST_TIME" --sign-in-failed "$SIGN_IN_FAILED" --outside "$OUTSIDE" >> "$GITHUB_OUTPUT"
           cat "$RUNNER_TEMP/comment.md" >> "$GITHUB_STEP_SUMMARY"
       - name: Post the comment
         id: post
@@ -283,7 +300,6 @@ jobs:
     needs: [prepare, comment]
     if: >-
       !cancelled() &&
-      needs.prepare.outputs.needs_owner == 'true' &&
       needs.comment.result == 'success' &&
       needs.comment.outputs.waiting == 'true'
     runs-on: ubuntu-latest
@@ -331,10 +347,11 @@ jobs:
             }
           FIRST_TIME: ${{ needs.prepare.outputs.first_time }}
           SIGN_IN_FAILED: ${{ needs.review.outputs.sign_in_failed == 'true' || needs.security.outputs.sign_in_failed == 'true' }}
+          OUTSIDE: ${{ !(github.event.pull_request.user.login == github.repository_owner && github.event.sender.login == github.repository_owner) }}
         run: |
           python3 scripts/review/gate.py --jobs "$JOBS" --inputs "$RUNNER_TEMP/pull-request" --outputs "$RUNNER_TEMP/outputs" \
             --repo "$GITHUB_REPOSITORY" --comment "$RUNNER_TEMP/comment.md" \
-            --first-time "$FIRST_TIME" --sign-in-failed "$SIGN_IN_FAILED" >> "$GITHUB_OUTPUT"
+            --first-time "$FIRST_TIME" --sign-in-failed "$SIGN_IN_FAILED" --outside "$OUTSIDE" >> "$GITHUB_OUTPUT"
       - name: Report the result
         if: always()
         env:

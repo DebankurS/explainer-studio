@@ -22,7 +22,7 @@ from inputs import COMMIT, needs_owner
 ALLOWED_RULE = ("dangerous-triggers", "pull_request_target is almost always used insecurely")
 ALLOWED_FILES = (".github/workflows/pr-review.yml", ".github/workflows/agent-docs.yml")
 SCAN_SEVERITIES = {"Informational": "low", "Low": "low", "Medium": "medium", "High": "high"}
-FLAGS = ("protected", "needs_owner", "too_large", "protected_too_large", "first_time", "sign_in_failed")
+FLAGS = ("protected", "needs_owner", "too_large", "protected_too_large", "first_time", "sign_in_failed", "outside")
 NOT_SHOWN = re.compile(r'Content not shown: binary image or font ("(?:[^"\\]|\\.)*"), old: ')
 BLOCKING = "GitHub is blocking this merge."
 
@@ -91,7 +91,7 @@ def judge(jobs, facts, findings):
         if results.get(name) != "success":
             problem = UNUSABLE if results.get(name) == "unreadable" else "didn't finish successfully"
             return UNCHECKED, f"{JOB_NAMES[name]} {problem}", rerun
-    if facts["needs_owner"] and results.get("approval") != "success":
+    if (facts["needs_owner"] or facts["outside"]) and results.get("approval") != "success":
         return DECIDE, WAITING, "Check the items above. Approve only if you're happy with each one."
     return CLEAR, "every needed check passed", "You can merge once the other checks pass."
 
@@ -113,6 +113,20 @@ def read_not_shown(path):
     return names
 
 
+def read_size(path):
+    files = added = removed = 0
+    in_hunk = False
+    for line in path.read_text(encoding="utf-8").split("\n"):
+        if line.startswith("diff --git "):
+            files, in_hunk = files + 1, False
+        elif line.startswith("@@ "):
+            in_hunk = True
+        elif in_hunk:
+            added += line.startswith("+")
+            removed += line.startswith("-")
+    return files, added, removed
+
+
 def read_facts(folder, repo, extra):
     facts = load_json((folder / "facts.json").read_bytes())
     if type(facts) is dict:
@@ -122,10 +136,14 @@ def read_facts(folder, repo, extra):
     author = pull.get("author") if type(pull) is dict else None
     if type(author) is not str or not plain(author):
         raise ValueError("the author is missing")
+    if type(pull.get("number")) is not int:
+        raise ValueError("the pull request's number is missing")
     owned = [path for path in facts["protected_files"] if needs_owner(path)]
     others = [path for path in facts["protected_files"] if not needs_owner(path)]
     not_shown = [] if facts["too_large"] else read_not_shown(folder / "diff.patch")
-    return facts | {"author": author, "protected_files": owned + others, "owner_files": owned, "not_shown": not_shown, "repo": repo}
+    size = None if facts["too_large"] else read_size(folder / "diff.patch")
+    known = {"author": author, "number": pull["number"], "size": size, "not_shown": not_shown, "repo": repo}
+    return facts | known | {"protected_files": owned + others, "owner_files": owned}
 
 
 def read_review(folder, name):
@@ -194,6 +212,7 @@ def main():
     parser.add_argument("--comment", required=True, type=Path)
     parser.add_argument("--first-time")
     parser.add_argument("--sign-in-failed")
+    parser.add_argument("--outside")
     args = parser.parse_args()
     if not re.fullmatch(r"[A-Za-z0-9-]+/[A-Za-z0-9._-]+", args.repo):
         raise SystemExit("--repo must look like OWNER/NAME")
@@ -202,6 +221,7 @@ def main():
     except ValueError:
         jobs = {}
     extra = {"first_time": args.first_time == "true", "sign_in_failed": args.sign_in_failed == "true"}
+    extra["outside"] = args.outside != "false"
     comment, state, reason = build(jobs, args.inputs, args.outputs, args.repo, extra)
     args.comment.write_text(comment, encoding="utf-8")
     print(f"state={state}\nreason={reason}\nwaiting={'true' if reason == WAITING else 'false'}")
