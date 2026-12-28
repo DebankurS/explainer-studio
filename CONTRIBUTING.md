@@ -26,7 +26,7 @@ You don't need a GPU or a voice model to work on most of the project:
 
 ## Adding a visual style
 
-See [`docs/STYLES.md`](docs/STYLES.md#adding-a-new-style). In short: use `explainer.voice.tts()` for per-line audio, add a template under `templates/<style>/`, add a case to `scripts/new_video.sh`, and document it.
+See [`docs/STYLES.md`](docs/STYLES.md#adding-a-new-style). In short: use `explainer.voice.tts()` for per-line audio, add a template under `templates/<style>/`, add it to `STYLES` and `write_files()` in `explainer/new.py`, and document it.
 
 ## Adding a voice engine
 

@@ -87,7 +87,7 @@ deploy-gpu:
 
 new:
 	@[ -n "$(name)" ] || { echo "usage: make new name=<name> [style=manim|remotion|voiceover]"; exit 1; }
-	scripts/new_video.sh $(name) $(style)
+	uv run explainer new "$(name)"$(if $(style), --style "$(style)")
 
 draft:
 	@[ -n "$(video)" ] || { echo "usage: make draft video=<name> [format=landscape|vertical] [from=<line>] [to=<line>]"; exit 1; }

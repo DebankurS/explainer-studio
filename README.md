@@ -256,6 +256,7 @@ explainer/          the Python package
   voice.py          voice core: voices, narration cache, scripts, voice-over assembly (any style)
   manim_style.py    NarratedScene for the Manim style
   config.py         reads config.env; the .work/ and output/ paths
+  new.py            starts a video, for `make new`
   sheet.py          contact sheets for `make sheet`
   app.py, result.py the `explainer` command that the Makefile calls, and what it returns
   cli.py            its internal steps, such as `explainer collect | assemble`
@@ -265,7 +266,7 @@ examples/           reference sources; copy one into .work/ to build it
   attention/        transformer attention (Manim)
   hello_voiceover/  script → voice-over track
 templates/          starters used by `make new`
-scripts/            narrate.sh, new_video.sh, compute.sh (GPU job dispatcher), cleanup.sh, migrate.sh
+scripts/            narrate.sh, compute.sh (GPU job dispatcher), cleanup.sh, migrate.sh
 voice_kit/          recording sessions, clip processing, training and narration scripts
 gpu/                uv environments for the GPU host (F5-TTS, Chatterbox, Orpheus, Dia)
 docs/               STYLES.md, TECH_NOTES.md, assets

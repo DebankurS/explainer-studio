@@ -91,6 +91,7 @@ The package is installed editable through `[build-system]` hatchling in `pyproje
 | `explainer/publish.py` | voice core | a finished video's chapters, transcript and subtitles |
 | `explainer/app.py` | result | the entry point of `explainer`: public commands, their help, `--json` and exit codes; passes internal steps on to `cli.py` |
 | `explainer/result.py` | — | `Result`, what every public command returns |
+| `explainer/new.py` | config, result, npm for Remotion | starts a video, for `make new` |
 | `explainer/sheet.py` | config, result, ffmpeg | contact sheets, for `make sheet` |
 | `explainer/cli.py` | voice core | the internal steps that the Makefile and scripts call, such as `explainer collect` and `explainer assemble` |
 | `explainer/__init__.py` | — | re-exports the voice core and `NarratedScene`, both loaded on first use, so importing `explainer` loads no large package |
@@ -105,6 +106,11 @@ A line in `config.env` is `KEY=value`. The value can be in single or double quot
 - **Output:** exit code 0 is success, 1 is failure and 2 is wrong usage. `--json` prints the result as one object on standard output; anything the function prints goes to standard error. A tool it starts must not inherit standard output.
 - **Missing options:** `ask()` asks only when a person is at the keyboard and `--json` is absent. Otherwise it stops with `missing_option`.
 - **Hidden options:** options that only `make` passes, such as `--every` and `--file` of `sheet`, are accepted but left out of the help.
+
+### Starting a video (`explainer/new.py`)
+
+- The files are written to `.work/<n>-starting/` first, and `npm install` runs while they are there. They move to `.work/<n>/` only when everything worked, so a start that fails or is killed can be repeated. The next start of the same video removes what a killed one left. `-` isn't allowed in a video's name, so the folder can't be another video's. `node_modules/<n>` keeps pointing to the starting folder until the next `npm install`; nothing reads it.
+- Choices that belong to the video go in `.work/<n>/video.json`, a JSON object. `format` is `landscape` or `vertical`, and a missing file or key means landscape. Code that changes the file must keep the keys it doesn't know.
 
 ### Voice-over style (`voice.parse_script`, `voice.assemble`)
 
@@ -426,7 +432,7 @@ Each run also appends one JSON record to `.work/<n>/timings.jsonl`: `at`, `video
 
 | Folder | Contents |
 |---|---|
-| `.work/<n>/` | authored sources at the top (`baseline.md`, `narration.md`, `script.md`, the scene `.py`, Remotion's `src/`, `package.json`, `remotion.config.ts`, `tsconfig.json`) and generated files in subfolders: `voice/` (checked narration, check records, word timings, `index.json`, `lines.json`, `retakes.json`, `pending.json`), `media/` (Manim), `public/` (Remotion), `sheets/`; plus `draft.mp4` (Remotion), `finish.log` and `timings.jsonl` |
+| `.work/<n>/` | authored sources at the top (`baseline.md`, `narration.md`, `video.json`, `script.md`, the scene `.py`, Remotion's `src/`, `package.json`, `remotion.config.ts`, `tsconfig.json`) and generated files in subfolders: `voice/` (checked narration, check records, word timings, `index.json`, `lines.json`, `retakes.json`, `pending.json`), `media/` (Manim), `public/` (Remotion), `sheets/`; plus `draft.mp4` (Remotion), `finish.log` and `timings.jsonl` |
 | `output/` | `<n>.mp4` from `make render`, with `<n>.chapters.txt`, `<n>.transcript.txt` and `<n>.srt`; `<n>/` from `make voiceover` on a voice-over video |
 
 - **Cleanup after a final render** (`scripts/cleanup.sh`): `make render` (local or `where=remote`), `make voiceover` on a voice-over video (no `package.json`), and `make finish` through them, delete `.work/<n>/` as their last step, so a failed render stops `make` before it. The script accepts only a plain folder name (letters, digits, `_` and `-`), refuses symlinks, and first checks that the render's own output, such as `output/<n>.vertical.mp4` (or `output/<n>/voiceover.wav`), exists and isn't empty. It then removes the now-empty `.work/`. `keep=1` skips it. `make draft`, `make narrate`, `make studio`, `make redo` and a Remotion video's `make voiceover` never delete. `make finish` writes `.work/<n>/finish.log`, so a successful video's log goes with its folder and a failed one's stays. `make sheet` writes to `.work/<n>/sheets/`, or to `$TMPDIR/explainer-sheets/<n>/` once that folder is gone.
