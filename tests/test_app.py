@@ -178,9 +178,8 @@ def test_a_crash_is_still_one_result(capsys, sheet, error, reason):
     ("argv", "target"),
     [
         (["new", "topic"], "make new name=topic"),
-        (["draft", "topic"], "make draft video=topic"),
         (["finish", "one", "two"], 'make finish video="one two"'),
-        (["draft"], "make draft video=<name>"),
+        (["finish"], "make finish video=<name>"),
     ],
 )
 def test_commands_that_are_not_ready_name_the_make_target(capsys, argv, target):

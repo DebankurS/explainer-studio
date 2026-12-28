@@ -35,7 +35,7 @@ make render video=my_topic
 ```
 
 - `make new` scaffolds `.work/my_topic/my_topic.py`, a `NarratedScene` subclass.
-- `make draft` renders a silent 480p preview using estimated line lengths, into `.work/my_topic/media/`.
+- `make draft` renders a 480p preview into `.work/my_topic/media/`. Lines without audio are silent and get an estimated length. It also lists names with no pronunciation entry.
 - `make draft video=my_topic from=12 to=15` drafts only those narration lines, counting `self.vo()` calls from 1 (`to=` defaults to `from=`). The draft is silent.
 - `make narrate` generates, trims, and verifies your voice for every `self.vo()` line.
 - `make render` stops and names any line without checked audio. Otherwise it produces the final 1080p video with the narration in `output/my_topic.mp4`, writes its [chapters, transcript and subtitles](#chapters-transcript-and-subtitles) next to it, then deletes `.work/my_topic/` (`keep=1` keeps it); add `where=remote` to render on the GPU host (see the README).
@@ -54,9 +54,9 @@ Each `vo()` block also checks the layout: text outside the safe area (0.5 units 
 
 ```bash
 make new name=my_topic style=remotion
-make voiceover video=my_topic
 make studio video=my_topic
 make draft video=my_topic
+make voiceover video=my_topic
 make render video=my_topic
 ```
 
@@ -64,7 +64,8 @@ make render video=my_topic
 - `make voiceover` narrates `script.md` as in the voice-over style and writes `voiceover.wav`, `timeline.json`, `subtitles.srt` and `captions.json`, plus the bundled fonts, into `.work/my_topic/public/`, the project's public folder (`--public-dir`). Put your own images in `src/` and import them.
 - The `Video` composition loads `timeline.json` in `calculateMetadata`, sets its length from the narration, and places one `<Sequence>` per line. `src/scenes.tsx` maps a phrase from a line to the component that draws it; other lines get a word-by-word title. Scene props carry the line with times relative to the scene, and `cue(line, "word", fps)` returns a word's frame.
 - `asks(["first option", "second option"])` from `src/Question.tsx` makes a scene that shows its line as a question with lettered options. Put `[pause 3]` after the line in `script.md` to leave time to think. A project made before version 0.21.0 needs `src/Question.tsx` from `templates/remotion/`.
-- `make studio` runs Remotion Studio; `make draft` renders at quarter size to `.work/my_topic/draft.mp4` (`from=12 to=15` drafts only those narration lines, with their audio); `make render` writes `output/my_topic.mp4` with its [chapters, transcript and subtitles](#chapters-transcript-and-subtitles), then deletes `.work/my_topic/` (`keep=1` keeps it; add `where=remote` to render on the GPU host).
+- `make studio` runs Remotion Studio; `make draft` renders at quarter size to `.work/my_topic/draft.mp4`. Both work before `make voiceover`: they write the files above from the audio that exists, with silence and an estimated length for every other line. `make render` refuses estimated lines. `make draft video=my_topic from=12 to=15` drafts only those narration lines, with their audio.
+- `make render` writes `output/my_topic.mp4` with its [chapters, transcript and subtitles](#chapters-transcript-and-subtitles), then deletes `.work/my_topic/` (`keep=1` keeps it; add `where=remote` to render on the GPU host).
 - Remotion's licence: free for individuals and companies of up to 3 people; bigger companies need a paid licence.
 
 ## Voice-over style
