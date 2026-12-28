@@ -21,7 +21,7 @@ The voice pipeline doesn't care how the visuals are made. Every style produces n
 
 A video's working files are temporary. When its final render succeeds (`make render`, `make voiceover` for a voice-over video, or `make finish`), `.work/<name>/` is deleted and only the result in `output/` remains, so changing a finished video means making it again. Add `keep=1` to keep the working files while you're still iterating; a failed render deletes nothing. Drafts, `make narrate`, `make studio` and a Remotion video's `make voiceover` never delete anything.
 
-Narration in `.work/<name>/voice/` is the one expensive thing to regenerate. Remotion videos share one `node_modules/` at the repo root (an npm workspace over `.work/*`). Videos in the older `videos/` and `build/` folders move over with `make migrate`, which moves their files without regenerating any narration.
+Narration in `.work/<name>/voice/` is the one expensive thing to regenerate. Remotion videos share one `node_modules/` at the repo root (an npm workspace over `.work/*`). Videos in the older `videos/` and `build/` folders move over with `make migrate`, which moves their files; narration from those versions has no record of being checked, so it's generated again the next time you narrate.
 
 `make new` also accepts a `.work/<name>/` that holds only `baseline.md` (what the viewer knows and wants) and `narration.md` (the written narration). It keeps the baseline, and for Remotion and voice-over `narration.md` becomes `script.md`.
 
@@ -38,7 +38,7 @@ make render video=my_topic
 - `make draft` renders a silent 480p preview using estimated line lengths, into `.work/my_topic/media/`.
 - `make draft video=my_topic from=12 to=15` drafts only those narration lines, counting `self.vo()` calls from 1 (`to=` defaults to `from=`). The draft is silent.
 - `make narrate` generates, trims, and verifies your voice for every `self.vo()` line.
-- `make render` produces the final 1080p video with the narration in `output/my_topic.mp4`, writes its [chapters, transcript and subtitles](#chapters-transcript-and-subtitles) next to it, then deletes `.work/my_topic/` (`keep=1` keeps it); add `where=remote` to render on the GPU host (see the README).
+- `make render` stops and names any line without checked audio. Otherwise it produces the final 1080p video with the narration in `output/my_topic.mp4`, writes its [chapters, transcript and subtitles](#chapters-transcript-and-subtitles) next to it, then deletes `.work/my_topic/` (`keep=1` keeps it); add `where=remote` to render on the GPU host (see the README).
 
 `with self.vo("…"):` plays the line while the animations inside the block run, then waits until the line ends. See `examples/attention/attention.py` for a complete example.
 
@@ -139,6 +139,6 @@ voice_dir = voice_dir_of(".work/my_topic")
 path, seconds = tts("A line of narration.", VOICE_MINE, voice_dir)
 ```
 
-- `voice_dir_of()` returns `.work/<name>/voice/`. `path` is `None` (and the line is queued in `voice_dir/pending.json`) until `scripts/narrate.sh` has generated it.
+- `voice_dir_of()` returns `.work/<name>/voice/`. `path` is `None` (and the line is queued in `voice_dir/pending.json`) until `scripts/narrate.sh` has generated it and it has passed the check. If your style renders a final video, stop when `path` is `None`, as `make render` does for Manim.
 - Either drive your visuals from per-line durations (like the Manim style), or generate the track first and read `timeline.json` (like the voice-over style).
 - Put a template under `templates/<style>/`, add a case to `scripts/new_video.sh`, and document it here.

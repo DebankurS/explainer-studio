@@ -41,7 +41,7 @@
 
 - 🎙️ **Narrates in your own voice.** A TTS model fine-tuned on a few minutes of your recordings, plus a commercially licensed alternative for published work.
 - 🧩 **Works with any visual style.** Build animations in Manim, React scenes in Remotion, or export a voice-over track with a timeline and subtitles for slides, screen recordings, web animation, or a video editor.
-- ✅ **Checks every line.** Each generated line is transcribed with Whisper and compared with the script before it's used. A line that fails gets up to two new takes automatically, and anything still failing is flagged before you render, not after.
+- ✅ **Checks every line.** Each generated line is transcribed with Whisper and compared with the script before it's used. With a GPU voice (F5 or Chatterbox), a line that fails gets up to two new takes automatically. Kokoro always makes the same audio from the same text, so a failed line stops the run and you reword it. Only lines that passed are kept, and the final render stops and names any line without checked audio.
 - ⏱️ **Times itself.** In Manim, animations wait for the narration, so editing a sentence re-times the video.
 - 📈 **Grows with you.** Record more sessions and retrain; model versions never break existing videos.
 
@@ -236,7 +236,7 @@ Two more engines, **Orpheus 3B** (LoRA fine-tuning) and **Dia 1.6B** (zero-shot 
 | `make finish video="<n> <n>" [format=vertical] [quality=4k] [where=remote] [fresh=1] [keep=1]` | narrate, verify and render several videos in one go, with progress, timings and a log per video (`.work/<n>/finish.log`, kept when a video fails) |
 | `make studio video=<n>` | live Remotion Studio preview |
 | `make sheet video=<n> [every=5]` | contact sheets of the newest render or draft (in `.work/<n>/sheets/`, or a temporary folder once the working files are gone), plus its duration and audio |
-| `make migrate [video=<n>]` | move videos from the older `videos/` and `build/` folders into `.work/` and `output/`, without regenerating narration |
+| `make migrate [video=<n>]` | move videos from the older `videos/` and `build/` folders into `.work/` and `output/`; narration that has no record of being checked is made again the next time you narrate |
 | `make redo video=<n> match="<phrase>"` | new take (new seed) of just the lines containing the phrase; both styles |
 | `make narrate video=<n> fresh=1` | regenerate every line |
 | `make names video=<n>` | list names in the script with no pronunciation entry, without narrating (the agent fills these in) |
@@ -255,7 +255,10 @@ Two more engines, **Orpheus 3B** (LoRA fine-tuning) and **Dia 1.6B** (zero-shot 
 explainer/          the Python package
   voice.py          voice core: voices, narration cache, scripts, voice-over assembly (any style)
   manim_style.py    NarratedScene for the Manim style
-  cli.py            `explainer collect | assemble`
+  config.py         reads config.env; the .work/ and output/ paths
+  sheet.py          contact sheets for `make sheet`
+  app.py, result.py the `explainer` command that the Makefile calls, and what it returns
+  cli.py            its internal steps, such as `explainer collect | assemble`
 .work/              hidden working folder per video while you make it: script, scene code, narration, drafts, logs (git-ignored)
 output/             finished videos, <name>.mp4, and voice-over tracks, <name>/ (git-ignored)
 examples/           reference sources; copy one into .work/ to build it
@@ -272,7 +275,7 @@ tsconfig.json       lets Remotion, run from the repo root, compile each video's 
 
 Each video's working files live in `.work/<n>/` only until its final render succeeds; then that folder is deleted and only `output/` remains, so changing a finished video means making it again. `keep=1` on `make render`, `make voiceover` or `make finish` keeps them; a failed render deletes nothing.
 
-Videos made with 0.7.x live in `videos/<n>/` and `build/<n>/`, and older ones kept everything (narration, `media/`, `out/`, `public/`, `node_modules/`) in `videos/<n>/`. Run `make migrate` once to move them into `.work/<n>/` and `output/`; it moves files without regenerating narration, skips anything whose destination already exists, removes the emptied `videos/` and `build/`, and reinstalls the shared `node_modules/` for Remotion videos, moving each video's own copy to the Trash (macOS) or deleting it (elsewhere).
+Videos made with 0.7.x live in `videos/<n>/` and `build/<n>/`, and older ones kept everything (narration, `media/`, `out/`, `public/`, `node_modules/`) in `videos/<n>/`. Run `make migrate` once to move them into `.work/<n>/` and `output/`; it moves files, skips anything whose destination already exists, removes the emptied `videos/` and `build/`, and reinstalls the shared `node_modules/` for Remotion videos, moving each video's own copy to the Trash (macOS) or deleting it (elsewhere). Those versions kept no record of which lines passed the check, so the next `make narrate` or `make voiceover` generates the narration again, once.
 
 To build an example, copy it into `.work/` and narrate and render it with whatever voice you have set up:
 

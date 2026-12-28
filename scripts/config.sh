@@ -2,20 +2,8 @@ REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 export PYTHONDONTWRITEBYTECODE=1
 command -v uv > /dev/null || { echo "uv is required: https://docs.astral.sh/uv/getting-started/installation/" >&2; exit 1; }
 if [[ -f "$REPO/config.env" ]]; then
-  DQ='^"([^"]*)"[[:space:]]*(#.*)?$'
-  SQ="^'([^']*)'[[:space:]]*(#.*)?\$"
-  while IFS='=' read -r key value; do
-    [[ -z "$key" || "$key" == \#* ]] && continue
-    value="${value#"${value%%[![:space:]]*}"}"
-    if [[ "$value" =~ $DQ || "$value" =~ $SQ ]]; then
-      value="${BASH_REMATCH[1]}"
-    else
-      [[ "$value" == \#* ]] && value=""
-      value="${value%%[[:space:]]#*}"
-      value="${value%"${value##*[![:space:]]}"}"
-    fi
-    [[ -n "${!key:-}" ]] || export "$key=$value"
-  done < "$REPO/config.env"
+  settings="$(uv run --project "$REPO" python -m explainer.config "$REPO/config.env")" || { echo "couldn't read config.env" >&2; exit 1; }
+  eval "$settings"
 fi
 progress_bars() {
   awk '
