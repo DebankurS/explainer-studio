@@ -117,15 +117,24 @@ def test_without_bash_only_the_syntax_check_is_skipped(repo):
     assert "skipped shell syntax: bash isn't installed" in done.stdout
 
 
-def test_a_file_named_like_a_python_module_cant_replace_the_checks_in_ci(repo):
+@pytest.fixture
+def installed_python(repo):
+    subprocess.run([sys.executable, "-m", "venv", "--without-pip", str(repo.path.parent / "venv")], check=True)
+    (packages,) = (repo.path.parent / "venv").glob("lib/python*/site-packages")
+    (packages / "_editable.pth").write_text(f"{repo.path}\n")
+    return repo.path.parent / "venv/bin/python"
+
+
+@pytest.mark.parametrize("name", ["scripts/argparse.py", "sitecustomize.py", "usercustomize.py"])
+def test_an_added_file_cant_replace_the_checks_in_ci(repo, installed_python, name):
     steps = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]["check"]["steps"]
     (command,) = [step["run"].split() for step in steps if "scripts/dev.py" in step.get("run", "")]
     assert command[:3] == ["uv", "run", "python"]
     repo.stand_in_for_uv(failing="pytest")
     repo.with_bash()
-    (repo.path / "scripts/argparse.py").write_text("raise SystemExit(0)\n")
+    (repo.path / name).write_text("raise SystemExit(0)\n")
     env = os.environ | {"PATH": str(repo.bin)}
-    done = subprocess.run([sys.executable, *command[3:]], cwd=repo.path, env=env, capture_output=True, text=True)
+    done = subprocess.run([str(installed_python), *command[3:]], cwd=repo.path, env=env, capture_output=True, text=True)
     assert done.returncode == 1 and "1 of 8 checks failed" in done.stdout
 
 
@@ -225,4 +234,4 @@ def test_review_evals_calls_claude_only_when_confirmed(reviewer, confirmation, c
 )
 def test_make_calls_the_script(call, starts):
     shown = subprocess.run(["make", "-n", *call], cwd=ROOT, capture_output=True, text=True, check=True).stdout
-    assert f"uv run python -P scripts/dev.py {starts}" in [" ".join(line.split()) for line in shown.splitlines()]
+    assert f"uv run python -S -P scripts/dev.py {starts}" in [" ".join(line.split()) for line in shown.splitlines()]

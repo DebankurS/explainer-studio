@@ -162,10 +162,10 @@ lint:
 	uv run ruff check .
 
 format:
-	uv run python -P scripts/dev.py format
+	uv run python -S -P scripts/dev.py format
 
 check:
-	uv run python -P scripts/dev.py check
+	uv run python -S -P scripts/dev.py check
 	@$(COMPUTE_SH) info
 	@if grep -qi microsoft /proc/version 2>/dev/null; then \
 		gpu=$$(PATH="$$PATH:/usr/lib/wsl/lib" nvidia-smi --query-gpu=name,driver_version,memory.total --format=csv,noheader 2>/dev/null | head -1); \
@@ -174,7 +174,7 @@ check:
 	fi
 
 review-evals:
-	@uv run python -P scripts/dev.py review-evals $(foreach option,model check effort set case runs grades,$(if $($(option)),--$(option) "$($(option))",)) $(if $(filter command,$(origin confirm)),$(if $(filter 1,$(confirm)),--confirm,),)
+	@uv run python -S -P scripts/dev.py review-evals $(foreach option,model check effort set case runs grades,$(if $($(option)),--$(option) "$($(option))",)) $(if $(filter command,$(origin confirm)),$(if $(filter 1,$(confirm)),--confirm,),)
 
 train:
 	$(NEED_VERSION)
@@ -202,7 +202,7 @@ migrate:
 
 bump:
 	@[ -n "$(part)$(version)" ] || { echo "usage: make bump part=patch|minor|major (or version=X.Y.Z)"; exit 1; }
-	uv run python -P scripts/dev.py bump $(or $(version),$(part))
+	uv run python -S -P scripts/dev.py bump $(or $(version),$(part))
 
 redo:
 	@[ -n "$(video)" ] && [ -n "$(match)" ] || { echo "usage: make redo video=<name> match=\"<phrase>\" [publish=1]"; exit 1; }
