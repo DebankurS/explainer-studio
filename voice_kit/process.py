@@ -170,12 +170,18 @@ def denoise_once(src, partial):
         subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(src), "-c:a", "pcm_f32le", str(f32)], check=True)
         try:
             subprocess.run([str(DEEP_FILTER), "-D", "-o", str(Path(tmp) / "out"), str(f32)], check=True, capture_output=True)
-        except subprocess.CalledProcessError as e:
-            reason = e.stderr.decode(errors="replace").strip() or f"deep-filter printed nothing and exited with code {e.returncode}"
-            raise SystemExit(f"{src.parent.name}/{src.name}: couldn't be denoised: {reason}") from e
+        except FileNotFoundError as e:
+            raise SystemExit("the denoiser isn't installed; run: make models training=1") from e
         subprocess.run(
             ["ffmpeg", "-v", "error", "-y", "-i", str(Path(tmp) / "out" / src.name), "-c:a", "pcm_s24le", str(partial)], check=True
         )
+
+
+def deep_filter_failure(error):
+    printed = error.stderr.decode(errors="replace").strip()
+    if printed:
+        return f"deep-filter exited with code {error.returncode}: {printed}"
+    return f"deep-filter printed nothing and exited with code {error.returncode}"
 
 
 def denoise(src, dst):
@@ -185,7 +191,15 @@ def denoise(src, dst):
     dst.parent.mkdir(parents=True, exist_ok=True)
     for _ in range(DENOISE_ATTEMPTS):
         recording = file_stat(src)
-        denoise_once(src, partial)
+        try:
+            denoise_once(src, partial)
+        except subprocess.CalledProcessError as e:
+            partial.unlink(missing_ok=True)
+            if file_stat(src) != recording:
+                continue
+            if e.cmd[0] != str(DEEP_FILTER):
+                raise
+            raise SystemExit(f"{src.parent.name}/{src.name}: couldn't be denoised: {deep_filter_failure(e)}") from e
         if file_stat(src) == recording:
             os.replace(partial, dst)
             write_atomic(source_record(dst), json.dumps({"recording": recording, "cleaned": file_stat(dst)}))
@@ -323,12 +337,16 @@ def load_cache(session):
     return cache if complete and all(isinstance(d, dict) for d in dicts) else None
 
 
+def clips_match(cache):
+    return all(file_stat(CLIPS / name) == stat for name, stat in cache["clips"].items())
+
+
 def unchanged(session, cache, key):
     return (
         cache["key"] == key
         and all(file_stat(CLEANED / session.name / name) == stat for name, stat in cache["cleaned"].items())
         and all(made_from(CLEANED / session.name / name, file_stat(session / name)) for name in cache["cleaned"])
-        and all(file_stat(CLIPS / name) == stat for name, stat in cache["clips"].items())
+        and clips_match(cache)
     )
 
 
@@ -414,22 +432,53 @@ def write_manifest(rows, columns=COLUMNS):
     write_atomic(CLIPS / "manifest.csv", out.getvalue())
 
 
-def drop_from_manifest(names):
-    path = CLIPS / "manifest.csv"
-    if not path.exists():
-        return
+def read_manifest():
     try:
-        with open(path, encoding="utf-8", newline="") as f:
+        with open(CLIPS / "manifest.csv", encoding="utf-8", newline="") as f:
             reader = csv.DictReader(f)
-            rows, columns = list(reader), reader.fieldnames
-    except (UnicodeDecodeError, csv.Error):
+            return list(reader), reader.fieldnames or []
+    except (FileNotFoundError, UnicodeDecodeError, csv.Error):
+        return None
+
+
+def set_aside_unreadable_manifest():
+    path = CLIPS / "manifest.csv"
+    if path.exists() and read_manifest() is None:
         aside = path.with_name("manifest.unreadable.csv")
         os.replace(path, aside)
         print(f"warning: couldn't read manifest.csv, so it's now {aside.name} and a new one is being written")
-        return
+
+
+def drop_from_manifest(names):
+    set_aside_unreadable_manifest()
+    rows, columns = read_manifest() or ([], [])
     kept = [row for row in rows if row.get("file") not in names]
     if len(kept) < len(rows):
         write_manifest(kept, columns)
+
+
+def cached_rows(session):
+    cache = load_cache(session)
+    return cache["rows"] if cache and clips_match(cache) else []
+
+
+def known_rows(sessions):
+    rows, columns = read_manifest() or ([], [])
+    if "session" not in columns:
+        return {session.name: cached_rows(session) for session in sessions}
+    return {session.name: [row for row in rows if row["session"] == session.name] for session in sessions}
+
+
+def manifest_cells(rows):
+    return [["" if row.get(column) is None else str(row.get(column)) for column in COLUMNS] for row in rows]
+
+
+def save_known_rows(known):
+    set_aside_unreadable_manifest()
+    saved, _ = read_manifest() or ([], [])
+    rows = list(itertools.chain.from_iterable(known.values()))
+    if manifest_cells(rows) != manifest_cells(row for row in saved if row.get("session") in known):
+        write_manifest(rows)
 
 
 def retire_clip(session, name):
@@ -440,16 +489,19 @@ def retire_clip(session, name):
     shutil.move(CLIPS / name, next(retired / n for n in names if not (retired / n).exists()))
 
 
-def replace_clips(session, cache, clips):
+def replace_clips(session, cache, clips, known):
     old = {name for name, stat in (cache["clips"] if cache else {}).items() if name not in clips and file_stat(CLIPS / name) == stat}
-    drop_from_manifest(old | set(clips))
+    replaced = old | set(clips)
+    for name, rows in known.items():
+        known[name] = [row for row in rows if row.get("file") not in replaced]
+    drop_from_manifest(replaced)
     for name in sorted(old):
         retire_clip(session, name)
     for name, clip in clips.items():
         shutil.move(clip, CLIPS / name)
 
 
-def build_session(session, key, cache):
+def build_session(session, key, cache, known):
     folder = CLEANED / session.name
     parts = [(src, sentences) for src, sentences in scripted_parts(session) if src.exists()]
     parts += [(src, None) for src in sorted(session.glob("freetalk*.wav")) if not src.stem.endswith(".prev")]
@@ -467,7 +519,7 @@ def build_session(session, key, cache):
             jobs += free_jobs(session, dst, audio, sr, heard) if sentences is None else scripted_jobs(session, dst, sentences, heard)
         verify_takes(jobs, takes)
         rows = [{column: row[column] for column in COLUMNS} for row in (job_row(session, job) for job in jobs)]
-        replace_clips(session, cache, {row["file"]: job["clip"] for job, row in zip(jobs, rows) if row["file"]})
+        replace_clips(session, cache, {row["file"]: job["clip"] for job, row in zip(jobs, rows) if row["file"]}, known)
     finally:
         shutil.rmtree(takes, ignore_errors=True)
     result = dict(
@@ -489,6 +541,26 @@ def warn_shared_prefixes(sessions):
             )
 
 
+def process_sessions(sessions, code, fresh, known):
+    rows = []
+    for session in sessions:
+        for src, _ in scripted_parts(session):
+            if not src.exists():
+                print(f"{session.name}/{src.name}: not recorded yet")
+        key = session_key(session, code)
+        cache = load_cache(session)
+        if cache and not fresh and unchanged(session, cache, key):
+            count = sum(1 for row in cache["rows"] if row["file"])
+            clips, them = ("clip", "it") if count == 1 else ("clips", "them")
+            print(f"{session.name}: unchanged, {count} {clips} reused (fresh=1 rebuilds {them})")
+            known[session.name] = cache["rows"]
+        else:
+            known[session.name] = build_session(session, key, cache, known)
+            save_known_rows(known)
+        rows += known[session.name]
+    return rows
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Turn recording sessions into verified training clips")
     parser.add_argument("--fresh", action="store_true", help="rebuild every session, even unchanged ones")
@@ -497,20 +569,12 @@ def main(argv=None):
     sessions = sorted(p for p in SESSIONS.iterdir() if p.is_dir())
     warn_shared_prefixes(sessions)
     code = code_hash()
-    rows = []
-    for session in sessions:
-        for src, _ in scripted_parts(session):
-            if not src.exists():
-                print(f"{session.name}/{src.name}: not recorded yet")
-        key = session_key(session, code)
-        cache = load_cache(session)
-        if cache and not args.fresh and unchanged(session, cache, key):
-            count = sum(1 for row in cache["rows"] if row["file"])
-            clips, them = ("clip", "it") if count == 1 else ("clips", "them")
-            print(f"{session.name}: unchanged, {count} {clips} reused (fresh=1 rebuilds {them})")
-            rows += cache["rows"]
-            continue
-        rows += build_session(session, key, cache)
+    known = known_rows(sessions)
+    try:
+        rows = process_sessions(sessions, code, args.fresh, known)
+    except BaseException:
+        save_known_rows(known)
+        raise
     if not rows:
         print("no clips found")
         return 0
