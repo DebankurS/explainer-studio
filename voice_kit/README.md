@@ -34,13 +34,18 @@ voice_kit/
   models/             ggml-large-v3-turbo.bin (Whisper)                  (download, git-ignored)
   tools/deep-filter   DeepFilterNet3 binary                              (download, git-ignored)
   process.py          sessions → clips (local machine)
-  verify.py           checks generated narration against its text with Whisper (where it was generated)
-  transcribe.py       transcribes a narration batch once, caching <key>.whisper.json in voice/ (where it was generated)
+  verify.py           checks generated narration against its text with Whisper and records the lines that pass (where it was generated)
+  accept.py           moves the lines that passed into the video's voice/ folder (local machine)
+  transcribe.py       transcribes a narration batch once, caching <key>.whisper.json beside each wav (where it was generated)
   trim_leak.py        cuts the reference leak from the start of F5 output (where it was generated)
   check_pending.sh    transcription, trim, word timings and verification for a batch (GPU host)
   train.sh            builds a dataset and starts fine-tuning version vK (GPU host)
+  training.py         picks the training clips, writes the run record, starts F5 with a fixed seed (GPU host)
+  heldout.txt         sentences never trained on; heldout.py splits the clips by them
+  downloads.py        every model download, with its pinned version and checksum
+  f5_model.py         loads F5 with the pinned base model and vocoder (GPU host)
   export_trained.py   makes an F5 checkpoint usable for inference (GPU host)
-  eval_ckpts.py       scores checkpoints; score_dir.py scores any folder (GPU host)
+  eval_ckpts.py       compares checkpoints with zero-shot F5; score_dir.py scores any folder (GPU host)
   narrate.py          F5-TTS batch narration (GPU host)
   refs.py             builds reference audio from clip ids (GPU host)
   device.py           picks cuda, mps or cpu (GPU host)
@@ -152,9 +157,13 @@ make train-status version=v2
 - `make train` checks `manifest.csv` first (and notes how many clips sound boomy and from which sessions), syncs the clips and scripts, then starts fine-tuning in the background on the GPU host. Add `epochs=400` to change the length.
 - `make train-status` shows GPU usage, the latest update, and the saved checkpoints.
 
-Under the hood, `train.sh v2` builds `clips/metadata.csv` from the `OK` and `FREE` clips, prepares the dataset `mine_v2`, and runs F5-TTS fine-tuning: 300 epochs by default, learning rate 1e-5, a checkpoint every 300 updates. On a 16 GB RTX 50-series GPU, 4.6 minutes of data trains at about 2 updates per second, about 30 minutes for 3,000 updates. Training is finished when `make train-status` shows the GPU idle.
+Under the hood, `train.sh v2` builds `clips/metadata.csv` from the `OK` and `FREE` clips that aren't held out, prepares the dataset `mine_v2`, and runs F5-TTS fine-tuning: 300 epochs by default, learning rate 1e-5, a checkpoint every 300 updates. On a 16 GB RTX 50-series GPU, 4.6 minutes of data trains at about 2 updates per second, about 30 minutes for 3,000 updates. Training is finished when `make train-status` shows the GPU idle.
 
 A new version never touches the old one: checkpoints go to `ckpts/mine_v2/` on the GPU host.
+
+**Held-out sentences:** `heldout.txt` lists eight sentences from the `core` and `numbers` packs. Every clip that says one of them, in any session, stays out of training and out of the similarity reference, so `make train-eval` can judge the model on sentences it has never seen. Record at least one of those two packs. If you only use your own packs, add some of their sentences to the list before your first training run, then leave the list alone: changing it makes older versions incomparable.
+
+**Run record:** every `make train` writes `ckpts/mine_v2/run-<time>.json` before F5 starts. It holds the code commit (ending in `-dirty` if you had uncommitted changes), the hash of `uv.lock`, the seed, the F5 settings, the base model's checksum, and each training clip's id, checksum and text with one hash for the whole dataset. `existing_checkpoints` lists what was already there, so any checkpoint not in it came from this run or a later one. The record contains what you said, so keep it as private as the clips.
 
 **Cloud GPU tips:**
 - At least 16 GB of VRAM; any recent NVIDIA card works.
@@ -163,10 +172,10 @@ A new version never touches the old one: checkpoints go to `ckpts/mine_v2/` on t
 
 **Kaggle free GPUs (`COMPUTE=kaggle`, training only):**
 - Set `COMPUTE=kaggle` in `config.env` and place your own Kaggle API token at `~/.kaggle/kaggle.json` (`chmod 600`; the tool never prompts for or stores credentials). The username comes from that file; set `KAGGLE_USER` in `config.env` only if you authenticate with `KAGGLE_USERNAME` and `KAGGLE_KEY` instead. The kaggle CLI runs through `uvx` at a pinned version.
-- The kernel installs F5-TTS and downloads its vocabulary, so it needs internet access, which Kaggle only grants to phone-verified accounts (Settings > Phone verification).
-- `make deploy-gpu`, also the first step of `make train`, uploads the verified clips in `voice_kit/clips/` as a **private** Kaggle dataset and waits until Kaggle has processed it. It prints no device: the GPU is assigned when the kernel runs. `make train version=v2` then pushes a private kernel on a T4 (`--accelerator NvidiaTeslaT4`).
+- The kernel installs the same F5-TTS version as the GPU host, checked against its checksum, and downloads its vocabulary and base model, so it needs internet access, which Kaggle only grants to phone-verified accounts (Settings > Phone verification).
+- `make deploy-gpu`, also the first step of `make train`, uploads the verified clips in `voice_kit/clips/`, without the held-out ones, as a **private** Kaggle dataset and waits until Kaggle has processed it. It prints no device: the GPU is assigned when the kernel runs. `make train version=v2` then pushes a private kernel on a T4 (`--accelerator NvidiaTeslaT4`).
 - The kernel exports each checkpoint to `trained_<update>.pt` (about 0.7 GB) as soon as it's saved and deletes the 5.4 GB `model_<update>.pt`, so a run stays under Kaggle's 20 GB output limit. A default run (300 epochs) should finish in one session. If it doesn't, the kernel stops itself after 10 hours, right after saving `model_last.pt`, and running `make train version=v2` again pushes a follow-up kernel (`explainer-train-mine-v2-r2`, and so on) that attaches the previous run's output and resumes from it. This resume path hasn't been tested against a real session cap yet. The free tier gives about 30 GPU hours a week.
-- `make train-status version=v2` shows the status of each run. `make train-eval version=v2 ckpts="..."` downloads only the exported checkpoints and the vocabulary, once, then scores them locally in the `gpu/` environment: on CUDA or MPS, or slowly on the CPU.
+- `make train-status version=v2` shows the status of each run. `make train-eval version=v2 ckpts="..."` downloads only the exported checkpoints, the vocabulary and the run records, once, then scores them locally in the `gpu/` environment: on CUDA or MPS, or slowly on the CPU.
 - **Terms:** Kaggle's Terms limit use to internal, personal, non-commercial use, and your recordings are uploaded to Kaggle as a private dataset.
 
 ### 4. Pick the best checkpoint
@@ -177,17 +186,20 @@ make train-eval version=v2 ckpts="1200 1800 2400 3000" refs=02_s02+02_s05
 
 `refs` names the reference clips by id (default `s02+s05`, from session 01); pick about 8–10 s of clean, verified clips. Use the same refs in `EXPLAINER_VOICE`.
 
-This exports each checkpoint, scores it on the GPU host, and copies the samples to `voice_kit/generated/eval/mine_v2/` on your laptop.
+The reference clips can't be held-out ones. This exports each checkpoint, scores it and zero-shot F5 (the original model with the same reference) on the GPU host, and copies the samples to `voice_kit/generated/eval/mine_v2/` on your laptop.
 
 > ⚠️ **Exporting is required before using an F5 checkpoint.** F5-TTS inference loads the checkpoint's EMA weights, a slow average whose step counter is inherited from pretraining. After a short fine-tune they've barely moved (0.02%, against 0.94% for the real weights), so a raw `model_N.pt` sounds just like the original model. `export_trained.py` (run by `make train-eval`) writes the real weights to `trained_N.pt` (0.67 GB).
 
-Each checkpoint is scored on 3 test lines:
+Every voice reads each held-out sentence you have a verified recording of, with three seeds:
 
 | Score | Measures | Good |
 |---|---|---|
-| similarity | speaker-embedding similarity to your real clips | higher |
+| similarity | speaker-embedding similarity to your real clips, held-out ones excluded. The first line printed is what your own recordings of the same sentences score | higher |
+| against zero-shot | how much closer to your voice than zero-shot F5 on the same sentences and seeds, with the lowest and highest seed, and on how many samples | above zero with every seed; if the range crosses zero, the fine-tune isn't clearly better |
 | pitch spread | pitch variation in semitones | close to your real recordings' value (7.62 in the reference setup); lower sounds flat or robotic |
 | tone | low-mid (200–500 Hz) vs presence (2–8 kHz) balance in dB and verdict (`ok` / `warn` / `block`) | `ok`, close to your real clips |
+
+`results.json`, next to the samples, has every sample's scores and the run records. A checkpoint trained before held-out sentences existed has no run record, so a warning says it may have been trained on them. Similarity from before version 0.22.0 used other sentences and another reference, so don't compare it with newer scores.
 
 Then listen. The numbers only shortlist; your ear decides.
 
@@ -207,7 +219,7 @@ Delete raw checkpoints you don't need. Each `model_N.pt` is 5.4 GB; keep the exp
 |---|---|---|
 | v1 (`mine`) | session 01: 36 clips, 4.6 min, 3,000 updates | `ft3000` chosen by ear |
 
-v1 bake-off (3 test lines each):
+v1 bake-off (3 test lines each, one seed, before held-out sentences):
 
 | Voice | Similarity | Pitch spread (target 7.62) | Word accuracy |
 |---|---|---|---|

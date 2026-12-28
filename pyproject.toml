@@ -12,7 +12,7 @@ dependencies = [
 ]
 
 [project.scripts]
-explainer = "explainer.cli:main"
+explainer = "explainer.app:main"
 
 [build-system]
 requires = ["hatchling"]

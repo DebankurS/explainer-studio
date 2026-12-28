@@ -73,7 +73,7 @@ def test_check_runs_every_check_from_the_top_of_the_repo(repo):
     assert [call["args"] for call in repo.calls] == [
         ["ruff", "check", "."],
         ["ruff", "format", "--check", "."],
-        ["python", "-c", "import explainer, explainer.cli, explainer.manim_style"],
+        ["python", "-c", "import explainer, explainer.app, explainer.cli, explainer.manim_style"],
         ["shellcheck", "-S", "warning", "scripts/fine.sh", "voice_kit/fine.sh"],
         ["pytest", "-q", "tests"],
         ["python", "scripts/check_manifests.py"],

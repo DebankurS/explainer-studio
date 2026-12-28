@@ -3,6 +3,7 @@ ifeq ($(shell command -v uv),)
 $(error uv is required: https://docs.astral.sh/uv/getting-started/installation/)
 endif
 TEX := PATH="/Library/TeX/texbin:$$PATH"
+FINAL := EXPLAINER_FINAL_RENDER=1
 WORK = .work/$(video)
 SCENE_FILE = $(WORK)/$(video).py
 SCENE_CLASS = $(shell sed -n 's/^class \([A-Za-z0-9_]*\)(NarratedScene).*/\1/p' $(SCENE_FILE) 2>/dev/null | head -1)
@@ -56,7 +57,7 @@ help:
 	@echo "Batch"
 	@echo "  make finish video=\"<name> <name>\" [format=vertical] [quality=4k] [where=remote] [fresh=1] [keep=1]   narrate, verify and render each, with progress and a log per video"
 	@echo "Layout"
-	@echo "  make migrate [video=<name>]        move videos from videos/ and build/ into .work/ and output/ (no narration is regenerated)"
+	@echo "  make migrate [video=<name>]        move videos from videos/ and build/ into .work/ and output/ (their narration is made again the next time you narrate)"
 	@echo "Checking"
 	@echo "  make sheet video=<name> [every=5] [file=<mp4>]   contact sheets of the newest render, plus duration and audio"
 	@echo "Voice model (training runs on the compute backend)"
@@ -105,7 +106,7 @@ narrate:
 	@[ -n "$(video)" ] || { echo "usage: make narrate video=<name>"; exit 1; }
 	$(NEED_WORK)
 	@[ -z "$(IS_REMOTION)$(wildcard $(WORK)/script.md)" ] || { echo "$(WORK) is narrated from script.md: use make voiceover video=$(video)"; exit 1; }
-	$(if $(fresh),rm -f $(WORK)/voice/*.wav,)
+	$(if $(fresh),rm -f $(WORK)/voice/*.check.json $(WORK)/voice/*.wav,)
 	scripts/narrate.sh $(SCENE_FILE) $(SCENE_CLASS)
 
 names:
@@ -119,17 +120,18 @@ render:
 	$(NEED_WORK)
 	@[ -n "$(IS_REMOTION)" ] || [ ! -f $(WORK)/script.md ] || { echo "$(WORK) is a voice-over: use make voiceover video=$(video)"; exit 1; }
 	$(if $(FORMAT_ARGS),)
+	$(if $(IS_REMOTION),@uv run python -m explainer.render_check $(WORK),)
 ifeq ($(where),remote)
-	scripts/timed.sh $(video) render -- $(COMPUTE_SH) render $(video) "$(SCENE_CLASS)" $(or $(format),landscape) $(or $(quality),1080)
 ifeq ($(IS_REMOTION),)
-	cd $(WORK) && $(TEX) uv run manim --dry_run --progress_bar none $(MANIM_SIZE) $(MEDIA_DIR) $(video).py $(SCENE_CLASS) > /dev/null
+	cd $(WORK) && $(FINAL) $(TEX) uv run manim --dry_run --progress_bar none $(MANIM_SIZE) $(MEDIA_DIR) $(video).py $(SCENE_CLASS) > /dev/null
 endif
+	scripts/timed.sh $(video) render -- $(COMPUTE_SH) render $(video) "$(SCENE_CLASS)" $(or $(format),landscape) $(or $(quality),1080)
 else ifneq ($(IS_REMOTION),)
 	@mkdir -p output
 	scripts/timed.sh $(video) render -- npx remotion render $(REMOTION_ENTRY) Video $(RESULT) $(REMOTION_FLAGS) $(REMOTION_PROPS) $(if $(filter-out 1,$(call format_arg,scale)),--scale=$(call format_arg,scale),) --log=error
 	@echo "video: $(RESULT)"
 else
-	scripts/timed.sh $(video) render -- bash -c 'cd $(WORK) && $(TEX) uv run manim $(MANIM_SIZE) $(MEDIA_DIR) $(video).py $(SCENE_CLASS)'
+	scripts/timed.sh $(video) render -- bash -c 'cd $(WORK) && $(FINAL) $(TEX) uv run manim $(MANIM_SIZE) $(MEDIA_DIR) $(video).py $(SCENE_CLASS)'
 	@mkdir -p output && mv $(WORK)/media/videos/$(video)/$(call format_arg,media)/$(SCENE_CLASS).mp4 $(RESULT)
 	@echo "video: $(RESULT)"
 endif
@@ -144,12 +146,12 @@ studio:
 
 sheet:
 	@[ -n "$(video)" ] || { echo "usage: make sheet video=<name> [every=5] [file=<mp4>]"; exit 1; }
-	scripts/sheet.sh $(video) "$(file)" $(or $(every),5)
+	uv run explainer sheet $(video) --every $(or $(every),5)$(if $(file), --file "$(file)")
 
 voiceover:
 	@[ -n "$(video)" ] || { echo "usage: make voiceover video=<name> [publish=1] [keep=1]"; exit 1; }
 	$(NEED_WORK)
-	$(if $(fresh),rm -f $(WORK)/voice/*.wav,)
+	$(if $(fresh),rm -f $(WORK)/voice/*.check.json $(WORK)/voice/*.wav,)
 	scripts/narrate.sh $(WORK)/script.md $(if $(publish),--publish,)
 ifeq ($(IS_REMOTION),)
 	$(call CLEANUP)

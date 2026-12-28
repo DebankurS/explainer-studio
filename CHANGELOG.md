@@ -2,6 +2,30 @@
 
 ## Unreleased
 
+## 0.22.0 (2026-12-29)
+
+### Training runs you can trace, scored on sentences the model never saw
+- Eight sentences from the `core` and `numbers` packs, listed in `voice_kit/heldout.txt`, are no longer trained on and no longer part of the similarity reference (#130). `make train-eval` now scores every checkpoint and the original F5 model (zero-shot) on your recordings' held-out sentences, with three seeds each, and prints how much the fine-tune gains and how much that varies. It takes longer than before, and its similarity scores can't be compared with older ones.
+- `make train-eval` now stops if none of the held-out sentences has a verified (`OK`) recording. If that happens, record a session with the `core` or `numbers` pack, run `make voice-process`, then train a new version, which syncs the clips and leaves those sentences out.
+- Each training run writes `ckpts/mine_<version>/run-<time>.json` with the dataset's hash and clips, the settings, the code commit, the hash of `uv.lock` and the seed. Training now uses a fixed seed. `make train-eval` warns when a checkpoint has no record or was trained on the test sentences.
+- whisper.cpp, F5-TTS and the downloaded models (Whisper, F5 with its vocabulary and vocoder, Chatterbox, Kokoro, DeepFilterNet) come from fixed versions with checksums, on the GPU host, in Docker and on Kaggle. A file that doesn't match stops the run and is never overwritten. The models of the Dia and Orpheus experiments are not pinned.
+- With a GPU host, run `make deploy-gpu` before the next `make train-eval`; without it the host still scores the old way. That deploy builds whisper.cpp once more on the GPU host, about 10 minutes with CUDA, even if a `whisper-cli` is already installed there. F5's base model (1.3 GB) may be downloaded once more.
+
+## 0.21.6 (2026-12-29)
+
+### Clearer `make sheet`, and one way to read `config.env`
+- `make sheet` words its output differently, and says what to do next when it can't make the sheets. `every=` also takes decimals.
+- If a setting appears twice in `config.env`, the last line always wins, and an empty environment variable no longer hides the value in the file. Before, both depended on the command.
+
+## 0.21.5 (2026-12-29)
+
+### Only checked narration is used
+- A narration run that stopped before the check could leave unchecked or failed lines in `.work/<n>/voice/`, and the next run used them as if they had passed (#128). New audio now stays in a separate folder until its line passes. Each line in `voice/` has a small `<key>.check.json` beside it, and a line without one is generated again.
+- The final `make render`, here or with `where=remote`, and `explainer assemble` now stop and name the lines that have no checked audio. Before, a Manim video was finished with silence in their place. Drafts still work without audio.
+- **After updating:** run `make deploy-gpu` once if you narrate on a GPU machine; until then, narration there stops without saving anything. Videos still in `.work/` are narrated again once, because their lines have no record. Takes you chose with `make redo` keep their number.
+- Quotes and trailing comments in `config.env` are now read the same way everywhere. Before, `EXPLAINER_VOICE=kokoro:af_heart # my voice` gave some steps a different voice name, so they didn't find the narration.
+- The README now says how retries work: up to two new takes with a GPU voice, none with Kokoro, which always makes the same audio.
+
 ## 0.21.4 (2026-12-29)
 
 ### `make voice-process` runs that stop partway

@@ -7,18 +7,16 @@ from pathlib import Path
 
 import soundfile as sf
 
+from explainer.config import OUTPUT, ROOT, WORK
 from explainer.formats import format_args, other_outputs, probe, size_problem
 from explainer.loudness import TARGET_LUFS, level_dir
 from explainer.publish import publish_video, publish_voiceover
 from explainer.ranges import draft_range
 from explainer.timings import report
 from explainer.voice import (
-    OUTPUT,
     PRONUNCIATIONS_FILE,
-    ROOT,
     VOICE_MINE,
     VOICE_PUBLISH,
-    WORK,
     assemble,
     collect,
     parse_script,
@@ -214,7 +212,12 @@ def main(argv=None):
     else:
         remotion = (video_dir / "package.json").exists()
         out_dir = work_dir(video_dir) / "public" if remotion else OUTPUT / video_dir.name
-        out, lines, seconds = assemble(args.script, voice, voice_dir, out_dir, gap=args.gap)
+        try:
+            out, lines, seconds = assemble(args.script, voice, voice_dir, out_dir, gap=args.gap)
+        except FileNotFoundError as error:
+            publish = " publish=1" if args.publish else ""
+            print(f"{error}\nRun make voiceover video={video_dir.name}{publish} to narrate and assemble them.", file=sys.stderr)
+            return 1
         shown = out.relative_to(ROOT) if out.is_relative_to(ROOT) else out
         extra = [] if remotion else [p.name for p in publish_voiceover(args.script, out, seconds)]
         files = ["voiceover.wav", "timeline.json", "subtitles.srt", "captions.json", *extra]

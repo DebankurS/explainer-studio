@@ -18,7 +18,7 @@ def checks():
     return [
         ("lint", [[*uv, "ruff", "check", "."]]),
         ("format", [[*uv, "ruff", "format", "--check", "."]]),
-        ("imports", [[*uv, "python", "-c", "import explainer, explainer.cli, explainer.manim_style"]]),
+        ("imports", [[*uv, "python", "-c", "import explainer, explainer.app, explainer.cli, explainer.manim_style"]]),
         ("shell syntax", [["bash", "-n", script] for script in shell_scripts()]),
         ("ShellCheck", [[*uv, "shellcheck", "-S", "warning", *shell_scripts()]]),
         ("tests", [[*uv, "pytest", "-q", "tests"]]),

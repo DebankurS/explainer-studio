@@ -1,0 +1,213 @@
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import sys
+import traceback
+from collections.abc import Callable
+from contextlib import redirect_stdout
+from dataclasses import dataclass
+
+from explainer.result import Result
+
+INTERNAL = (
+    "collect",
+    "assemble",
+    "redo",
+    "retake-failed",
+    "words",
+    "level",
+    "terms",
+    "timings",
+    "finalize",
+    "format-args",
+    "draft-range",
+)
+
+
+class WrongUsage(Exception):
+    def __init__(self, command, message, next_step, reason="wrong_usage"):
+        super().__init__(message)
+        self.result = Result(False, command, reason=reason, message=message, next=next_step)
+
+
+class Parser(argparse.ArgumentParser):
+    def error(self, message):
+        command = self.prog.partition(" ")[2] or None
+        raise WrongUsage(command, f"That command isn't right: {message}.", f"{self.prog} --help")
+
+
+@dataclass(frozen=True)
+class Command:
+    summary: str
+    add_options: Callable
+    run: Callable
+    use_instead: str | None = None
+
+
+def person_present():
+    return sys.stdin.isatty() and sys.stderr.isatty()
+
+
+def ask(question, option, args):
+    answer = ""
+    if person_present() and not args.json:
+        print(question, end=" ", file=sys.stderr, flush=True)
+        try:
+            answer = input().strip()
+        except EOFError:
+            print(file=sys.stderr)
+    if not answer:
+        example = f"explainer {args.command} {option}"
+        raise WrongUsage(args.command, f"{option} is missing.", example, "missing_option")
+    return answer
+
+
+def seconds(text):
+    value = float(text)
+    if not (math.isfinite(value) and value > 0):
+        raise argparse.ArgumentTypeError(f"{text} isn't a number of seconds above 0")
+    return value
+
+
+def sheet_options(parser):
+    parser.add_argument("name", nargs="?", metavar="<name>", help="the video's name")
+    parser.add_argument("--every", type=seconds, help=argparse.SUPPRESS)
+    parser.add_argument("--file", help=argparse.SUPPRESS)
+
+
+def run_sheet(args):
+    from explainer.sheet import sheet
+
+    return sheet(args.name or ask("Which video?", "<name>", args), every=args.every, file=args.file)
+
+
+def name_option(parser):
+    parser.add_argument("names", nargs="?", action="append", metavar="<name>", help="the video's name")
+
+
+def names_option(parser):
+    parser.add_argument("names", nargs="*", metavar="<name>", help="the videos' names")
+
+
+def not_ready(args):
+    names = [name for name in args.names if name]
+    shown = f'"{" ".join(names)}"' if len(names) > 1 else (names or ["<name>"])[0]
+    return Result(
+        False,
+        args.command,
+        names[0] if len(names) == 1 else None,
+        reason="not_ready",
+        message=f"explainer {args.command} isn't ready yet. Until it is, make does this.",
+        next=COMMANDS[args.command].use_instead.format(shown),
+    )
+
+
+EVERYDAY = {
+    "new": Command("start a video", name_option, not_ready, "make new name={}"),
+    "draft": Command("make a quick preview", name_option, not_ready, "make draft video={}"),
+    "finish": Command("narrate and render one or more videos", names_option, not_ready, "make finish video={}"),
+}
+OTHERS = {
+    "sheet": Command("make pictures of the newest render or draft, to check the layout", sheet_options, run_sheet),
+}
+COMMANDS = {**EVERYDAY, **OTHERS}
+
+
+def summary(name):
+    command = COMMANDS[name]
+    return command.summary + (f" (not ready yet: use make {name})" if command.use_instead else "")
+
+
+def help_text():
+    lines = lambda names: [f"  {f'explainer {name} gradient_descent':<36}{summary(name)}" for name in names]
+    return "\n".join(
+        [
+            "usage: explainer <command> [options]",
+            "",
+            "Turns a script into a narrated video.",
+            "",
+            "From script to finished video:",
+            *lines(EVERYDAY),
+            "",
+            "Other commands:",
+            *lines(OTHERS),
+            "",
+            "Options of every command:",
+            f"  {'--help':<36}explain the command",
+            f"  {'--json':<36}print the result as one JSON object",
+            "",
+        ]
+    )
+
+
+def build_parser():
+    parser = Parser(prog="explainer", allow_abbrev=False)
+    parser.format_help = help_text
+    parser.add_argument("--json", action="store_true")
+    commands = parser.add_subparsers(dest="command", metavar="<command>", parser_class=Parser)
+    parsers = {}
+    for name, command in COMMANDS.items():
+        parsers[name] = commands.add_parser(
+            name,
+            allow_abbrev=False,
+            description=summary(name)[0].upper() + summary(name)[1:] + ".",
+            epilog=f"example: explainer {name} gradient_descent",
+        )
+        command.add_options(parsers[name])
+        parsers[name].add_argument("--json", action="store_true", default=argparse.SUPPRESS, help="print the result as one JSON object")
+    return parser, parsers
+
+
+def parse(argv):
+    parser, parsers = build_parser()
+    named = next((word for word in argv if not word.startswith("-")), None)
+    if named is not None and named not in COMMANDS:
+        raise WrongUsage(None, f"There is no command called {named!r}.", "explainer --help")
+    args, unknown = parser.parse_known_args(argv)
+    if unknown:
+        owner = parsers.get(args.command, parser)
+        owner.error(f"it doesn't take {' '.join(unknown)}")
+    if args.command is None:
+        raise WrongUsage(None, "No command was given.", "explainer --help")
+    return args
+
+
+def execute(argv):
+    args = None
+    try:
+        args = parse(argv)
+        with redirect_stdout(sys.stderr):
+            result = COMMANDS[args.command].run(args)
+        return result, 0 if result.ok else 1
+    except WrongUsage as error:
+        return error.result, 2
+    except KeyboardInterrupt:
+        return Result(
+            False, args and args.command, reason="stopped", message="Stopped before it was done.", next="run the command again"
+        ), 1
+    except Exception as error:
+        traceback.print_exc()
+        message = f"Something went wrong that this command didn't expect: {error}"
+        return Result(
+            False, args and args.command, reason="unexpected_error", message=message, next="read the error above, then try again"
+        ), 1
+
+
+def main(argv=None):
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if argv and argv[0] in INTERNAL:
+        from explainer.cli import main as run_step
+
+        return run_step(argv)
+    result, code = execute(argv)
+    if "--json" in argv:
+        print(json.dumps(result.as_dict()))
+    else:
+        print(result.as_text(), file=sys.stdout if result.ok else sys.stderr)
+    return code
+
+
+if __name__ == "__main__":
+    sys.exit(main())
