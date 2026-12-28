@@ -58,8 +58,15 @@ def test_each_command_has_its_own_help(capsys, name):
 
 
 def test_options_only_make_uses_are_not_shown(capsys):
-    text = help_of(capsys, "sheet")
-    assert "--every" not in text and "--file" not in text
+    text = help_of(capsys, "sheet") + help_of(capsys, "setup")
+    assert not [option for option in ("--every", "--file", "--training", "--models-only") if option in text]
+    assert "--check" in text
+
+
+def test_setup_takes_no_video(capsys):
+    assert "example: explainer setup\n" in help_of(capsys, "setup")
+    assert "explainer setup gradient_descent" not in help_of(capsys)
+    assert run(capsys, "setup", "topic")[0] == 2
 
 
 def test_help_loads_no_large_packages():

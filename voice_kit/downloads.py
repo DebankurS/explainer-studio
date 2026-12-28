@@ -12,6 +12,12 @@ F5_REVISION = "84e5a410d9cead4de2f847e7c9369a6440bdfaca"
 WHISPER_REVISION = "5359861c739e955e79d9a303bcbc70fb988958b1"
 
 
+class NotReady(SystemExit):
+    def __init__(self, problem, fix):
+        super().__init__(f"{problem}; {fix}")
+        self.problem, self.fix = problem, fix
+
+
 class File(NamedTuple):
     path: str
     url: str
@@ -142,22 +148,32 @@ def sha256(path):
         return hashlib.file_digest(f, "sha256").hexdigest()
 
 
+def have(name, root=ROOT):
+    file = FILES[pinned_name(name)]
+    target = Path(root) / file.path
+    if target.exists() and sha256(target) != file.sha256:
+        raise NotReady(f"{target} doesn't match its pinned checksum", "delete it and run this again to download it")
+    return target.exists()
+
+
 def ensure(name, root=ROOT):
     file = FILES[name]
     target = Path(root) / file.path
-    if target.exists():
-        if sha256(target) != file.sha256:
-            sys.exit(f"{target} doesn't match its pinned checksum; delete it and run this again to download it")
+    if have(name, root):
         return target
     target.parent.mkdir(parents=True, exist_ok=True)
     partial = target.with_name(f"{target.name}.part")
     print(f"downloading {target.name}", flush=True)
-    if subprocess.run(["curl", "-fL", "--progress-bar", "-o", str(partial), file.url]).returncode:
+    try:
+        failed = subprocess.run(["curl", "-fL", "--progress-bar", "-o", str(partial), file.url]).returncode
+    except FileNotFoundError:
+        raise NotReady(f"couldn't download {file.url}: curl is missing", "install curl, then run this again") from None
+    if failed:
         partial.unlink(missing_ok=True)
-        sys.exit(f"couldn't download {file.url}")
+        raise NotReady(f"couldn't download {file.url}", "check the internet connection, then run this again")
     if sha256(partial) != file.sha256:
         partial.unlink()
-        sys.exit(f"{file.url} doesn't match its pinned checksum; nothing was installed")
+        raise NotReady(f"{file.url} doesn't match its pinned checksum, so it wasn't installed", "run this again")
     partial.replace(target)
     return target
 
@@ -179,20 +195,26 @@ def base_weights():
     return hub("f5-base") / F5_BASE
 
 
-def deep_filter():
+def pinned_name(name):
+    if name != "deep-filter":
+        return name
     machine = {"amd64": "x86_64"}.get(platform.machine().lower(), platform.machine().lower())
     name = f"deep-filter-{platform.system().lower()}-{machine}"
     if name not in FILES:
-        sys.exit(f"no deep-filter build for {platform.system()}-{platform.machine()}")
-    ensure(name).chmod(0o755)
+        raise NotReady(f"no deep-filter build for {platform.system()}-{platform.machine()}", "process the recordings on another computer")
+    return name
+
+
+def get(name, root=ROOT):
+    target = ensure(pinned_name(name), root)
+    if name == "deep-filter":
+        target.chmod(0o755)
+    return target
 
 
 def main(names):
     for name in names:
-        if name == "deep-filter":
-            deep_filter()
-        else:
-            ensure(name)
+        get(name)
         print(f"have {name}", flush=True)
 
 
