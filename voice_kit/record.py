@@ -11,6 +11,7 @@ import threading
 from datetime import datetime
 from pathlib import Path
 
+import downloads
 import numpy as np
 import soundfile as sf
 from take_check import PEAK_TARGET, RATE, check_file, describe
@@ -181,8 +182,11 @@ def play(sd, audio, sr):
 
 def play_cleaned(sd, path, seconds=20):
     if not DEEP_FILTER.exists():
-        print("the denoiser isn't installed; run: make models training=1")
-        return
+        try:
+            downloads.get("deep-filter", ROOT)
+        except downloads.NotReady as error:
+            print(error)
+            return
     audio, sr = sf.read(str(path), dtype="float32", frames=seconds * RATE)
     with tempfile.TemporaryDirectory() as tmp:
         src = Path(tmp) / "preview.wav"

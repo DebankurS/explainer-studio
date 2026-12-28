@@ -6,6 +6,6 @@ description: |
 
 # Record a voice session
 
-You need an [explainer-studio](https://github.com/DebankurS/explainer-studio) checkout (`voice_kit/record.py` and `AGENTS.md` at the repo root), set up with `make setup` and `make models training=1`.
+You need an [explainer-studio](https://github.com/DebankurS/explainer-studio) checkout (`voice_kit/record.py` and `AGENTS.md` at the repo root), set up with `make setup` and `make models`.
 
 Read `docs/agents/voice-model.md` and follow "Recording a session with the user". Its 🔍 gates are the quality bar: a take is done when its report passes and matches the session's other takes.

@@ -73,6 +73,11 @@ def check_path(rel, base):
 
 
 def check_explainer(name, rest):
+    if name == "voice":
+        step = rest.split()[0] if rest.split() else "--help"
+        if step == "--help":
+            return []
+        name = f"voice {step}"
     if name not in app.COMMANDS:
         return [f"explainer {name!r} is not a public command"]
     if app.COMMANDS[name].use_instead:

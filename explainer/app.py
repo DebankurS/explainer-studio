@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import re
 import sys
 import traceback
 from collections.abc import Callable
@@ -146,12 +147,127 @@ def setup_options(parser):
     parser.add_argument("--check", action="store_true", help="change nothing; only show what is ready and what is missing")
     parser.add_argument("--training", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--models-only", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--gpu", action="store_true", help="set up or update the GPU worker instead of this computer")
 
 
 def run_setup(args):
     from explainer.setup import setup
 
+    if args.gpu:
+        from explainer.worker import setup_gpu
+
+        if args.check or args.training or args.models_only:
+            raise WrongUsage("setup", "--gpu doesn't go with other options.", "explainer setup --gpu")
+        return setup_gpu()
     return setup(check=args.check, training=args.training, models_only=args.models_only)
+
+
+def fitting(pattern, what):
+    def check(text):
+        if not re.fullmatch(pattern, text, re.ASCII):
+            raise argparse.ArgumentTypeError(f"{text!r} isn't {what}")
+        return text
+
+    return check
+
+
+NAME = r"[A-Za-z0-9_][\w.-]*"
+session_name = fitting(NAME, "a name: use letters, digits, - and _")
+version_name = fitting(NAME, "a version, such as v2")
+clip_names = fitting(rf"{NAME}(\+{NAME})*", "a list of clips, such as 02_s02+02_s05")
+
+
+def whole_number(text):
+    if not re.fullmatch(r"[1-9]\d*", text, re.ASCII):
+        raise argparse.ArgumentTypeError(f"{text!r} isn't a whole number above 0")
+    return int(text)
+
+
+def number_of_prompts(text):
+    return 0 if text == "0" else whole_number(text)
+
+
+def voice_new_options(parser):
+    parser.add_argument("name", nargs="?", metavar="<name>", type=session_name, help="the session's name: a number of its own, then a word")
+    parser.add_argument("--packs", nargs="+", metavar="core", help="the sentences to read (default: core numbers)")
+    parser.add_argument("--talk", type=number_of_prompts, metavar="5", help="how many free-talk prompts to pick")
+    parser.add_argument("--prompts", nargs="+", metavar="story", help="these free-talk prompts instead of random ones")
+
+
+def run_voice_new(args):
+    from explainer.voice_model import new_session
+
+    name = args.name or ask("Which session?", "<name>", args)
+    return new_session(name, args.packs and " ".join(args.packs), args.talk, args.prompts and " ".join(args.prompts))
+
+
+def voice_record_options(parser):
+    parser.add_argument("session", nargs="?", metavar="<session>", type=session_name, help="the session's name")
+    parser.add_argument("take", nargs="?", metavar="<take>", type=session_name, help="the take (default: the first one not recorded yet)")
+    parser.add_argument("--check", action="store_true", help="check a recorded take instead of recording")
+    parser.add_argument("--choose-mic", action="store_true", help="choose another microphone")
+
+
+def run_voice_record(args):
+    from explainer.voice_model import check_take, record, recorded_takes
+
+    session = args.session or ask("Which session?", "<session>", args)
+    if not args.check:
+        return record(session, args.take, args.choose_mic, person_present())
+    if not args.take:
+        found = ", ".join(recorded_takes(session)) or "none"
+        example = f"explainer voice record {session} part1 --check"
+        return check_take(session, ask(f"Which take? ({found})", "<take>", args, example, f" Recorded so far: {found}."))
+    return check_take(session, args.take)
+
+
+def voice_process_options(parser):
+    parser.add_argument("--fresh", action="store_true", help="make every clip again, also those of unchanged sessions")
+
+
+def run_voice_process(args):
+    from explainer.voice_model import process
+
+    return process(args.fresh)
+
+
+def version_option(parser, what="the voice's version, such as v2"):
+    parser.add_argument("version", nargs="?", metavar="<version>", type=version_name, help=what)
+
+
+def voice_train_options(parser):
+    version_option(parser)
+    parser.add_argument("--epochs", type=whole_number, default=300, metavar="300", help="how long to train")
+
+
+def run_voice_train(args):
+    from explainer.voice_model import train
+
+    return train(args.version or ask("Which version?", "<version>", args), args.epochs)
+
+
+def voice_status_options(parser):
+    version_option(parser, "the voice's version (default: the newest)")
+
+
+def run_voice_status(args):
+    from explainer.voice_model import status
+
+    return status(args.version)
+
+
+def voice_eval_options(parser):
+    version_option(parser)
+    parser.add_argument(
+        "--checkpoints", nargs="+", type=whole_number, metavar="1800", help="the ones to score; without this, they are listed"
+    )
+    parser.add_argument("--refs", type=clip_names, metavar="02_s02+02_s05", help="the clips to imitate (default: s02+s05)")
+
+
+def run_voice_eval(args):
+    from explainer.voice_model import evaluate
+
+    return evaluate(args.version or ask("Which version?", "<version>", args), args.checkpoints, args.refs)
 
 
 def names_option(parser):
@@ -180,7 +296,15 @@ OTHERS = {
     "sheet": Command("make pictures of the newest render or draft, to check the layout", sheet_options, run_sheet),
     "setup": Command("get this computer ready to make videos", setup_options, run_setup, example=""),
 }
-COMMANDS = {**EVERYDAY, **OTHERS}
+VOICE = {
+    "voice new": Command("start a recording session", voice_new_options, run_voice_new, example=" 02_general"),
+    "voice record": Command("record the next take", voice_record_options, run_voice_record, example=" 02_general"),
+    "voice process": Command("turn recordings into checked clips", voice_process_options, run_voice_process, example=""),
+    "voice train": Command("start training", voice_train_options, run_voice_train, example=" v2"),
+    "voice status": Command("show how training is going", voice_status_options, run_voice_status, example=""),
+    "voice eval": Command("score checkpoints", voice_eval_options, run_voice_eval, example=" v2"),
+}
+COMMANDS = {**EVERYDAY, **OTHERS, **VOICE}
 
 
 def summary(name):
@@ -188,8 +312,15 @@ def summary(name):
     return command.summary + (f" (not ready yet: use make {name})" if command.use_instead else "")
 
 
+def command_lines(names):
+    return [f"  {f'explainer {name}{COMMANDS[name].example}':<36}{summary(name)}" for name in names]
+
+
+def voice_help():
+    return "\n".join(["usage: explainer voice <step> [options]", "", "Makes your own voice.", "", *command_lines(VOICE), ""])
+
+
 def help_text():
-    lines = lambda names: [f"  {f'explainer {name}{COMMANDS[name].example}':<36}{summary(name)}" for name in names]
     return "\n".join(
         [
             "usage: explainer <command> [options]",
@@ -197,10 +328,13 @@ def help_text():
             "Turns a script into a narrated video.",
             "",
             "From script to finished video:",
-            *lines(EVERYDAY),
+            *command_lines(EVERYDAY),
             "",
             "Other commands:",
-            *lines(OTHERS),
+            *command_lines(OTHERS),
+            "",
+            "Making your own voice:",
+            *command_lines(VOICE),
             "",
             "Options of every command:",
             f"  {'--help':<36}explain the command",
@@ -215,10 +349,14 @@ def build_parser():
     parser.format_help = help_text
     parser.add_argument("--json", action="store_true")
     commands = parser.add_subparsers(dest="command", metavar="<command>", parser_class=Parser)
+    voice = commands.add_parser("voice", allow_abbrev=False)
+    voice.format_help = voice_help
+    voice.add_argument("--json", action="store_true", default=argparse.SUPPRESS)
+    steps = voice.add_subparsers(dest="step", metavar="<step>", parser_class=Parser)
     parsers = {}
     for name, command in COMMANDS.items():
-        parsers[name] = commands.add_parser(
-            name,
+        parsers[name] = (steps if name in VOICE else commands).add_parser(
+            name.removeprefix("voice "),
             allow_abbrev=False,
             description=summary(name)[0].upper() + summary(name)[1:] + ".",
             epilog=f"example: explainer {name}{command.example}",
@@ -231,9 +369,13 @@ def build_parser():
 def parse(argv):
     parser, parsers = build_parser()
     named = next((word for word in argv if not word.startswith("-")), None)
-    if named is not None and named not in COMMANDS:
+    if named is not None and named not in {name.split()[0] for name in COMMANDS}:
         raise WrongUsage(None, f"There is no command called {named!r}.", "explainer --help")
     args, unknown = parser.parse_known_args(argv)
+    if args.command == "voice":
+        if args.step is None:
+            raise WrongUsage("voice", "It isn't clear which voice step to run.", "explainer voice --help")
+        args.command = f"voice {args.step}"
     if unknown:
         owner = parsers.get(args.command, parser)
         owner.error(f"it doesn't take {' '.join(unknown)}")

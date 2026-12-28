@@ -14,6 +14,7 @@ import sys
 import tempfile
 from pathlib import Path
 
+import downloads
 import numpy as np
 import soundfile as sf
 import take_check
@@ -164,14 +165,20 @@ def made_from(cleaned, recording):
         return False
 
 
+def run_deep_filter(src, out):
+    command = [str(DEEP_FILTER), "-D", "-o", str(out), str(src)]
+    try:
+        subprocess.run(command, check=True, capture_output=True)
+    except FileNotFoundError:
+        downloads.get("deep-filter", ROOT)
+        subprocess.run(command, check=True, capture_output=True)
+
+
 def denoise_once(src, partial):
     with tempfile.TemporaryDirectory() as tmp:
         f32 = Path(tmp) / src.name
         subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(src), "-c:a", "pcm_f32le", str(f32)], check=True)
-        try:
-            subprocess.run([str(DEEP_FILTER), "-D", "-o", str(Path(tmp) / "out"), str(f32)], check=True, capture_output=True)
-        except FileNotFoundError as e:
-            raise SystemExit("the denoiser isn't installed; run: make models training=1") from e
+        run_deep_filter(f32, Path(tmp) / "out")
         subprocess.run(
             ["ffmpeg", "-v", "error", "-y", "-i", str(Path(tmp) / "out" / src.name), "-c:a", "pcm_s24le", str(partial)], check=True
         )

@@ -81,7 +81,7 @@ models:
 	uv run explainer setup --models-only$(if $(training), --training)
 
 deploy-gpu:
-	$(COMPUTE_SH) setup
+	uv run explainer setup --gpu
 
 new:
 	@[ -n "$(name)" ] || { echo "usage: make new name=<name> [style=manim|remotion|voiceover]"; exit 1; }
@@ -149,7 +149,7 @@ ifeq ($(IS_REMOTION),)
 endif
 
 voice-process:
-	uv run python voice_kit/process.py $(if $(fresh),--fresh,)
+	uv run explainer voice process$(if $(fresh), --fresh)
 
 lint:
 	uv run ruff check .
@@ -165,20 +165,16 @@ review-evals:
 
 train:
 	$(NEED_VERSION)
-	@[ ! -f voice_kit/clips/manifest.csv ] || uv run python voice_kit/take_check.py --check-manifest voice_kit/clips/manifest.csv
-	$(COMPUTE_SH) setup
-	$(COMPUTE_SH) train $(version) $(or $(epochs),300)
+	uv run explainer voice train "$(version)"$(if $(epochs), --epochs "$(epochs)")
 
 train-status:
 	$(NEED_VERSION)
-	@$(COMPUTE_SH) status $(version)
+	@uv run explainer voice status "$(version)"
 
 train-eval:
 	$(NEED_VERSION)
 	@[ -n "$(ckpts)" ] || { echo "usage: make train-eval version=$(version) ckpts=\"1800 2400 3000\""; exit 1; }
-	$(if $(refs),VK_REFS=$(refs),) $(COMPUTE_SH) eval $(version) $(ckpts)
-	$(COMPUTE_SH) fetch $(version)
-	@echo "samples: voice_kit/generated/eval/mine_$(version)/ (listen, then set EXPLAINER_VOICE=mine:ft$(version)-<N>:$(or $(refs),s02+s05):tuned)"
+	uv run explainer voice eval "$(version)" --checkpoints $(ckpts)$(if $(refs), --refs "$(refs)")
 
 finish:
 	@[ -n "$(video)" ] || { echo "usage: make finish video=\"<name> <name> ...\" [format=landscape|vertical] [quality=1080|4k] [where=remote] [fresh=1] [keep=1]"; exit 1; }
@@ -206,8 +202,8 @@ redo:
 
 session:
 	@[ -n "$(name)" ] || { echo "usage: make session name=02_general [packs=\"core conversational numbers\"] [talk=4] [prompts=\"story explain\"]"; exit 1; }
-	uv run python voice_kit/new_session.py $(name) $(if $(packs),--packs "$(packs)",) $(if $(talk),--talk $(talk),) $(if $(prompts),--prompts "$(prompts)",)
+	uv run explainer voice new "$(name)"$(if $(packs), --packs "$(packs)")$(if $(talk), --talk $(talk))$(if $(prompts), --prompts "$(prompts)")
 
 record:
 	@[ -n "$(session)" ] && [ -n "$(take)" ] || { echo "usage: make record session=<name> take=<id>   (ids are listed in the session's script.md)"; exit 1; }
-	uv run python voice_kit/record.py $(session) $(take) $(if $(mic),--choose-mic,) $(if $(check),--check,)
+	uv run explainer voice record "$(session)" "$(take)"$(if $(mic), --choose-mic)$(if $(check), --check)
