@@ -207,10 +207,12 @@ def file_list(paths):
     return ", ".join(escape(path, 100) for path in paths[:MAX_LISTED]) + more
 
 
-def table(verdict, action, facts, brief, findings):
+def table(verdict, reason, action, facts, brief, findings):
     serious = [item for item in findings if item["severity"] in SERIOUS]
     rows = []
-    if facts:
+    if verdict == UNCHECKED:
+        rows.append(("Why", f"{reason[0].upper()}{reason[1:]}."))
+    if facts and (brief or verdict != UNCHECKED):
         rows.append(("What changes", sentence(brief["what"]) if brief else "Not available."))
     if facts and (serious or facts["protected"]):
         worst = min((SEVERITIES.index(item["severity"]) for item in findings), default=None)
@@ -218,16 +220,19 @@ def table(verdict, action, facts, brief, findings):
         checks = [f"{sentence(item['text'])} ({link(facts, item['path'], item['line'])})" for item in brief["check"]] if brief else []
         if verdict == DECIDE:
             checks.insert(0, f"Files that need your approval: {file_list(facts['owner_files'])}")
-        rows += [
-            ("Risk", risk),
-            ("Worst case", (brief and sentence(brief["worst_case"])) or "None given."),
-            ("Check this", "<br>".join(checks) or "Nothing listed."),
-        ]
+        worst_case = sentence(brief["worst_case"]) if brief else ""
+        rows.append(("Risk", risk))
+        if worst_case or verdict != UNCHECKED:
+            rows.append(("Worst case", worst_case or "None given."))
+        if checks or verdict != UNCHECKED:
+            rows.append(("Check this", "<br>".join(checks) or "Nothing listed."))
     rows.append(("Do this next", action))
     lines = ["| | |", "|---|---|", *(f"| **{name}** | {text} |" for name, text in rows)]
     if facts and brief:
-        others = ", “Worst case” and the questions under “Check this”" if len(rows) > 2 else ""
-        lines += ["", f"Claude wrote “What changes”{others}. Code picked the verdict and wrote the rest of this table."]
+        names = {"What changes": "“What changes”", "Worst case": "“Worst case”", "Check this": "the questions under “Check this”"}
+        *first, last = [names[name] for name, _ in rows if name in names]
+        written = f"{', '.join(first)} and {last}" if first else last
+        lines += ["", f"Claude wrote {written}. Code picked the verdict and wrote the rest of this table."]
     if facts and facts["not_shown"]:
         count = len(facts["not_shown"])
         lines += [
@@ -251,7 +256,7 @@ def render(verdict, reason, action, facts, brief, findings, dismissed):
         MARKER,
         f"## {verdict}",
         "",
-        *table(verdict, action, facts, brief, findings),
+        *table(verdict, reason, action, facts, brief, findings),
         "",
         "<details>",
         f"<summary>Details: {count} finding{'s' * (count != 1)}</summary>",

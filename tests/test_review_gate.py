@@ -392,7 +392,26 @@ def test_output_of_a_failed_job_is_not_shown(tmp_path):
     run = Run(tmp_path)
     run.review("review", finding(problem="held back"), verdicts=[])
     comment, state, reason = run.build(JOBS | {"review": "failure"})
-    assert "held back" not in comment and state == "failure" and reason == "the review job didn't succeed"
+    assert "held back" not in comment and state == "failure" and reason == "the code review didn't finish successfully"
+    assert "| **Why** | The code review didn't finish successfully. |" in comment
+
+
+@pytest.mark.parametrize(
+    ("job", "name"),
+    [("prepare", "the preparation"), ("review", "the code review"), ("scan", "the workflow scanner"), ("security", "the security check")],
+)
+def test_the_reason_names_the_job_in_plain_words(job, name):
+    details = facts("AGENTS.md")
+    assert gate.judge(JOBS | {job: "failure"}, details, [])[1] == f"{name} didn't finish successfully"
+    assert gate.judge(JOBS | {job: "unreadable"}, details, [])[1] == f"{name} gave a result that can't be used"
+
+
+def test_the_details_agree_with_the_reason_when_the_scan_is_unreadable(tmp_path):
+    run = Run(tmp_path, "AGENTS.md")
+    (run.outputs / "scan.json").unlink()
+    comment, state, _ = run.build()
+    assert state == "failure" and "| **Why** | The workflow scanner gave a result that can't be used. |" in comment
+    assert "**Workflow scanner:** gave a result that can't be used\n" in comment
 
 
 def test_a_dismissed_finding_does_not_block_but_a_scanner_one_does(tmp_path):
