@@ -529,7 +529,7 @@ Both workflows take the token from the `claude-token` environment, which only `m
 
 ### Renewing the Claude token
 
-The token from `claude setup-token` lasts one year. The current one was saved on 4 December 2026, so expect it to stop working around 4 December 2027. Reviews then can't run and merges stay blocked, and the comment says that Claude couldn't sign in. To renew it:
+The token from `claude setup-token` lasts one year. The current one was saved on 28 December 2026, so expect it to stop working around 28 December 2027. Reviews then can't run and merges stay blocked, and the comment says that Claude couldn't sign in. To renew it:
 
 1. Run `claude setup-token`.
 2. Save the result with `gh secret set CLAUDE_CODE_OAUTH_TOKEN --env claude-token`. It asks for the value, so the token doesn't end up in your shell history.
