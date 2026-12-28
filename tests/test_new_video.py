@@ -143,11 +143,12 @@ def test_vertical_is_saved_with_the_video(repo, new, style):
     assert code == 0
     saved = repo / ".work/topic/video.json"
     assert json.loads(saved.read_text(encoding="utf-8")) == {"format": "vertical"}
-    assert "vertical" in result["message"]
+    assert "add format=vertical to every make draft, make render and make finish" in result["message"]
 
 
 def test_a_landscape_video_saves_no_shape(repo, new):
-    assert new("manim")[0] == 0
+    code, result = new("manim")
+    assert code == 0 and "vertical" not in result["message"]
     assert not (repo / ".work/topic/video.json").exists()
 
 
