@@ -92,6 +92,7 @@ The package is installed editable through `[build-system]` hatchling in `pyproje
 | `explainer/app.py` | result | the entry point of `explainer`: public commands, their help, `--json` and exit codes; passes internal steps on to `cli.py` |
 | `explainer/result.py` | — | `Result`, what every public command returns |
 | `explainer/new.py` | config, result, npm for Remotion | starts a video, for `make new` |
+| `explainer/draft.py` | voice core, formats, ranges, result, Manim or Node.js | previews, for `make draft` and `make studio` |
 | `explainer/sheet.py` | config, result, ffmpeg | contact sheets, for `make sheet` |
 | `explainer/setup.py` | config, result, `voice_kit/downloads.py`, voice core | the models, for `make models`; also creates `config.env`, and reports the tools with how to install each one, the voices and the GPU worker (from `scripts/compute.sh info`). A missing tool that only one style needs doesn't make it fail |
 | `explainer/cli.py` | voice core | the internal steps that the Makefile and scripts call, such as `explainer collect` and `explainer assemble` |
@@ -119,8 +120,15 @@ A line in `config.env` is `KEY=value`. The value can be in single or double quot
 - **Assembly:** 0.5 s lead-in, each line's audio, then a 0.6 s gap (`--gap`). Pauses add silence. All lines must share one sample rate (one voice per script).
 - **Outputs** (in `output/<n>/`; for a Remotion video, in `.work/<n>/public/`, its public folder):
   - `voiceover.wav` (16-bit);
-  - `timeline.json`: `[{index, start, end, text, file}]`, times in seconds from the start of the track;
+  - `timeline.json`: `[{index, start, end, text, file}]`, times in seconds from the start of the track (`file` is null for a line that a draft estimated);
   - `subtitles.srt`: one cue per line, `HH:MM:SS,mmm`.
+
+### Drafts (`explainer/draft.py`)
+
+- **Style and shape:** the style comes from the files in `.work/<n>/`. The shape is the one saved in `video.json`, read by `formats.saved_format()`; an option changes it for one draft.
+- **Remotion:** every draft and live preview builds the files in `public/` again from `script.md` (`voice.draft_track()`). A line without checked audio gets silence, estimated times and a null `file`, so `render_check` refuses to render it. One draft uses the audio of one voice. It keeps the voice of the narration already in `public/`, so a draft never replaces the publish voice with the default one. With no narration there, it takes `EXPLAINER_VOICE` or `EXPLAINER_PUBLISH_VOICE`, whichever has audio for more lines.
+- **Manim** estimates in `tts()`. `NarratedScene` writes its lines to the file named in `EXPLAINER_DRAFT_REPORT`, so the command can say which ones have no audio.
+- **Remotion's command line** is started with `node`, not `npx`, which would offer to download missing packages.
 
 ### Chapters, transcript and subtitles (`explainer/publish.py`)
 
@@ -405,7 +413,7 @@ Chosen by ear: **v1 trained_3000** for personal videos and **Chatterbox** for pu
 - Every Manim run, from `.work/<n>/`, gets `--media_dir media`, so LaTeX and text SVGs, partial movies and drafts land there. It's safe to delete; it regenerates. `make render` then moves the finished file to `output/`.
 - `PYTHONDONTWRITEBYTECODE=1` (set by the Makefile and `scripts/config.sh`) stops Python writing `__pycache__/` next to the scene in `.work/<n>/`.
 - **Contact-sheet check:** `ffmpeg -i video.mp4 -vf "fps=1/5,scale=640:-1,tile=3x3" sheet_%02d.png`.
-- **Drafting a range of lines** (`make draft from= to=`, `explainer/ranges.py`): `explainer draft-range` checks the numbers and prints lines for Manim or frames for Remotion.
+- **Drafting a range of lines** (`make draft from= to=`, `explainer/ranges.py`): `make draft` passes the range on as `explainer draft --lines 12-15`. `line_range()` checks the numbers, and `explainer/draft.py` turns them into lines for Manim or frames for Remotion.
   - **Manim** gets the range in `EXPLAINER_DRAFT_LINES`. `NarratedScene` counts `vo()` calls as they run, because `lines.json` drops repeated lines and appends edited ones at the end. Until the first line it skips animations through `next_section(skip_animations=True)`, and it ends the scene after the last line. Skipped animations still run, one frame each, so a range near the end is slower than one near the start: for `examples/attention`, lines 30–34 take about 10 s and line 2 about 3 s, against 26 s in full. The number of lines is known only once the scene has run, so a range past the end fails at the end of the run. A partial draft has no audio, reports layout problems only for its own lines, and doesn't write `timeline.json` or `chapters.json`.
   - **Remotion** gets `--frames=<first>-<last>`, from `floor(start × 30)` to `ceil(end × 30)` of those lines in `public/timeline.json`.
 - `--disable_caching` costs drafts nothing: with Manim's partial-movie cache warm, a draft of `examples/attention` took 31 s, against 25 s without it. Drafts skip the cache, so they can't reuse a stale partial movie.

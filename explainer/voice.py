@@ -15,6 +15,7 @@ ENGINES = ("kokoro", "mine", "chatterbox")
 LOCAL_ENGINES = ("kokoro",)
 STARTER_VOICE = "kokoro:af_heart"
 WORDS_PER_SECOND = 2.6
+SILENT_RATE = 24000
 PAUSE = re.compile(r"^\[pause\s+([0-9.]+)\s*s?\]$", re.IGNORECASE)
 CHAPTER = re.compile(r"^##\s+(.+?)(?:\s+#+)?$")
 PRONUNCIATIONS_FILE = Path(__file__).resolve().with_name("pronunciations.json")
@@ -117,6 +118,10 @@ def record_key(voice_dir, key, text):
         path.write_text(json.dumps(index, indent=1, ensure_ascii=False))
 
 
+def estimated_seconds(text):
+    return max(1.0, len(text.split()) / WORDS_PER_SECOND)
+
+
 def tts(text, voice, voice_dir):
     voice_dir = Path(voice_dir)
     voice_dir.mkdir(parents=True, exist_ok=True)
@@ -139,7 +144,7 @@ def tts(text, voice, voice_dir):
             item["seed"] = DEFAULT_SEED + take
         items.append(item)
         pending.write_text(json.dumps(items, indent=1))
-    return None, max(1.0, len(text.split()) / WORDS_PER_SECOND)
+    return None, estimated_seconds(text)
 
 
 def retake(voice_dir, match, lines):
@@ -224,48 +229,72 @@ def timeline_entry(index, start, duration, text, path, words):
     }
 
 
+def line_paths(texts, voice, voice_dir):
+    takes = load_takes(voice_dir)
+    return [Path(voice_dir) / f"{line_key(spoken_text(text, voice), voice, takes.get(text, 0))}.wav" for text in texts]
+
+
+def assembled_paths(texts, timeline, voice_dir):
+    try:
+        lines = json.loads(Path(timeline).read_text())
+    except (OSError, ValueError):
+        lines = []
+    files = {line["text"]: Path(voice_dir) / line["file"] for line in lines if line["file"]}
+    return [files.get(text) for text in texts]
+
+
 def assemble(script, voice, voice_dir, out_dir, gap=0.6, lead=0.5):
     entries = parse_script(script)
-    takes = load_takes(voice_dir)
     texts = [entry["text"] for entry in entries if "text" in entry]
-    paths = [Path(voice_dir) / f"{line_key(spoken_text(text, voice), voice, takes.get(text, 0))}.wav" for text in texts]
+    paths = line_paths(texts, voice, voice_dir)
     unchecked = [(number, text) for number, (text, path) in enumerate(zip(texts, paths), 1) if not is_checked(path)]
     if unchecked:
         raise FileNotFoundError(unchecked_text(unchecked))
+    if not texts:
+        raise ValueError("script has no narration lines")
+    timeline, seconds = write_track(entries, paths, out_dir, gap, lead)
+    return Path(out_dir), len(timeline), seconds
+
+
+def draft_track(script, voices, voice_dir, out_dir):
+    entries = parse_script(script)
+    texts = [entry["text"] for entry in entries if "text" in entry]
+    if not texts:
+        return []
+    sources = [assembled_paths(texts, Path(out_dir) / "timeline.json", voice_dir), *(line_paths(texts, v, voice_dir) for v in voices)]
+    narrated = [[path if path and is_checked(path) else None for path in paths] for paths in sources]
+    in_use = {path for path in narrated[0] if path}
+    best = max(narrated, key=lambda paths: (sum(path in in_use for path in paths), len(paths) - paths.count(None)))
+    return write_track(entries, best, out_dir)[0]
+
+
+def write_track(entries, paths, out_dir, gap=0.6, lead=0.5):
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
-    chunks, timeline, sr, t = [], [], None, lead
+    sr = next((sf.info(str(path)).samplerate for path in paths if path), SILENT_RATE)
+    silence = lambda seconds: np.zeros(int(seconds * sr), dtype="float32")
+    parts, timeline, t = [silence(lead)], [], lead
     for entry in entries:
         if "pause" in entry:
             t += entry["pause"]
-            chunks.append(("pause", entry["pause"]))
+            parts.append(silence(entry["pause"]))
         if "text" not in entry:
             continue
         path = paths[len(timeline)]
-        audio, rate = sf.read(path, dtype="float32")
-        if sr is None:
-            sr = rate
+        audio, rate = sf.read(path, dtype="float32") if path else (silence(estimated_seconds(entry["text"])), sr)
         if rate != sr:
             raise ValueError(f"mixed sample rates ({rate} vs {sr}); use one voice per script")
         duration = len(audio) / sr
-        words = load_words(path) or estimate_words(entry["text"], duration)
+        words = (load_words(path) if path else None) or estimate_words(entry["text"], duration)
         timeline.append(timeline_entry(len(timeline) + 1, t, duration, entry["text"], path, words))
-        chunks.append(("audio", audio))
+        parts += [audio, silence(gap)]
         t += duration + gap
-    if sr is None:
-        raise ValueError("script has no narration lines")
-    parts = [np.zeros(int(lead * sr), dtype="float32")]
-    for kind, value in chunks:
-        if kind == "pause":
-            parts.append(np.zeros(int(value * sr), dtype="float32"))
-        else:
-            parts += [value, np.zeros(int(gap * sr), dtype="float32")]
     track = np.concatenate(parts)
     sf.write(out_dir / "voiceover.wav", track, sr, subtype="PCM_16")
     (out_dir / "timeline.json").write_text(json.dumps(timeline, indent=1))
     (out_dir / "subtitles.srt").write_text(srt_text(timeline))
     (out_dir / "captions.json").write_text(json.dumps(captions(timeline), indent=1, ensure_ascii=False))
-    return out_dir, len(timeline), len(track) / sr
+    return timeline, len(track) / sr
 
 
 def captions(timeline):

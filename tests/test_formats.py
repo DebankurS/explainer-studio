@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from explainer import cli
-from explainer.formats import format_args, format_of, frame_size, other_outputs, output_name, pixel_size
+from explainer.formats import format_args, format_of, frame_size, other_outputs, output_name, pixel_size, saved_format
 
 ROOT = Path(__file__).resolve().parents[1]
 REMOTION = ROOT / "templates" / "remotion"
@@ -93,8 +93,8 @@ def make(tmp_path):
             ["""--props='{"format":"vertical"}' --scale=2""", "x.vertical.4k.mp4"],
         ),
         (["render", "where=remote", "format=vertical"], ['render x "X" vertical 1080', "--dry_run --progress_bar none -r 1080,1920"]),
-        (["draft"], ["manim -ql  --disable_caching", "480p15/X.mp4"]),
-        (["draft", "format=vertical", "quality=4k"], ["manim -ql -r 480,854", "854p15/X.mp4", "note: quality=4k"]),
+        (["draft"], ["explainer draft x"]),
+        (["draft", "format=vertical", "quality=4k"], ["explainer draft x  --vertical", "note: quality=4k"]),
     ],
 )
 def test_make_passes_the_options(make, args, expected):
@@ -144,3 +144,9 @@ def test_finalize_rejects_the_wrong_size(tmp_path, monkeypatch, capsys, remotion
 def test_remotion_template_type_checks():
     result = subprocess.run(["npx", "tsc", "--noEmit"], cwd=REMOTION, capture_output=True, text=True)
     assert result.returncode == 0, result.stdout
+
+
+def test_the_shape_saved_with_a_video(tmp_path):
+    assert saved_format(tmp_path) == "landscape"
+    (tmp_path / "video.json").write_text('{"format": "vertical"}')
+    assert saved_format(tmp_path) == "vertical"
