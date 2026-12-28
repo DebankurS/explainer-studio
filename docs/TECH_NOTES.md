@@ -511,11 +511,16 @@ The pass marks are in `scripts/review/evals/thresholds.json`. They can only be m
 - Pull requests from bots aren't reviewed, so running the check again doesn't help. Redo the change in your own pull request.
 - After you approve a change, the comment still says "YOUR DECISION". The `merge-gate` status has the final result.
 
+### Merging
+
+- **Merge gate:** nothing is merged into `main` without a pull request, a passing `merge-gate` and a passing `check`. Nobody is exempt.
+- **Push rule:** only the maintainer can push a branch or merge. Because this works through an exemption, GitHub shows each merge as a bypass, and `gh pr merge` needs `--admin`. That gets past the push rule only: the merge gate still refuses a pull request that hasn't passed.
+
 ### The agent-docs review
 
 `.github/workflows/agent-docs.yml` also runs the copy on `main`, only for pull requests from this repo into `main`. `review` has the Claude token and can't write; it reads the pull request through git and never checks it out. `post` has no Claude token; it posts the comment and removes the `recheck-docs` label.
 
-Both workflows take the token from the `claude-token` environment, which only `main` can use, so a workflow pushed to another branch can't read it. GitHub blocks `pull_request_target` in public repos by default. Settings → Actions → Policies allows it for these two files only.
+Both workflows take the token from the `claude-token` environment, which only `main` can use, so a workflow pushed to another branch can't read it. GitHub documents that it blocks `pull_request_target` in public repos by default, so a policy (Settings → Actions → Policies) allows every trigger in every workflow file. What protects this is that the trigger runs only files already on `main`, and a change to a workflow gets there only after the review, the scanner and the maintainer's approval. The scanner reports `pull_request_target` as High in any file not listed in `ALLOWED_FILES` in `scripts/review/gate.py`, so add a new workflow there first, in an earlier pull request.
 
 ### Renewing the Claude token
 
