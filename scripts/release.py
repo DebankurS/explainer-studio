@@ -184,7 +184,7 @@ def check(base):
         print("change notes ok: this release matches its notes")
         return
     shipped = sorted(filter(is_shipped, changed))
-    if shipped and not any(name in changed for name in notes(after)):
+    if shipped and not changed & (notes(before).keys() | notes(after).keys()):
         shown = "\n".join(f"- {path}" for path in shipped[:10]) + (f"\n- and {len(shipped) - 10} more" if len(shipped) > 10 else "")
         raise Stop(
             f"This changes files that people get, but has no note in changes/:\n{shown}\n"
@@ -194,10 +194,15 @@ def check(base):
     print("change notes ok")
 
 
-def check_remote(old, new):
-    refs = git("ls-remote", "origin", "refs/heads/release/*", f"refs/tags/v{old}", f"refs/tags/v{new}").split()[1::2]
-    for ref in refs:
-        if ref.startswith("refs/heads/"):
+def is_merged(sha, commit):
+    return subprocess.run(["git", "merge-base", "--is-ancestor", sha, commit], cwd=ROOT, capture_output=True).returncode == 0
+
+
+def check_remote(commit, old, new):
+    lines = git("ls-remote", "origin", "refs/heads/release/*", f"refs/tags/v{old}", f"refs/tags/v{new}").splitlines()
+    refs = {ref: sha for sha, ref in (line.split("\t") for line in lines)}
+    for ref, sha in refs.items():
+        if ref.startswith("refs/heads/") and not is_merged(sha, commit):
             name = ref.removeprefix("refs/heads/")
             raise Stop(f"{name} is already on GitHub: merge its pull request, or close it and delete the branch, then run this again")
     if f"refs/tags/v{new}" in refs:
@@ -246,7 +251,7 @@ def release(wanted, dry_run):
         print("nothing to release: no note in changes/ on main describes a change that users notice")
         return
     old, new, section, changed = planned
-    check_remote(old, new)
+    check_remote(commit, old, new)
     print(f"{old} -> {new}\n\n{section}", flush=True)
     if dry_run:
         print("\nThis was a dry run: nothing was changed.")

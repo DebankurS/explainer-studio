@@ -261,6 +261,22 @@ def test_only_one_release_at_a_time(repo):
     assert len(repo.gh_calls) == 2
 
 
+def test_a_merged_release_whose_branch_was_kept_doesnt_block_the_next(repo):
+    repo.write("changes/a.patch.md", note("Fix"))
+    repo.commit()
+    repo.publish()
+    assert repo.release().returncode == 0
+    repo.bring_in_release("0.22.4")
+    repo.merge("release")
+    repo.git("tag", "v0.22.4")
+    repo.write("changes/b.patch.md", note("Another fix"))
+    repo.commit()
+    repo.publish()
+    done = repo.release()
+    assert done.returncode == 0, done.stderr
+    assert "0.22.4 -> 0.22.5" in done.stdout
+
+
 def test_a_release_waits_for_the_tag_of_the_last_one(repo):
     repo.write("changes/a.patch.md", note("Fix"))
     repo.commit()
@@ -385,6 +401,16 @@ def test_a_deleted_or_renamed_shipped_file_needs_a_note(repo):
     repo.git("mv", "explainer/app.py", "tests/app.py")
     repo.commit()
     assert "explainer/app.py" in repo.check().stderr
+
+
+def test_undoing_an_unreleased_change_removes_its_note(repo):
+    repo.branch("fix", {"changes/fix.patch.md": note("Fix"), "explainer/app.py": "print(2)\n"})
+    repo.merge("fix")
+    repo.git("checkout", "-q", "-b", "undo")
+    repo.git("revert", "--no-edit", "-m", "1", "HEAD")
+    assert not (repo.path / "changes/fix.patch.md").exists()
+    done = repo.check()
+    assert done.returncode == 0, done.stderr
 
 
 def test_main_moving_on_doesnt_count_as_the_authors_change(repo):
