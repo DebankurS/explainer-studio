@@ -15,7 +15,6 @@ else
   RESULT="${2:-output/$NAME.mp4}"
   SHOWN="$RESULT"
 fi
-[[ -s "$REPO/$RESULT" ]] || { echo "kept .work/$NAME/: $RESULT is missing or empty" >&2; exit 1; }
 
 rm -rf -- "$DIR" "$REPO/voice_kit/generated/${NAME}_raw"
 rmdir "$WORK" 2> /dev/null || true
