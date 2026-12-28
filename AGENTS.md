@@ -27,6 +27,7 @@ Work through these steps in order. Each 🔍 is a quality gate: a step is done o
    - **Bad take:** `make redo video=<topic> match="<phrase>"` gives those lines a new take.
    - **Mispronounced word:** change or add its entry in `explainer/pronunciations.json` (try a different spoken form, e.g. split a compound: "paged attention"), then narrate again. Only lines containing the word are regenerated, and every later video gets the fix.
    - **Everything:** add `fresh=1`.
+   - **Line that fails the check:** `make narrate` tries it twice more by itself, then shows the words that differ. Reword it; if the voice is right and only a name or term is misspelt in what was heard, add that name to `explainer/pronunciations.json` instead.
    - Kokoro (the default voice) is deterministic: reword instead of redoing.
 5. **Hand over.** Tell the user the output path (`output/<topic>.mp4`, `output/<topic>.vertical.mp4` and so on, or `output/<topic>/` for a voice-over), the files that came with it (`.chapters.txt`, `.transcript.txt` and `.srt` next to an mp4), the duration, whether `.work/<topic>/` was kept, and anything you weren't sure about. Open or play files only when asked.
 

@@ -3,8 +3,10 @@ name = "explainer-studio"
 version = "0.1.0"
 requires-python = ">=3.13,<3.14"
 dependencies = [
+    "espeakng-loader>=0.2.4",
     "kokoro-onnx>=0.6.1",
     "manim>=0.22.1",
+    "phonemizer>=3.6.0",
     "pyloudnorm>=0.2.0",
     "scipy>=1.13",
     "sounddevice>=0.5.6",

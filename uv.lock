@@ -192,8 +192,10 @@ name = "explainer-studio"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
+    { name = "espeakng-loader" },
     { name = "kokoro-onnx" },
     { name = "manim" },
+    { name = "phonemizer" },
     { name = "pyloudnorm" },
     { name = "scipy" },
     { name = "sounddevice" },
@@ -210,8 +212,10 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "espeakng-loader", specifier = ">=0.2.4" },
     { name = "kokoro-onnx", specifier = ">=0.6.1" },
     { name = "manim", specifier = ">=0.22.1" },
+    { name = "phonemizer", specifier = ">=3.6.0" },
     { name = "pyloudnorm", specifier = ">=0.2.0" },
     { name = "scipy", specifier = ">=1.13" },
     { name = "sounddevice", specifier = ">=0.5.6" },

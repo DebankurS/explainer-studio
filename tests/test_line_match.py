@@ -1,0 +1,267 @@
+import sys
+from pathlib import Path
+
+import pytest
+
+from explainer.line_match import differences, matches
+from explainer.voice import names_in
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "voice_kit"))
+
+import process  # noqa: E402
+import verify  # noqa: E402
+
+NOT = "This does not mean the model understands the sentence the way a person would when reading it."
+ENTROPY = "With a higher temperature the entropy of the output distribution will increase and the samples get more varied."
+CLIPS = "The voice model was trained for about three thousand updates on a small set of verified clips."
+RATE = "The learning rate is 0.001 for the first 500 steps."
+SENTENCE = "During attention, each token in the prompt looks at every other token in the sentence."
+ADDED = "Attention is computed for each head and then the results are added."
+
+
+def narration(script, heard):
+    return not verify.problems({"text": script, "names": names_in(script)}, heard)
+
+
+def training_clip(script, heard):
+    return process.clip_matches(script, heard)
+
+
+BOTH = pytest.mark.parametrize("check", [narration, training_clip])
+
+
+@BOTH
+@pytest.mark.parametrize(
+    "script, heard",
+    [
+        (NOT, NOT.replace("not ", "")),
+        (ENTROPY, ENTROPY.replace("increase", "decrease")),
+        ("The model can't see the future tokens.", "The model can see the future tokens."),
+        (CLIPS, CLIPS.replace("three", "two")),
+        (RATE, RATE.replace("0.001", "0.01")),
+        (SENTENCE, SENTENCE.replace(" in the sentence", " in the")),
+        (ADDED, ADDED.replace("added", "averaged")),
+    ],
+    ids=["missing-not", "opposite", "cant", "number-word", "decimal", "missing-last-word", "other-last-word"],
+)
+def test_every_wrong_line_from_the_issue_fails(check, script, heard):
+    assert check(script, script)
+    assert not check(script, heard)
+
+
+@BOTH
+@pytest.mark.parametrize(
+    "script, heard",
+    [
+        ("Every request checks the cache first.", "Every request checks the cash first."),
+        ("A re-ranker reads each candidate.", "A reranker reads each candidate."),
+        ("The reranker reads each candidate.", "The re-ranker reads each candidate."),
+        ("The colour of each cell.", "The color of each cell."),
+        ("It's a mixture of experts.", "It is a mixture of experts."),
+        ("It is a mixture of experts.", "It's a mixture of experts."),
+        ("The sum of the weights and the bias.", "Sum of weights, the bias."),
+        ("Pick an item from a list.", "Pick item from list."),
+    ],
+)
+def test_the_same_words_written_differently_pass(check, script, heard):
+    assert check(script, heard)
+
+
+@BOTH
+def test_a_misspelt_name_passes_and_a_missing_one_fails(check):
+    script = "MixTral has 8 experts per layer."
+    assert check(script, "Mixed all has eight experts per layer.")
+    assert not check(script, "Has eight experts per layer.")
+    assert not check(script, "Transformer has eight experts per layer.")
+
+
+@pytest.mark.parametrize(
+    "script, heard",
+    [
+        ("RoPE rotates the query.", "Row P rotates the query."),
+        ("Qwen uses RoPE.", "QN uses rope."),
+        ("The KV cache fills up.", "The kv-cache fills up."),
+        ("PagedAttention splits the memory.", "Paged attention splits the memory."),
+        ("An LLM's answer.", "An LLMs answer."),
+        ("T5 reads it.", "T-five reads it."),
+        ("EAGLE drafts tokens.", "EGLE drafts tokens."),
+        ("GPT-3 reads it.", "GPT-3 reads it."),
+        ("ReLU keeps it.", "Relu keeps it."),
+        ("Prefill reads the prompt.", "Perfil reads the prompt."),
+    ],
+)
+def test_a_listed_name_may_be_spelt_as_it_sounds(script, heard):
+    assert matches(script, heard, names_in(script))
+
+
+@pytest.mark.parametrize(
+    "script, heard",
+    [
+        ("The GPU does the work.", "The CPU does the work."),
+        ("The LLM does the work.", "The LM does the work."),
+        ("At FP16 it fits.", "At FP8 it fits."),
+        ("An H100 is enough.", "An H200 is enough."),
+        ("T5 reads it.", "T4 reads it."),
+        ("PagedAttention splits the memory.", "Attention splits the memory."),
+        ("BERT is small.", "BERT is not small."),
+        ("BERT is not small.", "BERT is small."),
+        ("Wasserstein is a distance.", "Wasserstein so is a distance."),
+        ("Do NOT stop.", "Do stop."),
+        ("Do NOT stop.", "Do now stop."),
+    ],
+)
+def test_a_name_does_not_hide_another_mistake(script, heard):
+    assert not matches(script, heard, names_in(script))
+
+
+def test_a_name_must_be_listed_to_be_misspelt():
+    assert not matches("Mixtral has experts.", "Mixed all has experts.", {})
+
+
+@pytest.mark.parametrize(
+    "script, heard",
+    [
+        ("one hundred and seventy five steps", "175 steps"),
+        ("one seventy five steps", "175 steps"),
+        ("In twenty twenty four", "In 2024"),
+        ("two thousand and twenty four", "2,024"),
+        ("fifteen hundred tokens", "1,500 tokens"),
+        ("ten thousand tokens", "10,000 tokens"),
+        ("a hundred tokens", "100 tokens"),
+        ("one point five million tokens", "1.5 million tokens"),
+        ("1,500,000 tokens", "1.5 million tokens"),
+        ("7 billion parameters", "7B parameters"),
+        ("point nine", "0.9"),
+        ("zero point zero zero one", "0.001"),
+        ("one, two, three", "1 2 3"),
+        ("twenty, five", "25"),
+        ("three hundred, four hundred", "300, 400"),
+        ("eight and sixteen heads", "8, 16 heads"),
+        ("ninety five percent", "95%"),
+        ("the third layer", "the 3rd layer"),
+        ("the nineteen nineties", "the 1990s"),
+        ("eighty gigabytes", "80 GB"),
+        ("one gigabyte", "1 GB"),
+        ("five point one four", "5.14"),
+        ("minus five", "-5"),
+        ("twelve dollars", "$12"),
+        ("three million dollars", "$3 million"),
+        ("two times faster", "2x faster"),
+        ("three quarters of it", "3/4 of it"),
+        ("At this point, two models", "At this point 2 models"),
+        ("two to three", "2-3"),
+        ("the half mark", "the 1/2 mark"),
+        ("two and a half years", "2.5 years"),
+        ("two and a half years", "2 1/2 years"),
+        ("one oh one", "101"),
+        ("nineteen dollars and ninety-nine cents, plus tax", "$19.99 plus tax"),
+        ("from two million to three point four million", "from 2 million to 3.4 million"),
+        ("after four hundred metres, then two kilometres", "after 400m, then 2 km"),
+        ("at seven fifteen in the morning", "at 7:15 in the morning"),
+        ("minus twelve degrees", "-12 degrees"),
+        ("Version two point oh in twenty twenty-four", "Version 2.0 in 2024"),
+        ("extension four four two", "extension 442"),
+        ("three hours, eight minutes, and forty seconds", "3 hours, 8 minutes and 40 seconds"),
+        ("Doctor Patel and Professor Nakamura", "Dr. Patel and Prof. Nakamura"),
+        ("Twenty-five, fifty, seventy-five, one hundred.", "25, 50, 75, 100."),
+        ("three to one, or seventy-five percent", "3:1 or 75%"),
+        ("the third of March", "the 3rd of March"),
+        ("the twenty-first of April", "the 21st of April"),
+        ("It equals x plus one.", "It = x + 1."),
+    ],
+)
+def test_numbers_match_however_they_are_written(script, heard):
+    assert matches(script, heard)
+    assert matches(heard, script)
+
+
+@pytest.mark.parametrize(
+    "script, heard",
+    [
+        ("175 steps", "176 steps"),
+        ("fifteen steps", "fifty steps"),
+        ("1.5 million", "1.5 billion"),
+        ("1.5 million", "15 million"),
+        ("2024", "2025"),
+        ("5%", "0.5%"),
+        ("minus five", "5"),
+        ("one of the heads", "of the heads"),
+        ("7B parameters", "7M parameters"),
+        ("three quarters", "1/4"),
+        ("the third layer", "the second layer"),
+        ("$19.99", "$19.98"),
+        ("$19.99", "$18.99"),
+        ("two and a half years", "2 years"),
+        ("7:15", "7:50"),
+        ("80 GB", "80 MB"),
+        ("400 metres", "400M"),
+        ("400m", "400 million"),
+        ("0.10", "0.01"),
+    ],
+)
+def test_a_changed_number_fails(script, heard):
+    assert not matches(script, heard)
+    assert not matches(heard, script)
+
+
+@pytest.mark.parametrize(
+    "script, heard",
+    [
+        ("We don't normalise it.", "We do normalise it."),
+        ("We never stop.", "We ever stop."),
+        ("There is no recurrence.", "There is recurrence."),
+        ("The result is notable.", "The result is not able."),
+        ("It is now here.", "It is nowhere."),
+        ("Nothing moves.", "Everything moves."),
+        ("It works without a mask.", "It works with a mask."),
+        ("It isn't fair.", "It is fair."),
+        ("The model is trained.", "The model is untrained."),
+        ("Multiply matrix A by B.", "Multiply matrix by B."),
+        ("The model is fast.", ""),
+    ],
+)
+def test_a_changed_meaning_fails_both_ways(script, heard):
+    assert not matches(script, heard)
+    if heard:
+        assert not matches(heard, script)
+
+
+@pytest.mark.parametrize(
+    "script, heard",
+    [
+        ("We do not stop.", "We don't stop."),
+        ("We cannot stop.", "We can not stop."),
+        ("They'll stop, and we've won.", "They will stop and we have won."),
+        ("Let's go.", "Let us go."),
+        ("The weights won.", "The waits one."),
+        ("Two kilometres of cable.", "Two kilometers of cable."),
+        ("Divide by root d k.", "Divide by root decay."),
+        ("The dataset is small.", "The data set is small."),
+        ("A naïve model.", "A naive model."),
+    ],
+)
+def test_contractions_homophones_and_joined_words_pass(script, heard):
+    assert matches(script, heard)
+    assert matches(heard, script)
+
+
+def test_a_word_said_weakly_may_be_heard_as_its_neighbour():
+    assert matches("It has two divisors, one and itself.", "It has two divisors, one in itself.")
+    assert matches("It is bigger than before.", "It is bigger then before.")
+    assert not matches("The cache is in memory.", "The cache is and memory.")
+
+
+def test_a_dollar_sign_whisper_adds_is_not_an_extra_word():
+    assert matches("It made 5 million a year later.", "It made $5 million a year later.")
+    assert not matches("It made $5 million a year later.", "It made 5 million a year later.")
+    assert not matches("It made 5 million a year later.", "It made 5 million dollars a year later.")
+
+
+def test_differences_show_the_words_as_written():
+    script = "The model can't see 0.001 of the future tokens."
+    assert differences(script, "The model can see 0.01 of the future.") == [("can't", "can"), ("0.001", "0.01"), ("tokens.", "")]
+    assert differences(script, script) == []
+
+
+def test_an_added_word_is_a_difference():
+    assert differences("The model is fast.", "The model is very fast.") == [("", "very")]

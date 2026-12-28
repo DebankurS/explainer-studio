@@ -72,7 +72,7 @@ while :; do
   if [[ "$ENGINE" == "kokoro" ]]; then
     echo "$COUNT lines to generate locally with Kokoro"
     t=$(now)
-    uv run --project "$REPO" python -u "$REPO/voice_kit/engines/kokoro_gen.py" "$PENDING" "$RAW" | progress_bars
+    uv run --project "$REPO" python -u "$REPO/voice_kit/engines/kokoro_gen.py" "$PENDING" "$RAW" "$attempt" | progress_bars
     stage_done generate "$t" "$COUNT"
     t=$(now)
     (cd "$REPO/voice_kit" && uv run --project "$REPO" python -u transcribe.py "$PENDING" "$RAW" "$STAGED" | progress_bars)
@@ -93,15 +93,21 @@ while :; do
     rm "$PENDING"
     break
   fi
-  if [[ "$ENGINE" == "kokoro" || $attempt -ge $RETRIES ]]; then
-    reason="reword those lines"
-    [[ "$ENGINE" == "kokoro" ]] || reason="still failing after $RETRIES new takes; reword those lines"
-    echo "verification failed for: $FAILED ($reason); their audio was not saved, so the next run generates them again" >&2
+  if [[ $attempt -ge $RETRIES ]]; then
+    tried=""
+    [[ $attempt -gt 0 ]] && tried=" after $((attempt + 1)) tries"
+    echo "some lines still don't match the script$tried. Each one is shown above with the words that differ." >&2
+    echo "What to do: reword those lines and narrate again. If only a name differs, add it to explainer/pronunciations.json instead, spelled the way the voice should say it." >&2
+    echo "The audio of those lines was not saved. The other lines are done and will be reused." >&2
     exit 1
   fi
   attempt=$((attempt + 1))
-  echo "retrying the lines that failed with a new take (retry $attempt of $RETRIES)"
-  uv run --project "$REPO" explainer retake-failed "$VOICE" "$PENDING" "$FAILED"
+  if [[ "$ENGINE" == "kokoro" ]]; then
+    echo "trying the lines that failed again at a slightly different speed (try $attempt of $RETRIES)"
+  else
+    echo "trying the lines that failed again with a new take (try $attempt of $RETRIES)"
+    uv run --project "$REPO" explainer retake-failed "$VOICE" "$PENDING" "$FAILED"
+  fi
 done
 t=$(now)
 uv run --project "$REPO" explainer level "$VOICE"
