@@ -142,3 +142,4 @@ path, seconds = tts("A line of narration.", VOICE_MINE, voice_dir)
 - `voice_dir_of()` returns `.work/<name>/voice/`. `path` is `None` (and the line is queued in `voice_dir/pending.json`) until `scripts/narrate.sh` has generated it.
 - Either drive your visuals from per-line durations (like the Manim style), or generate the track first and read `timeline.json` (like the voice-over style).
 - Put a template under `templates/<style>/`, add a case to `scripts/new_video.sh`, and document it here.
+
