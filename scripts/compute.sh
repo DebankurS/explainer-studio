@@ -28,6 +28,10 @@ ssh_info() {
   echo "compute: ssh ($GPU_HOST:$GPU_DIR); device picked there at run time (cuda, mps, then cpu)$extra"
 }
 
+repo_commit() {
+  git -C "$REPO" describe --always --dirty --abbrev=40 --exclude '*' 2> /dev/null || echo unknown
+}
+
 local_docker() {
   docker run --rm --gpus all --user "$(id -u):$(id -g)" -e HOME=/tmp \
     -v "$VK:/workspace" \
@@ -52,14 +56,7 @@ command -v docker > /dev/null || { echo "docker is not installed on this machine
 mkdir -p clips ckpts generated models train_data/Emilia_ZH_EN_pinyin
 docker build -t "$IMAGE" "$3"
 run() { docker run --rm --gpus all --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD:/workspace" -v explainer-hf-cache:/cache/huggingface -w /workspace ${VK_DEVICE:+-e VK_DEVICE="$VK_DEVICE"} "$IMAGE" "$@"; }
-VOCAB=train_data/Emilia_ZH_EN_pinyin/vocab.txt
-[[ -f "$VOCAB" ]] || run python -c "from cached_path import cached_path; import shutil; shutil.copy(cached_path('hf://SWivid/F5-TTS/F5TTS_v1_Base/vocab.txt'), '$VOCAB')"
-WM=models/ggml-large-v3-turbo.bin
-if [[ ! -f "$WM" ]]; then
-  echo "whisper model: downloading ggml-large-v3-turbo.bin (1.6 GB)"
-  curl -fL --progress-bar -o "$WM.part" https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo.bin
-  mv "$WM.part" "$WM"
-fi
+run python downloads.py f5-vocab whisper
 run python device.py
 SETUP
 }
@@ -90,42 +87,33 @@ setup_worker_script() {
 set -euo pipefail
 command -v uv > /dev/null || { echo "uv is not installed on this machine: https://docs.astral.sh/uv/getting-started/installation/" >&2; exit 1; }
 cd "${1/#\~/$HOME}"
-uv sync --quiet
-for e in engines/*/; do (cd "$e" && uv sync --quiet); done
+uv sync --quiet --locked
+for e in engines/*/; do (cd "$e" && uv sync --quiet --locked); done
 LIB="$(uv run python -c "from pathlib import Path; import sysconfig; print(Path(sysconfig.get_path('purelib')).parent)")"
 [[ -e "$LIB/data" ]] || ln -s "$PWD/train_data" "$LIB/data"
 [[ -e "$LIB/ckpts" ]] || ln -s "$PWD/ckpts" "$LIB/ckpts"
-VOCAB=train_data/Emilia_ZH_EN_pinyin/vocab.txt
-[[ -f "$VOCAB" ]] || uv run python -c "from cached_path import cached_path; import shutil; shutil.copy(cached_path('hf://SWivid/F5-TTS/F5TTS_v1_Base/vocab.txt'), '$VOCAB')"
 CUDA=OFF
 for d in /usr/local/cuda/bin /usr/lib/wsl/lib; do [[ -d "$d" ]] && PATH="$PATH:$d"; done
 command -v nvcc > /dev/null && CUDA=ON
-whisper_ready() {
-  [[ -x whisper.cpp/build/bin/whisper-cli ]] && return 0
-  local w
-  w="$(command -v whisper-cli)" || return 1
-  [[ "$CUDA" == OFF ]] || ldd "$w" 2> /dev/null | grep -qE "libcuda|libcublas|ggml-cuda"
-}
-if ! whisper_ready; then
+WHISPER_CPP_REF=v1.9.6
+WHISPER_CPP_COMMIT=96ec4d9823e9d0211944172da35f9f29134af990
+BUILT=whisper.cpp/build/built-commit
+if [[ ! -x whisper.cpp/build/bin/whisper-cli || "$(cat "$BUILT" 2> /dev/null)" != "$WHISPER_CPP_COMMIT" ]]; then
   command -v cmake > /dev/null || { echo "cmake is missing; install it (Ubuntu: sudo apt install cmake build-essential)" >&2; exit 1; }
-  if [[ ! -d whisper.cpp ]]; then
-    echo "whisper.cpp: cloning"
-    git clone -q --depth 1 https://github.com/ggml-org/whisper.cpp
-  fi
+  echo "whisper.cpp: getting $WHISPER_CPP_REF"
+  [[ -d whisper.cpp/.git ]] || git init -q whisper.cpp
+  git -C whisper.cpp fetch -q --depth 1 https://github.com/ggml-org/whisper.cpp "$WHISPER_CPP_COMMIT"
+  git -C whisper.cpp checkout -q --detach "$WHISPER_CPP_COMMIT"
   LOG="$PWD/whisper-build.log"
   echo "whisper.cpp: building whisper-cli (CUDA $CUDA; about 10 minutes with CUDA), also logged to $LOG"
   if ! { cmake -S whisper.cpp -B whisper.cpp/build -DGGML_CUDA=$CUDA -DCMAKE_BUILD_TYPE=Release && cmake --build whisper.cpp/build -j --config Release --target whisper-cli; } 2>&1 | tee "$LOG"; then
     echo "whisper.cpp: build failed; full log in $LOG" >&2
     exit 1
   fi
+  echo "$WHISPER_CPP_COMMIT" > "$BUILT"
   echo "whisper.cpp: built"
 fi
-WM=models/ggml-large-v3-turbo.bin
-if [[ ! -f "$WM" ]]; then
-  echo "whisper model: downloading ggml-large-v3-turbo.bin (1.6 GB)"
-  curl -fL --progress-bar -o "$WM.part" https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo.bin
-  mv "$WM.part" "$WM"
-fi
+uv run python downloads.py f5-vocab whisper
 uv run python device.py
 SETUP
 }
@@ -134,7 +122,7 @@ ssh_setup() {
   local engines=()
   for d in "$REPO"/gpu/engines/*/; do engines+=("$(basename "$d")"); done
   ssh "$GPU_HOST" "mkdir -p $GPU_DIR/clips $GPU_DIR/ckpts $GPU_DIR/generated $GPU_DIR/models $GPU_DIR/train_data/Emilia_ZH_EN_pinyin $(printf "$GPU_DIR/engines/%s " "${engines[@]}")"
-  rsync -a "$VK"/{narrate.py,refs.py,device.py,take_check.py,export_trained.py,eval_ckpts.py,score_dir.py,train.sh,run_pending.sh,check_pending.sh,process.py,trim_leak.py,verify.py} "$REPO"/gpu/{pyproject.toml,uv.lock} "$GPU_HOST:$GPU_DIR/"
+  rsync -a "$VK"/{narrate.py,refs.py,device.py,take_check.py,export_trained.py,eval_ckpts.py,score_dir.py,train.sh,run_pending.sh,check_pending.sh,process.py,trim_leak.py,verify.py,heldout.py,heldout.txt,downloads.py,training.py,f5_model.py} "$REPO"/gpu/{pyproject.toml,uv.lock} "$GPU_HOST:$GPU_DIR/"
   rsync -a --delete --exclude __pycache__ "$REPO/explainer/" "$GPU_HOST:$GPU_DIR/explainer/"
   for e in "${engines[@]}"; do
     rsync -a "$VK"/engines/"$e"*.py "$REPO"/gpu/engines/"$e"/{pyproject.toml,uv.lock} "$GPU_HOST:$GPU_DIR/engines/$e/"
@@ -193,10 +181,10 @@ ssh_check() {
 
 ssh_train() {
   if [[ "$GPU_RUNTIME" == docker ]]; then
-    ssh_remote "$(ssh_docker) -d --name explainer_train_mine_$1 -e VK_TRAIN_FG=1 $GPU_IMAGE ./train.sh $1 ${2:-300}"
+    ssh_remote "$(ssh_docker) -d --name explainer_train_mine_$1 -e VK_TRAIN_FG=1 -e VK_COMMIT=$(repo_commit) $GPU_IMAGE ./train.sh $1 ${2:-300}"
     echo "training mine_$1 in container explainer_train_mine_$1 on $GPU_HOST (ssh $GPU_HOST docker logs -f explainer_train_mine_$1; docker stop explainer_train_mine_$1 to cancel)"
   else
-    ssh_remote "./train.sh $1 ${2:-300}"
+    ssh_remote "VK_COMMIT=$(repo_commit) ./train.sh $1 ${2:-300}"
   fi
 }
 
@@ -365,11 +353,11 @@ local_check() {
 
 local_train() {
   if [[ "$GPU_RUNTIME" == docker ]]; then
-    local_docker -d --name "explainer_train_mine_$1" -e VK_TRAIN_FG=1 "$GPU_IMAGE" ./train.sh "$1" "${2:-300}"
+    local_docker -d --name "explainer_train_mine_$1" -e VK_TRAIN_FG=1 -e VK_COMMIT="$(repo_commit)" "$GPU_IMAGE" ./train.sh "$1" "${2:-300}"
     echo "training mine_$1 in container explainer_train_mine_$1 (docker logs -f explainer_train_mine_$1; docker stop explainer_train_mine_$1 to cancel)"
     return
   fi
-  "$VK/train.sh" "$1" "${2:-300}"
+  VK_COMMIT="$(repo_commit)" "$VK/train.sh" "$1" "${2:-300}"
 }
 
 local_status() {
@@ -468,7 +456,7 @@ kaggle_train() {
   slug="$KAGGLE_KERNEL"
   ((n > 1)) && slug="$KAGGLE_KERNEL-r$n"
   local kdir="$VK/generated/kaggle/kernel_mine_$version"
-  uv run --project "$REPO" python "$VK/kaggle_job.py" kernel "$kdir" "$slug" "$KAGGLE_DATASET" "$version" --epochs "$epochs" --resume "$prev"
+  VK_COMMIT="$(repo_commit)" uv run --project "$REPO" python "$VK/kaggle_job.py" kernel "$kdir" "$slug" "$KAGGLE_DATASET" "$version" --epochs "$epochs" --resume "$prev"
   kaggle_cmd kernels push -p "$kdir" --accelerator NvidiaTeslaT4
   echo "$slug" >> "$KAGGLE_RUNS"
   echo "training mine_$version on Kaggle as $slug; check it with make train-status version=$version"
@@ -497,10 +485,10 @@ kaggle_fetch() {
         *) echo "$run hasn't finished yet; skipping it"; continue ;;
       esac
       mkdir -p "$dir"
-      kaggle_cmd kernels output "$run" -p "$dir" -o --file-pattern '(trained_[0-9]+\.pt|vocab\.txt|status\.json)$'
+      kaggle_cmd kernels output "$run" -p "$dir" -o --file-pattern '(trained_[0-9]+\.pt|vocab\.txt|status\.json|run-[0-9TZ]+\.json)$'
       touch "$dir/.fetched"
     fi
-    find "$dir" -name 'trained_*.pt' -exec cp -a {} "$ckpts"/ \;
+    find "$dir" \( -name 'trained_*.pt' -o -name 'run-*.json' \) -exec cp -a {} "$ckpts"/ \;
     find "$dir" -path "*mine_${version}_pinyin/vocab.txt" -exec cp -a {} "$vocab"/ \;
   done < "$KAGGLE_RUNS"
   echo "checkpoints: $ckpts"
