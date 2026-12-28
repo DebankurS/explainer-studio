@@ -8,7 +8,7 @@
 - Eight sentences from the `core` and `numbers` packs, listed in `voice_kit/heldout.txt`, are no longer trained on and no longer part of the similarity reference (#130). `make train-eval` now scores every checkpoint and the original F5 model (zero-shot) on your recordings' held-out sentences, with three seeds each, and prints how much the fine-tune gains and how much that varies. It needs at least one of those sentences recorded, takes longer than before, and its similarity scores can't be compared with older ones.
 - Each training run writes `ckpts/mine_<version>/run-<time>.json` with the dataset's hash and clips, the settings, the code commit, the hash of `uv.lock` and the seed. Training now uses a fixed seed. `make train-eval` warns when a checkpoint has no record or was trained on the test sentences.
 - whisper.cpp, F5-TTS and the downloaded models (Whisper, F5 with its vocabulary and vocoder, Chatterbox, Kokoro, DeepFilterNet) come from fixed versions with checksums, on the GPU host, in Docker and on Kaggle. A file that doesn't match stops the run and is never overwritten.
-- The next `make deploy-gpu` builds whisper.cpp once more on the GPU host, about 10 minutes with CUDA, even if a `whisper-cli` is already installed there. F5's base model (1.3 GB) may be downloaded once more.
+- With a GPU host, run `make deploy-gpu` before the next `make train-eval`; without it the host still scores the old way. That deploy builds whisper.cpp once more on the GPU host, about 10 minutes with CUDA, even if a `whisper-cli` is already installed there. F5's base model (1.3 GB) may be downloaded once more.
 
 ## 0.21.4 (2026-12-29)
 
