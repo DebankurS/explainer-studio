@@ -77,6 +77,7 @@ def test_check_runs_every_check_from_the_top_of_the_repo(repo):
         ["shellcheck", "-S", "warning", "scripts/fine.sh", "voice_kit/fine.sh"],
         ["pytest", "-q", "tests"],
         ["python", "scripts/check_manifests.py"],
+        ["python", "scripts/release.py", "check"],
         ["python", "scripts/check_agent_docs.py"],
     ]
     assert {call["cwd"] for call in repo.calls} == {str(repo.path.resolve())}
@@ -87,8 +88,8 @@ def test_check_reports_every_failure(repo):
     repo.with_bash()
     done = repo.dev("check")
     assert done.returncode == 1
-    assert len(repo.calls) == 7
-    summary = done.stdout[done.stdout.index("3 of 8 checks failed") :]
+    assert len(repo.calls) == 8
+    summary = done.stdout[done.stdout.index("3 of 9 checks failed") :]
     assert [line.split(":")[0] for line in summary.splitlines()[1:]] == ["- format", "- tests", "- plugin manifests"]
     assert "uv run pytest -q tests" in summary
 
@@ -96,7 +97,7 @@ def test_check_reports_every_failure(repo):
 def test_a_tool_that_cant_start_is_one_of_the_failures(repo):
     repo.with_bash()
     done = repo.dev("check")
-    assert done.returncode == 1 and "7 of 8 checks failed" in done.stdout
+    assert done.returncode == 1 and "8 of 9 checks failed" in done.stdout
     assert "Traceback" not in done.stderr
 
 
@@ -106,14 +107,14 @@ def test_a_mistake_in_any_shell_script_is_found(repo):
     (repo.path / "scripts/last.sh").write_text("if true; then\n")
     done = repo.dev("check")
     assert done.returncode == 1
-    assert "1 of 8 checks failed" in done.stdout and "- shell syntax: bash -n scripts/last.sh" in done.stdout
+    assert "1 of 9 checks failed" in done.stdout and "- shell syntax: bash -n scripts/last.sh" in done.stdout
 
 
 def test_without_bash_only_the_syntax_check_is_skipped(repo):
     repo.stand_in_for_uv()
     done = repo.dev("check")
     assert done.returncode == 0
-    assert len(repo.calls) == 7
+    assert len(repo.calls) == 8
     assert "skipped shell syntax: bash isn't installed" in done.stdout
 
 
@@ -135,7 +136,7 @@ def test_an_added_file_cant_replace_the_checks_in_ci(repo, installed_python, nam
     (repo.path / name).write_text("raise SystemExit(0)\n")
     env = os.environ | {"PATH": str(repo.bin)}
     done = subprocess.run([str(installed_python), *command[3:]], cwd=repo.path, env=env, capture_output=True, text=True)
-    assert done.returncode == 1 and "1 of 8 checks failed" in done.stdout
+    assert done.returncode == 1 and "1 of 9 checks failed" in done.stdout
 
 
 def test_format_changes_the_files(repo):
@@ -149,42 +150,12 @@ def test_a_failure_is_passed_on(repo):
     assert repo.dev("format").returncode == 3
 
 
-@pytest.mark.parametrize("args", [[], ["nonsense"], ["bump"], ["check", "--quick"]])
+@pytest.mark.parametrize("args", [[], ["nonsense"], ["bump"], ["check", "--quick"], ["release", "1.0.0", "2.0.0"]])
 def test_a_mistyped_task_starts_nothing(repo, args):
     repo.stand_in_for_uv()
     done = repo.dev(*args)
     assert done.returncode == 2 and "usage: " in done.stderr
     assert not repo.calls
-
-
-@pytest.fixture
-def released(repo):
-    shutil.copy(ROOT / "scripts/bump.py", repo.path / "scripts")
-    (repo.path / ".claude-plugin").mkdir()
-    for name in ("plugin.json", ".claude-plugin/plugin.json", ".claude-plugin/marketplace.json", "gemini-extension.json"):
-        (repo.path / name).write_text('{"version": "1.2.3"}\n')
-    (repo.path / "CHANGELOG.md").write_text("# Changelog\n\n## Unreleased\n\n- Something new\n", encoding="utf-8")
-    return repo
-
-
-@pytest.mark.parametrize("wanted, version", [("minor", "1.3.0"), ("2.0.1", "2.0.1")])
-def test_bump_raises_the_version(released, wanted, version):
-    done = released.dev("bump", wanted, path=os.environ["PATH"])
-    assert done.returncode == 0, done.stderr
-    assert json.loads((released.path / "plugin.json").read_text())["version"] == version
-    assert f"## {version} (" in (released.path / "CHANGELOG.md").read_text()
-
-
-def test_an_unknown_part_is_explained_for_both_ways_to_call_it(released):
-    done = released.dev("bump", "tiny", path=os.environ["PATH"])
-    assert done.returncode == 1
-    assert "dev.py bump patch" in done.stderr and "make bump part=patch" in done.stderr
-
-
-def test_a_wrong_version_changes_nothing(released):
-    done = released.dev("bump", "1.0.0", path=os.environ["PATH"])
-    assert done.returncode == 1 and "1.0.0 is not newer than 1.2.3" in done.stderr
-    assert json.loads((released.path / "plugin.json").read_text())["version"] == "1.2.3"
 
 
 @pytest.fixture
@@ -227,8 +198,6 @@ def test_review_evals_calls_claude_only_when_confirmed(reviewer, confirmation, c
     [
         (["check"], "check"),
         (["format"], "format"),
-        (["bump", "part=minor"], "bump minor"),
-        (["bump", "version=9.9.9"], "bump 9.9.9"),
         (["review-evals", "case=a b"], 'review-evals --case "a b"'),
     ],
 )
