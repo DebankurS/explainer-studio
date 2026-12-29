@@ -50,6 +50,8 @@ def recorded_takes(session):
 
 
 def after_recording(session):
+    if not (kit() / "sessions" / session / "script.md").is_file():
+        return "make voice-process"
     left = [take for take in takes_of(session) if not recorded(session, take)]
     return record_command(session, left[0]) if left else "make voice-process"
 
@@ -238,9 +240,19 @@ def describe_training(details):
     return "\n".join([*lines, f"Checkpoints: {', '.join(map(str, saved)) or 'none saved yet'}."])
 
 
+def kaggle_runs(said):
+    runs = []
+    for line in filter(None, map(str.strip, said.splitlines())):
+        if found := RUN.match(line):
+            runs.append({"run": found[1], "status": found[2].lower()})
+        elif runs:
+            runs[-1]["reason"] = " ".join(filter(None, [runs[-1].get("reason"), line]))
+    return runs
+
+
 def finished(details):
     idle = details["gpus"] and not any(gpu["busy_percent"] for gpu in details["gpus"])
-    return bool(details["checkpoints"]) and (idle or details.get("epoch") == details.get("epochs"))
+    return bool(details["checkpoints"]) and (idle or ("epoch" in details and details["epoch"] == details["epochs"]))
 
 
 @reported("voice status")
@@ -249,8 +261,8 @@ def status(version=None):
     version = version or newest_version()
     following = f"make train-status version={version}"
     if kind == "kaggle":
-        runs = [{"run": run, "status": state.lower()} for run, state in RUN.findall(ask_worker("status", version))]
-        shown = [f"{version} on Kaggle:", *(f"  {run['run']}: {run['status']}" for run in runs)]
+        runs = kaggle_runs(ask_worker("status", version))
+        shown = [f"{version} on Kaggle:", *(f"  {run['run']}: {', '.join(list(run.values())[1:])}" for run in runs)]
         message = "\n".join(shown) if runs else f"{version} has no runs on Kaggle yet."
         if any(run["status"] == "complete" for run in runs):
             following = f"uv run explainer voice eval {version}"

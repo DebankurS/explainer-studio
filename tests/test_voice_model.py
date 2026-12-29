@@ -250,6 +250,7 @@ def test_status_says_when_the_gpu_is_idle(studio):
     ("backend", "said", "step"),
     [
         ("ssh", WORKING + SAVED, "make train-status version=v2"),
+        ("ssh", "35 %, 9000 MiB, 16311 MiB\n" + SAVED, "make train-status version=v2"),
         ("ssh", WORKING.replace("35 %", "0 %") + SAVED, 'make train-eval version=v2 ckpts="600 1200"'),
         ("ssh", WORKING.replace("3/300", "300/300") + SAVED, 'make train-eval version=v2 ckpts="600 1200"'),
         ("kaggle", 'me/x has status "KernelWorkerStatus.RUNNING"\n', "make train-status version=v2"),
@@ -278,9 +279,12 @@ def test_status_on_kaggle_lists_the_runs(studio):
     _, result, _ = studio.run("voice", "status")
     assert result["details"] == {
         "version": "v2",
-        "runs": [{"run": "me/train-v2", "status": "error"}, {"run": "me/train-v2-r2", "status": "running"}],
+        "runs": [
+            {"run": "me/train-v2", "status": "error", "reason": 'Failure message: "out of memory"'},
+            {"run": "me/train-v2-r2", "status": "running"},
+        ],
     }
-    assert "me/train-v2-r2: running" in result["message"]
+    assert "me/train-v2-r2: running" in result["message"] and "out of memory" in result["message"]
 
 
 def test_status_before_any_training(studio):
@@ -526,6 +530,14 @@ def test_check_reports_on_a_take_without_a_person(studio, level, code, reason):
     assert result["details"]["report"] == json.loads((folder / "part1.qc.json").read_text())
     assert ("BLOCKED" in result["message"]) == bool(code)
     assert [problem["problem"] for problem in result["problems"]] == result["details"]["report"]["block"]
+
+
+def test_check_works_in_a_folder_without_a_script(studio):
+    folder = studio.kit / "sessions/02_general"
+    folder.mkdir()
+    spoken(folder / "part1.wav", 0.2)
+    code, result, _ = studio.run("voice", "record", "02_general", "part1", "--check")
+    assert (code, result["next"]) == (0, "make voice-process")
 
 
 def test_a_check_that_cant_be_done_keeps_the_old_report(studio):
