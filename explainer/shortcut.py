@@ -48,20 +48,22 @@ def shortcut(root, again, check=False):
             return f"none, because another program called explainer is already at {other}; use uv run explainer instead", None
     launcher = Path(root).resolve() / "launcher"
     source = installed_from(tool) if typed.exists() else None
-    if source != launcher and source and source.exists() and (check or os.environ.get("EXPLAINER_SHORTCUT")):
-        return f"type explainer; outside a copy it uses {source.parent}. To make it use this copy, run here: {again}", None
-    if check and source is None:
-        return "none yet", ("The shortcut isn't installed yet", f"run: {again}")
-    if check and not source.exists():
-        return "not working", (f"The copy that the shortcut uses, {source.parent}, isn't there any more", f"run: {again}")
-    if not check and not os.environ.get("EXPLAINER_SHORTCUT"):
+    keep = check or bool(os.environ.get("EXPLAINER_SHORTCUT"))
+    shown = READY
+    if not keep:
         done = run("install", "--editable", str(launcher))
         if done.returncode:
             why = (done.stderr.strip().splitlines() or ["uv gave no reason"])[-1].strip()
             return "none", (f"The shortcut couldn't be installed: {why}", f"run: {again}")
+    elif source is None:
+        return "none yet", ("The shortcut isn't installed yet", f"run: {again}")
+    elif not source.exists():
+        return "not working", (f"The copy that the shortcut uses, {source.parent}, isn't there any more", f"run: {again}")
+    elif source != launcher:
+        shown = f"type explainer; outside a copy it uses {source.parent}. To make it use this copy, run here: {again}"
     if on_the_path() is None:
-        return "installed, but not on the PATH", (
+        return shown, (
             f"{folder} isn't on the PATH, so typing just explainer doesn't work yet",
             "run: uv tool update-shell, then open a new terminal",
         )
-    return READY, None
+    return shown, None

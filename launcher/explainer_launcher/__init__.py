@@ -16,6 +16,7 @@ def copy_to_use():
 
 
 def main():
+    os.environ["NoDefaultCurrentDirectoryInExePath"] = "1"
     uv = shutil.which("uv")
     if uv is None:
         sys.exit("uv wasn't found, and explainer needs it.\nNext: install uv from https://docs.astral.sh/uv/getting-started/installation/")

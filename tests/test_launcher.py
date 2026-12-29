@@ -144,7 +144,7 @@ def test_another_program_called_explainer_is_left_alone(computer, monkeypatch, p
     program = add_program(computer.path / place / PROGRAM)
     done = computer.setup(computer.copy("copy"), *options)
     assert (done.code, done.problem) == (0, None)
-    assert str(program) in done.shown and "uv run explainer" in done.shown
+    assert os.path.normcase(program) in os.path.normcase(done.shown) and "uv run explainer" in done.shown
     assert program.read_text(encoding="utf-8") == "another program"
     assert not (computer.tools / "explainer-launcher").exists()
 
@@ -211,6 +211,15 @@ def test_setup_through_the_shortcut_doesnt_replace_it(computer):
     assert receipt.stat().st_mtime_ns == before
 
 
+@pytest.mark.parametrize("name", ["uv", "uv.cmd", "uv.exe"])
+def test_a_uv_in_the_current_folder_is_never_started(computer, name):
+    copy = computer.copy("copy")
+    computer.setup(copy)
+    add_program(computer.elsewhere / name).write_text("@echo planted\n", encoding="utf-8")
+    done = computer.type()
+    assert done.code == 0 and Path(done.root) == copy.resolve()
+
+
 def test_check_installs_nothing(computer):
     done = computer.setup(computer.copy("copy"), "--check")
     assert "isn't installed yet" in done.problem[0] and done.problem[1] == f"run: {AGAIN}"
@@ -223,6 +232,8 @@ def test_a_tool_folder_outside_the_path_is_named(computer, monkeypatch):
     for options in ([], ["--check"]):
         done = computer.setup(copy, *options)
         assert str(computer.program.parent) in done.problem[0] and "uv tool update-shell" in done.problem[1]
+    done = computer.setup(computer.copy("second"), "--check")
+    assert str(copy.resolve()) in done.shown and "uv tool update-shell" in done.problem[1]
     assert computer.type().code == 0
 
 

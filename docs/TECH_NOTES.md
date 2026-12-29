@@ -116,6 +116,7 @@ A line in `config.env` is `KEY=value`. The value can be in single or double quot
 - **Which copy:** the nearest folder above the current one that contains the launcher, otherwise the copy it was installed from. The installation is editable, so the launcher finds that copy from its own path, and moving the copy breaks the shortcut until setup runs again.
 - **Another `explainer`:** setup installs nothing when uv's tool folder or the `PATH` has a program of that name that isn't the shortcut. Programs in virtual environments don't count, because `uv run` puts the repo's own first.
 - **Setup through the shortcut:** the launcher sets `EXPLAINER_SHORTCUT`, and setup then leaves the shortcut as it is, because Windows can't replace a running program.
+- **Finding uv:** the launcher sets `NoDefaultCurrentDirectoryInExePath` for itself and what it starts. Without it, Windows would look for `uv` and other tools in the current folder first, and could start a stranger's file.
 - **Problems with the shortcut never make setup fail;** `uv run explainer` works without it.
 - **Tests:** `tests/test_launcher.py` uses the real uv with temporary tool folders. CI runs it on Linux in the `check` job, and on macOS and Windows in the `launcher` job.
 
