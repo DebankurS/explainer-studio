@@ -164,6 +164,10 @@ class Project:
             command, cwd=self.repo, env={**self.env, **env}, capture_output=True, text=True, start_new_session=True, timeout=120
         )
 
+    def redo(self, match):
+        command = [sys.executable, "-m", "explainer.cli", "redo", str(self.voice.parent), match]
+        subprocess.run(command, cwd=self.repo, env=self.env, check=True, capture_output=True)
+
     def logged(self, name):
         path = self.state / name
         return path.read_text().split() if path.exists() else []
@@ -468,3 +472,24 @@ def test_a_warning_from_a_run_that_failed_is_listed_again_until_a_run_succeeds(p
     assert "This one is paused." in report and "Another one is paused." not in report
     assert (project.voice / "delivery.json").exists()
     assert REPORT not in project.narrate().stdout
+
+
+@LOCAL_GPU
+def test_a_redo_lists_the_other_warnings_again(project):
+    project.write("This one is paused.", "Another one is paused.")
+    assert project.narrate(NARRATE_RETRIES="0").returncode == 0
+    project.redo("This one")
+    said = project.narrate(NARRATE_RETRIES="0")
+    report = said.stdout.split(REPORT)[1]
+    assert said.returncode == 0 and "Another one is paused." in report
+    assert project.takes() == {"This one is paused.": 1}
+
+
+@LOCAL_GPU
+def test_a_redo_is_not_undone_by_a_run_that_stops_at_once(project):
+    project.write("This one is paused.", "This one is wrong.")
+    assert project.narrate(NARRATE_RETRIES="0").returncode == 1
+    project.redo("paused")
+    project.write("This one is paused.", "This one names QWXZ.")
+    assert project.narrate().returncode == 1
+    assert project.takes() == {"This one is paused.": 1}

@@ -38,7 +38,7 @@ make render video=my_topic
 - `make draft` renders a 480p preview into `.work/my_topic/media/`. Lines without audio are silent and get an estimated length. It also lists names with no pronunciation entry.
 - `make draft video=my_topic from=12 to=15` drafts only those narration lines, counting `self.vo()` calls from 1 (`to=` defaults to `from=`). The draft is silent.
 - `make narrate` generates, trims, and verifies your voice for every `self.vo()` line.
-- `make render` stops and names any line without checked audio. Otherwise it produces the final 1080p video with the narration in `output/my_topic.mp4`, writes its [chapters, transcript and subtitles](#chapters-transcript-and-subtitles) next to it, then deletes `.work/my_topic/` (`keep=1` keeps it, and it stays while lines may not sound right); add `where=remote` to render on the GPU host (see the README).
+- `make render` stops and names any line without checked audio. Otherwise it produces the final 1080p video with the narration in `output/my_topic.mp4`, writes its [chapters, transcript and subtitles](#chapters-transcript-and-subtitles) next to it, then deletes `.work/my_topic/` (`keep=1` keeps it); add `where=remote` to render on the GPU host (see the README).
 
 `with self.vo("…"):` plays the line while the animations inside the block run, then waits until the line ends. See `examples/attention/attention.py` for a complete example.
 
@@ -75,7 +75,7 @@ make new name=my_topic style=voiceover
 make voiceover video=my_topic
 ```
 
-`make new` scaffolds `.work/my_topic/script.md`; `make voiceover` writes everything into `output/my_topic/`, then deletes `.work/my_topic/` (`keep=1` keeps it).
+`make new` scaffolds `.work/my_topic/script.md`; `make voiceover` writes everything into `output/my_topic/`, then deletes `.work/my_topic/` (`keep=1` keeps it, and it stays while lines may not sound right).
 
 Script format (`script.md`):
 - Each paragraph is one narration line, and each line is one generated audio clip.

@@ -8,7 +8,7 @@ from pathlib import Path
 import soundfile as sf
 
 from explainer.config import OUTPUT, ROOT, WORK
-from explainer.delivery import delivery_report, keep_current_notes, keep_right_words
+from explainer.delivery import delivery_report, keep_current_notes, keep_right_words, list_again
 from explainer.formats import format_args, other_outputs, probe, size_problem
 from explainer.loudness import TARGET_LUFS, level_dir
 from explainer.publish import publish_video, publish_voiceover
@@ -207,6 +207,7 @@ def main(argv=None):
         if not hits:
             print(f"no line contains {args.match!r}", file=sys.stderr)
             return 1
+        list_again(voice_dir_of(args.video_dir))
         for text, take in hits:
             print(f"take {take + 1}: {text[:90]}")
         if voice.startswith("kokoro:"):

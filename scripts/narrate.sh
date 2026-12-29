@@ -24,7 +24,7 @@ PENDING="$VOICE/pending.json"
 RAW="$REPO/voice_kit/generated/${NAME}_raw"
 STAGED="$RAW/checked"
 DELIVERY="$VOICE/delivery.json"
-UNFINISHED="$VOICE/delivery.unfinished.json"
+EARLIER="$VOICE/delivery.earlier.json"
 RETRIES="${NARRATE_RETRIES:-2}"
 PUBLISH=""
 [[ "$TARGET" == *.md && "${2:-}" == "--publish" ]] && PUBLISH="--publish"
@@ -33,7 +33,7 @@ finish() {
   if [[ -z "${NAMES_ONLY:-}" && -f "$DELIVERY" ]]; then
     uv run --project "$REPO" explainer keep-right-words "$VOICE" > /dev/null || true
     uv run --project "$REPO" explainer delivery-report "$VOICE" $PUBLISH || true
-    [[ $rc -eq 0 ]] || mv "$DELIVERY" "$UNFINISHED"
+    [[ $rc -eq 0 ]] || mv "$DELIVERY" "$EARLIER"
   fi
   rm -rf "$RAW" "$VOICE/made_by.json"
   local compute=""
@@ -44,10 +44,7 @@ trap finish EXIT
 timings_begin
 json() { uv run --project "$REPO" python -c "import json,sys; d=json.load(open(sys.argv[1])); print($1)" "$PENDING"; }
 
-if [[ -z "${NAMES_ONLY:-}" ]]; then
-  rm -f "$DELIVERY"
-  [[ ! -f "$UNFINISHED" ]] || mv "$UNFINISHED" "$DELIVERY"
-fi
+[[ -n "${NAMES_ONLY:-}" ]] || rm -f "$DELIVERY"
 takes_from_gpu() {
   "$REPO/scripts/compute.sh" run-pending "$PENDING" "$RAW" &&
     FAILED="$("$REPO/scripts/compute.sh" check "$PENDING" "$RAW" "$STAGED" | tee /dev/stderr | tail -1)"
@@ -78,7 +75,8 @@ while :; do
     echo "every name has a pronunciation entry; nothing was narrated"
     exit 0
   fi
-  if [[ $attempt -eq 0 && -f "$PENDING" && -f "$DELIVERY" ]]; then
+  if [[ $attempt -eq 0 && -f "$PENDING" && -f "$EARLIER" ]]; then
+    mv "$EARLIER" "$DELIVERY"
     uv run --project "$REPO" explainer keep-current-notes "$VOICE" "$PENDING"
   fi
   if [[ $attempt -eq 0 && -f "$PENDING" ]]; then
