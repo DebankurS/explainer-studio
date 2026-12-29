@@ -222,7 +222,7 @@ def test_without_clips_here_the_clips_are_named_too(machines, capsys):
 
 def test_a_change_here_that_the_worker_does_not_have_stops(machines):
     write(machines.here / "clips/s02.wav", b"changed")
-    with pytest.raises(SystemExit, match="the reference clip s02. Run make deploy-gpu"):
+    with pytest.raises(SystemExit, match="the reference clip s02. Run explainer setup --gpu"):
         machines.compare(CLONE)
 
 

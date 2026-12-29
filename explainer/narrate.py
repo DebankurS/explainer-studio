@@ -52,7 +52,9 @@ def add_words(voice_dir):
     if not todo:
         print("word timings up to date")
     elif not whisper_available():
-        print(f"{len(todo)} lines without word timings; whisper-cli or its model is missing (make models), so word times are estimated")
+        print(
+            f"{len(todo)} lines without word timings; whisper-cli or its model is missing (run: uv run explainer setup), so word times are estimated"
+        )
     else:
         for wav, text in todo:
             ensure_words(wav, text, sf.info(str(wav)).duration)
@@ -144,7 +146,7 @@ class Narration:
         self.engine = self.compute = ""
         self.notes_are_current = False
         self.generated, self.new, self.takes, self.numbers = False, set(), [], {}
-        self.command = f"make narrate video={video}"
+        self.command = f"explainer narrate {video}"
 
     def lines(self):
         if self.style == "manim":
@@ -345,8 +347,8 @@ class Narration:
         if self.finishing:
             return None
         if self.style == "voiceover":
-            return f"listen to the track, then run: make render video={self.video} (it writes output/{self.video}/)"
-        return f"make render video={self.video}"
+            return f"listen to the track, then run: explainer render {self.video} (it writes output/{self.video}/)"
+        return f"explainer render {self.video}"
 
     def message(self, lines):
         total, new = counted(len(lines), "line"), sum(line["text"] in self.new for line in lines)

@@ -112,7 +112,7 @@ def test_a_new_remotion_video_is_drafted_before_it_is_narrated(remotion, tool):
     result = draft("topic")
     assert result.ok, result.message
     assert result.files == [str(remotion / "draft.mp4")]
-    assert result.next == "make sheet video=topic"
+    assert result.next == "explainer sheet topic"
     lines = timeline(remotion)
     assert [line["text"] for line in lines] == LINES
     assert [line["file"] for line in lines] == [None] * 3
@@ -245,7 +245,7 @@ def test_the_shape_comes_from_the_video_unless_asked(remotion, tool, saved, aske
     assert shape in result.message
     own = (saved or {}).get("format", "landscape")
     assert (f"The video itself is {own}." in result.message) == (shape != own)
-    assert (f"add format={shape} to make render" in result.message) == (shape != own)
+    assert (f"add --{shape} to explainer render" in result.message) == (shape != own)
     if saved:
         assert json.loads((remotion / "video.json").read_text()) == saved
 
@@ -370,7 +370,7 @@ def test_a_range_left_in_the_environment_does_not_shorten_a_whole_draft(manim, m
 
 def test_manim_has_no_live_preview(manim, tool):
     result = draft("topic", live=True)
-    assert (result.reason, result.next, tool.calls) == ("no_live_preview", "make draft video=topic", [])
+    assert (result.reason, result.next, tool.calls) == ("no_live_preview", "explainer draft topic", [])
 
 
 def test_a_scene_file_without_a_scene(manim, tool):
@@ -400,14 +400,14 @@ def test_a_voice_over_has_nothing_to_draft(repo, tool):
     result = draft("topic")
     assert (result.ok, result.reason, tool.calls) == (False, "nothing_to_draft", [])
     assert "explainer finish topic" in result.message
-    assert result.next == "make finish video=topic"
+    assert result.next == "explainer finish topic"
 
 
 def test_a_video_that_is_only_planned(repo, tool):
     (repo / ".work/topic").mkdir()
     (repo / ".work/topic/baseline.md").write_text("b")
     result = draft("topic")
-    assert (result.reason, result.next) == ("not_started", "make new name=topic")
+    assert (result.reason, result.next) == ("not_started", "explainer new topic")
 
 
 @pytest.mark.parametrize("name", ["nothing", "../topic", "", ".."])

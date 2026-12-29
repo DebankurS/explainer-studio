@@ -42,14 +42,14 @@ def test_frame_keeps_the_short_side_at_8_units(pixels, frame):
 
 def test_other_outputs_name_the_rest():
     assert other_outputs("x", "vertical", "1080") == [
-        ("x.mp4", "make render video=x"),
-        ("x.4k.mp4", "make render video=x quality=4k"),
-        ("x.vertical.4k.mp4", "make render video=x format=vertical quality=4k"),
+        ("x.mp4", "explainer render x"),
+        ("x.4k.mp4", "explainer render x --4k"),
+        ("x.vertical.4k.mp4", "explainer render x --vertical --4k"),
     ]
     assert other_outputs("x", "vertical", "1080", own="vertical") == [
-        ("x.mp4", "make render video=x format=landscape"),
-        ("x.4k.mp4", "make render video=x format=landscape quality=4k"),
-        ("x.vertical.4k.mp4", "make render video=x quality=4k"),
+        ("x.mp4", "explainer render x --landscape"),
+        ("x.4k.mp4", "explainer render x --landscape --4k"),
+        ("x.vertical.4k.mp4", "explainer render x --4k"),
     ]
 
 
@@ -105,10 +105,10 @@ def test_make_stops_on_other_values(make, args):
 
 @needs_make
 @pytest.mark.parametrize("target", ["draft", "render"])
-def test_make_without_a_video_shows_the_usage(make, target):
+def test_make_without_a_video_says_so(make, target):
     result = make(target, "video=")
     assert result.returncode == 0, result.stderr
-    assert f"usage: make {target} video=<name>" in result.stdout
+    assert "video= is missing" in result.stdout
 
 
 @pytest.mark.skipif(

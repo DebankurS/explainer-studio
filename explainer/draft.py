@@ -80,25 +80,25 @@ def make_draft(video, lines, fmt, live):
     remotion = style == "remotion"
     if style == "voiceover":
         message = f"{video} is a voice-over, so there is nothing to draft. To narrate it and get its files, use explainer finish {video}."
-        raise Failed("nothing_to_draft", message, f"make finish video={video}")
+        raise Failed("nothing_to_draft", message, f"explainer finish {video}")
     if live and not remotion:
-        raise Failed("no_live_preview", "Only Remotion videos have a live preview, and this is a Manim video.", f"make draft video={video}")
+        raise Failed("no_live_preview", "Only Remotion videos have a live preview, and this is a Manim video.", f"explainer draft {video}")
     code, mp4, timeline, shape = draft_remotion(video, work, lines, fmt, live) if remotion else draft_manim(video, work, lines, fmt)
     if code or (mp4 and not mp4.is_file()):
         tool = "Remotion" if remotion else "Manim"
         fix = "correct what the error above names, then run the command again"
         raise Failed("draft_failed", f"{tool} couldn't {'open' if live else 'draft'} {video}. Its error is above.", fix)
     if live:
-        return Result(True, "draft", video, message=f"Closed the live preview of {video}.", next=f"make draft video={video}")
+        return Result(True, "draft", video, message=f"Closed the live preview of {video}.", next=f"explainer draft {video}")
     said, names = notes(timeline)
     if lines and not remotion and any(line["file"] for line in timeline):
         said.insert(0, "A Manim draft of only some lines has no sound, even for lines that have audio.")
     own = saved_format(work)
     if shape != own:
-        said.insert(0, f"The video itself is {own}. For a {shape} result, also add format={shape} to make render or make finish.")
+        said.insert(0, f"The video itself is {own}. For a {shape} result, also add --{shape} to explainer render or explainer finish.")
     what = "the whole video" if not lines else f"line {lines[0]}" if lines[0] == lines[1] else "lines {}-{}".format(*lines)
     message = "\n".join([f"Drafted {what}, {shape}.", *said])
-    return Result(True, "draft", video, message=message, problems=names, files=[str(mp4)], next=f"make sheet video={video}")
+    return Result(True, "draft", video, message=message, problems=names, files=[str(mp4)], next=f"explainer sheet {video}")
 
 
 def draft(video, lines=None, fmt=None, live=False):

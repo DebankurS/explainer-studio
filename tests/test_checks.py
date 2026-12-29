@@ -119,7 +119,7 @@ def test_accept_stops_when_the_check_that_ran_was_older(tmp_path, record):
     write_wav(staged / "a.wav")
     if record:
         record_path(staged / "a.wav").write_text(json.dumps(record))
-    with pytest.raises(SystemExit, match="make deploy-gpu"):
+    with pytest.raises(SystemExit, match="explainer setup --gpu"):
         accept([{"key": "a"}], staged, voice_dir, set())
     assert not (voice_dir / "a.wav").exists()
 

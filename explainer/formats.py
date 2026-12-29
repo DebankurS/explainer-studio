@@ -86,8 +86,8 @@ def other_outputs(video, fmt, quality, own="landscape"):
     lines = []
     for other_format, other_quality in SIZES:
         if (other_format, other_quality) != (fmt, quality):
-            options = [f"format={other_format}"] * (other_format != own) + [f"quality={other_quality}"] * (other_quality != "1080")
-            lines.append((f"{output_name(video, other_format, other_quality)}.mp4", " ".join([f"make render video={video}", *options])))
+            options = [f"--{other_format}"] * (other_format != own) + [f"--{other_quality}"] * (other_quality != "1080")
+            lines.append((f"{output_name(video, other_format, other_quality)}.mp4", " ".join([f"explainer render {video}", *options])))
     return lines
 
 
@@ -109,7 +109,7 @@ def size_problem(actual, fmt, quality, remotion=False):
     problem = f"it is {width}x{height} at {float(fps):g} fps, not {expected[0]}x{expected[1]} at {FPS} fps"
     if remotion:
         problem += (
-            "; a Remotion project made before format= existed ignores it: copy src/Root.tsx, src/Video.tsx and src/timeline.ts"
+            "; a Remotion project made before version 0.18.0 can't change its size: copy src/Root.tsx, src/Video.tsx and src/timeline.ts"
             " from templates/remotion/ into the project (keeping your own changes) and render again"
         )
     return problem

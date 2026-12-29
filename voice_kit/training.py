@@ -46,7 +46,7 @@ def write_metadata(clips_dir, path):
             f.write(f"{Path(clips_dir).absolute() / r['file']}|{r['text']}\n")
     print(f"{len(train)} clips, {minutes(train)} minutes; {len(held)} held out for evaluation", flush=True)
     if not held:
-        print("note: none of the sentences in heldout.txt are recorded, so make train-eval will have nothing to score", flush=True)
+        print("note: none of the sentences in heldout.txt are recorded, so explainer voice eval will have nothing to score", flush=True)
 
 
 def check_prepared(prepared, clips_dir):

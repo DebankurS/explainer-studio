@@ -59,7 +59,7 @@ def accept(items, staged, voice_dir, failed):
     if not all(is_checked(staged / f"{key}.wav") for key in passed):
         raise SystemExit(
             "the machine that made this narration checks it with a different version of this project, so nothing was saved:"
-            " run make deploy-gpu to update it, then narrate again"
+            " run explainer setup --gpu to update it, then narrate again"
         )
     for item in items:
         if item["key"] in passed and item.get("made_by"):

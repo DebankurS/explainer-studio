@@ -32,7 +32,7 @@ def name_problem(video):
     if work.exists() and not (work.is_dir() and {path.name for path in work.iterdir()} <= PLAN):
         return failed(video, "already_exists", f".work/{video} already exists, and nothing in it was changed.", "choose another name")
     if (ROOT / "videos" / video).exists():
-        return failed(video, "old_layout", f"videos/{video} already exists, in the old layout.", "make migrate")
+        return failed(video, "old_layout", f"videos/{video} already exists, in the old layout.", f"bash scripts/migrate.sh {video}")
     return None
 
 
@@ -136,7 +136,7 @@ def new(video, style, vertical=False):
 
     source = work / (f"{video}.py" if style == "manim" else "script.md")
     kind = f"{'vertical ' if vertical else ''}{style} video" if style != "voiceover" else "voice-over"
-    command = f"make {'voiceover' if style == 'voiceover' else 'draft'} video={video}"
+    command = f"explainer {'finish' if style == 'voiceover' else 'draft'} {video}"
     todo = "" if planned else f"write {'the scene' if style == 'manim' else 'your lines'} in .work/{video}/{source.name}, then run: "
-    message = f"Started {video}, a {kind}."
+    message = f"Started {video}, a {kind}.{' Its narration.md is now script.md.' if planned else ''}"
     return Result(True, "new", video, message=message, files=[str(source)], next=todo + command)

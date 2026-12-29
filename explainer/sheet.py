@@ -65,7 +65,7 @@ def sheet(video, every=None, file=None):
     mp4 = newest_video(video) if plain else None
     if not plain or not (work.is_dir() or mp4):
         fix = (
-            f"check the spelling, or start it: make new name={video}"
+            f"check the spelling, or start it: explainer new {video}"
             if plain
             else "use the video's name, not a path: explainer sheet <name>"
         )
@@ -75,9 +75,9 @@ def sheet(video, every=None, file=None):
         if not mp4.is_file():
             return failed("no_video_file", f"There is no file {file}.", "check the path of the mp4")
     if mp4 is None and (work / "script.md").exists() and not (work / "package.json").exists():
-        return failed("no_pictures", f"{video} is a voice-over, so it has no pictures to show.", f"make finish video={video}")
+        return failed("no_pictures", f"{video} is a voice-over, so it has no pictures to show.", f"explainer finish {video}")
     if mp4 is None:
-        return failed("no_video_file", f"{video} hasn't been drafted or rendered yet.", f"make draft video={video}")
+        return failed("no_video_file", f"{video} hasn't been drafted or rendered yet.", f"explainer draft {video}")
 
     folder = work / "sheets" if work.is_dir() else Path(tempfile.gettempdir()) / "explainer-sheets" / video
     try:
@@ -103,10 +103,10 @@ def sheet(video, every=None, file=None):
         )
     except (subprocess.CalledProcessError, ValueError) as error:
         detail = (getattr(error, "stderr", None) or str(error)).strip().splitlines()[-1]
-        return failed("unreadable_video", f"{shown(mp4)} can't be read as a video: {detail}", f"make draft video={video}")
+        return failed("unreadable_video", f"{shown(mp4)} can't be read as a video: {detail}", f"explainer draft {video}")
     sheets = sorted(folder.glob("sheet_*.png"), key=lambda path: int(path.stem.removeprefix("sheet_")))
     if not sheets:
-        return failed("unreadable_video", f"{shown(mp4)} gave no pictures.", f"make draft video={video}")
+        return failed("unreadable_video", f"{shown(mp4)} gave no pictures.", f"explainer draft {video}")
     count = f"{len(sheets)} sheet{'s' * (len(sheets) != 1)}"
     message = (
         f"Made {count} of {shown(mp4)} ({duration:.1f}s, {size}, audio: {audio}).\n"

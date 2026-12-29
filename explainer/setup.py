@@ -190,15 +190,12 @@ def headline(problems):
 
 
 def setup(check=False, training=False, models_only=False):
-    if models_only:
-        again = f"make models{' training=1' if training else ''}"
-    else:
-        again = f"{AGAIN}{' --training' if training else ''}"
+    again = f"{AGAIN}{' --training' if training else ''}"
     settings, problems = (None, []) if models_only else settings_file(check, again)
     ready, found = models({**MODELS, **(DENOISER if training else {})}, check, again)
     problems += found
     shown = f"{', '.join(ready) or 'none yet'}{' (in voice_kit/)' if ready else ''}"
-    lines = [f"Models: {shown}"]
+    lines, start = [f"Models: {shown}"], "uv run explainer"
     if not models_only:
         installed, missing = tools()
         worker_shown, wrong = worker()
@@ -206,6 +203,7 @@ def setup(check=False, training=False, models_only=False):
         shortcut_shown, broken = shortcut(config.ROOT, again, check)
         problems += [*missing, *unusable, *([wrong] if wrong else [])]
         problems += [problem(broken[0], SHORTCUT, broken[1])] if broken else []
+        start = start if broken or shortcut_shown.startswith("none") else "explainer"
         lines = [f"Settings: {settings}", *lines, f"Tools: {', '.join(installed) or 'none yet'}"]
         lines += [*voice_lines, f"GPU worker: {worker_shown}", *wsl2(), f"Shortcut: {shortcut_shown}"]
     ok, summary = headline(problems)
@@ -218,5 +216,5 @@ def setup(check=False, training=False, models_only=False):
         reason=None if ok else "setup_incomplete",
         message="\n".join([summary, *lines]),
         problems=problems,
-        next="make new name=<name>" if ok else again if only_setup else f"fix the listed problems, then run: {again}",
+        next=f"{start} new <name>" if ok else again if only_setup else f"fix the listed problems, then run: {again}",
     )

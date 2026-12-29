@@ -273,7 +273,7 @@ ssh_render() {
   local tty=()
   [[ -t 0 ]] && tty=(-t)
   if [[ -f "$src/package.json" ]]; then
-    [[ -f "$src/public/timeline.json" ]] || { echo "no .work/$video/public/timeline.json: run make voiceover video=$video first" >&2; exit 1; }
+    [[ -f "$src/public/timeline.json" ]] || { echo "no .work/$video/public/timeline.json: run explainer narrate $video first" >&2; exit 1; }
     rsync -a "$REPO"/{package.json,tsconfig.json} "$GPU_HOST:$dir/"
     ssh "$GPU_HOST" "cat > $dir/render.sh" <<'REMOTE'
 set -euo pipefail
@@ -304,7 +304,7 @@ uv sync --quiet
 export PYTHONWARNINGS="ignore::SyntaxWarning" PYTHONDONTWRITEBYTECODE=1
 cd ".work/$2"
 uv run manim -r "$5" --frame_rate "$6" --media_dir media "$2.py" "$3"
-if [[ -s voice/pending.json ]]; then echo "warning: some lines had no narration; run make narrate video=$2 first" >&2; fi
+if [[ -s voice/pending.json ]]; then echo "warning: some lines had no narration; run explainer narrate $2 first" >&2; fi
 mv "media/videos/$2/$7/$3.mp4" "../../output/$4.mp4"
 REMOTE
     stage_done upload "$t"
@@ -437,7 +437,7 @@ local_compare() {
 }
 
 local_render() {
-  echo "COMPUTE=local already renders locally; run: make render video=$1" >&2
+  echo "COMPUTE=local already renders locally; run: explainer render $1" >&2
   exit 1
 }
 
@@ -486,7 +486,7 @@ kaggle_setup() {
     [[ "$status" == *ready* ]] && { echo "dataset ready"; return; }
     sleep 10
   done
-  echo "Kaggle hasn't finished processing $KAGGLE_DATASET after 10 minutes (status: ${status:-unknown}); run make train again later" >&2
+  echo "Kaggle hasn't finished processing $KAGGLE_DATASET after 10 minutes (status: ${status:-unknown}); run explainer voice train again later" >&2
   exit 1
 }
 
@@ -500,11 +500,11 @@ kaggle_train() {
     status="$(kaggle_cmd kernels status "$prev" 2>&1 || true)"
     case "$status" in
       *RUNNING* | *QUEUED* | *running* | *queued*)
-        echo "$prev is still running; check it with make train-status version=$version" >&2
+        echo "$prev is still running; check it with explainer voice status $version" >&2
         exit 1 ;;
     esac
     if kaggle_finished "$prev"; then
-      echo "mine_$version already finished in $prev; use make train-eval, or pick a new version" >&2
+      echo "mine_$version already finished in $prev; use explainer voice eval, or pick a new version" >&2
       exit 1
     fi
     echo "resuming mine_$version from $prev"
@@ -515,7 +515,7 @@ kaggle_train() {
   VK_COMMIT="$(repo_commit)" uv run --project "$REPO" python "$VK/kaggle_job.py" kernel "$kdir" "$slug" "$KAGGLE_DATASET" "$version" --epochs "$epochs" --resume "$prev"
   kaggle_cmd kernels push -p "$kdir" --accelerator NvidiaTeslaT4
   echo "$slug" >> "$KAGGLE_RUNS"
-  echo "training mine_$version on Kaggle as $slug; check it with make train-status version=$version"
+  echo "training mine_$version on Kaggle as $slug; check it with explainer voice status $version"
 }
 
 kaggle_status() {
@@ -582,7 +582,7 @@ kaggle_check() {
 }
 
 kaggle_render() {
-  echo "COMPUTE=kaggle is for training only; run make render video=$1 without where=remote" >&2
+  echo "COMPUTE=kaggle is for training only; run explainer render $1 without --remote" >&2
   exit 1
 }
 

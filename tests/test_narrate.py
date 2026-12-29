@@ -320,7 +320,7 @@ def test_a_line_that_still_sounds_wrong_after_the_last_try_is_kept_and_reported(
     assert project.takes() == {"This one is paused.": 2}
     assert project.finished().count("This one is paused.") == 3
     report = run.shown.split(REPORT)[1]
-    assert "This one is paused." in report and "2.0 s" in report and "make redo video=demo" in report
+    assert "This one is paused." in report and "2.0 s" in report and "explainer redo demo" in report
     assert len(project.logged("checked")) == 4
     assert (project.voice / "delivery.json").exists()
     assert "All narration of demo was already done" in project.narrate().shown
@@ -358,7 +358,7 @@ def test_a_kokoro_line_that_sounds_wrong_is_only_reported(project):
     assert project.finished() == ["The first line.", "This one is flaky.", "This one is paused."]
     assert len(project.logged("checked")) == 4
     report = run.shown.split(REPORT)[1]
-    assert "This one is paused." in report and "punctuation" in report and "make redo" not in report
+    assert "This one is paused." in report and "punctuation" in report and "explainer redo" not in report
 
 
 @pytest.mark.parametrize("project", ["ssh"], indirect=True)
@@ -368,7 +368,7 @@ def test_a_worker_that_does_not_check_delivery_yet_says_so_and_narration_goes_on
     project.write("This one is paused.")
     run = project.narrate()
     assert run.returncode == 0, run.shown
-    assert "make deploy-gpu" in run.shown
+    assert "explainer setup --gpu" in run.shown
     assert project.finished() == ["This one is paused."]
 
 
@@ -410,7 +410,7 @@ def test_a_changed_clip_asks_for_a_deploy_and_then_makes_the_lines_again(project
     assert len(project.logged("asked")) == 1
     write_clip(project.repo / "voice_kit", "s02", b"another sound")
     stopped = project.narrate()
-    assert stopped.returncode == 1 and "the reference clip s02" in stopped.shown and "make deploy-gpu" in stopped.shown
+    assert stopped.returncode == 1 and "the reference clip s02" in stopped.shown and "explainer setup --gpu" in stopped.shown
     assert project.finished() == ["The first line.", "This one is flaky."]
     write_clip(project.host / "voice_kit", "s02", b"another sound")
     again = project.narrate()
@@ -436,7 +436,7 @@ def test_a_worker_with_an_older_version_asks_for_a_deploy(project):
     project.write("The first line.")
     (project.host / "voice_kit" / "made_by.py").unlink()
     run = project.narrate()
-    assert run.returncode == 1 and "older version of this project. Run make deploy-gpu" in run.shown
+    assert run.returncode == 1 and "older version of this project. Run explainer setup --gpu" in run.shown
     assert not project.wavs()
 
 
@@ -503,7 +503,7 @@ def test_a_remotion_video_gets_its_track_and_fonts(project):
     (project.voice.parent / "package.json").write_text("{}")
     result = result_of(project.narrate("--json"))
     public = project.voice.parent / "public"
-    assert json.loads((public / "timeline.json").read_text())[0]["file"] and result["next"] == "make render video=demo"
+    assert json.loads((public / "timeline.json").read_text())[0]["file"] and result["next"] == "explainer render demo"
     assert {path.suffix for path in (public / "fonts").iterdir()} == {".otf", ".ttf"}
 
 
@@ -802,7 +802,7 @@ def test_finish_lists_doubtful_lines_every_time_and_only_render_deletes(project)
         result = finish(project, "finish", "demo")
         [warning] = result["problems"]
         assert result["ok"] and result["details"]["kept"] and warning["line"] == 2 and "2.0 s" in warning["warning"]
-        assert (project.voice / "delivery.json").exists() and "make render video=demo" in result["next"]
+        assert (project.voice / "delivery.json").exists() and "explainer render demo" in result["next"]
     assert finish(project, "render", "demo")["ok"] and not project.voice.parent.exists()
 
 
