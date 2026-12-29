@@ -32,9 +32,16 @@ def pixel_size(fmt, quality="1080"):
     return SIZES[fmt, quality]
 
 
-def saved_format(work):
+def video_settings(work):
     path = Path(work) / "video.json"
-    fmt = json.loads(path.read_text(encoding="utf-8")).get("format", "landscape") if path.is_file() else "landscape"
+    settings = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+    if not isinstance(settings, dict):
+        raise ValueError("it isn't a JSON object")
+    return settings
+
+
+def saved_format(work):
+    fmt = video_settings(work).get("format", "landscape")
     check(fmt, "1080")
     return fmt
 

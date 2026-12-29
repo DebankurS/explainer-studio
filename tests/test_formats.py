@@ -126,7 +126,6 @@ def stubbed(tmp_path):
     (tmp_path / "Makefile").symlink_to(ROOT / "Makefile")
     (tmp_path / "scripts").mkdir()
     (tmp_path / "scripts" / "finish.sh").symlink_to(ROOT / "scripts" / "finish.sh")
-    (tmp_path / "scripts" / "narrate.sh").write_text("#!/bin/sh\necho narrated\n")
     (tmp_path / "scripts" / "cleanup.sh").write_text('#!/bin/sh\necho "cleaned $1"\n')
     for path in tmp_path.glob("scripts/*.sh"):
         path.chmod(0o755)
@@ -141,7 +140,11 @@ def stubbed(tmp_path):
 def test_a_voice_over_keeps_its_files_while_a_line_may_not_sound_right(stubbed, warned):
     if warned:
         (stubbed / ".work/x/voice/delivery.json").write_text("{}")
-    result = subprocess.run(["make", "voiceover", "video=x"], cwd=stubbed, capture_output=True, text=True)
+    (stubbed / "bin").mkdir()
+    (stubbed / "bin" / "uv").write_text('#!/bin/sh\necho "uv $*"\n')
+    (stubbed / "bin" / "uv").chmod(0o755)
+    env = {**os.environ, "PATH": f"{stubbed / 'bin'}:{os.environ['PATH']}"}
+    result = subprocess.run(["make", "voiceover", "video=x"], cwd=stubbed, env=env, capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
     assert ("cleaned x" in result.stdout) != warned
     assert ("kept .work/x/, because some lines may not sound right" in result.stdout) == warned

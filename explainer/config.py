@@ -43,8 +43,12 @@ def load_config(path=None):
     return {**values, **{k: v for k, v in os.environ.items() if v and (k in values or k.startswith(PREFIXES))}}
 
 
+def unset_settings(path=None):
+    return {key: value for key, value in read_config(path).items() if not os.environ.get(key)}
+
+
 def shell_exports(path=None):
-    return "".join(f"export {key}={shlex.quote(value)}\n" for key, value in read_config(path).items() if not os.environ.get(key))
+    return "".join(f"export {key}={shlex.quote(value)}\n" for key, value in unset_settings(path).items())
 
 
 if __name__ == "__main__":

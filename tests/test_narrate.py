@@ -48,7 +48,7 @@ for item in items:
     paused = "paused" in item["text"] or (first and ("hesitant" in item["text"] or "worsening" in item["text"]))
     half, silence = 0.1 * np.sin(2 * np.pi * 220 * np.arange(12000) / 24000), np.zeros(48000 if paused else 0)
     sf.write(out / f"{item['key']}.wav", np.concatenate([half, silence, half, np.zeros(4800)]), 24000, subtype="PCM_16")
-    wrong = "wrong" in item["text"] or ("flaky" in item["text"] and first) or ("worsening" in item["text"] and not first)
+    wrong = "wrong" in item["text"] or os.environ.get("STOP") == "wrong" or ("flaky" in item["text"] and first) or ("worsening" in item["text"] and not first)
     with open(said.parent / "spoken", "a") as f:
         f.write(f"{item['key']}|{retry_speed(item.get('speed', 1.0), attempt)}|{item.get('voice')}\\n")
     (said / item["key"]).write_text("Nothing like it." if wrong else item["text"])
@@ -127,6 +127,7 @@ class Project:
         self.repo, self.state, self.host = folder / "repo", folder / "state", folder / "host"
         self.voice = self.repo / ".work" / "demo" / "voice"
         self.state.mkdir()
+        (self.state / "model").touch()
         for name in ("scripts", "explainer"):
             shutil.copytree(ROOT / name, self.repo / name, ignore=shutil.ignore_patterns("review", "__pycache__"))
         shutil.copytree(ROOT / "gpu", self.repo / "gpu", ignore=shutil.ignore_patterns(".venv"))
@@ -149,6 +150,9 @@ class Project:
             "VOICE_DIR": str(self.voice),
             "RSYNC": shutil.which("rsync"),
             "EXPLAINER_VOICE": "chatterbox:s02" if compute else "kokoro:af_heart",
+            "EXPLAINER_PUBLISH_VOICE": "kokoro:bf_emma",
+            "EXPLAINER_WHISPER_MODEL": str(self.state / "model"),
+            "HOME": str(folder / "home"),
             "COMPUTE": compute,
         }
         if compute == "ssh":
@@ -158,15 +162,22 @@ class Project:
         self.voice.parent.mkdir(parents=True, exist_ok=True)
         (self.voice.parent / "script.md").write_text("\n\n".join(lines) + "\n")
 
-    def narrate(self, **env):
-        command = ["bash", str(self.repo / "scripts" / "narrate.sh"), str(self.voice.parent / "script.md")]
+    def explainer(self, *words, **env):
         return subprocess.run(
-            command, cwd=self.repo, env={**self.env, **env}, capture_output=True, text=True, start_new_session=True, timeout=120
+            [sys.executable, "-m", "explainer.app", *words],
+            cwd=self.repo,
+            env={**self.env, **env},
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            start_new_session=True,
+            timeout=120,
         )
 
-    def redo(self, match):
-        command = [sys.executable, "-m", "explainer.cli", "redo", str(self.voice.parent), match]
-        subprocess.run(command, cwd=self.repo, env=self.env, check=True, capture_output=True)
+    def narrate(self, *options, **env):
+        run = self.explainer("narrate", "demo", *options, **env)
+        run.shown = run.stdout + run.stderr
+        return run
 
     def logged(self, name):
         path = self.state / name
@@ -206,7 +217,7 @@ def test_lines_generated_but_not_checked_are_checked_by_the_next_run(project):
     assert len(list((project.state / "said").iterdir())) == 2
     assert project.logged("checked") == []
     again = project.narrate()
-    assert again.returncode == 0, again.stdout + again.stderr
+    assert again.returncode == 0, again.shown
     assert len(set(project.logged("checked"))) == 2
     assert project.finished() == ["The first line.", "The second line."]
 
@@ -216,7 +227,7 @@ def test_checked_lines_are_reused(project):
     project.write("The first line.")
     assert project.narrate().returncode == 0
     again = project.narrate()
-    assert again.returncode == 0 and "all narration already cached" in again.stdout
+    assert again.returncode == 0 and "All narration of demo was already done" in again.shown
     assert len(project.logged("checked")) == 1
 
 
@@ -266,8 +277,8 @@ def test_a_kokoro_line_that_keeps_failing_says_what_to_do_and_never_reaches_voic
     project.write("The first line.", "This one is wrong.")
     run = project.narrate()
     assert run.returncode == 1
-    assert "This one is wrong." in run.stdout + run.stderr and "heard: Nothing like it." in run.stdout + run.stderr
-    assert "after 3 tries" in run.stderr and "reword those lines" in run.stderr
+    assert "This one is wrong." in run.shown and "heard: Nothing like it." in run.shown
+    assert "after 3 tries" in run.shown and "reword that line" in run.shown
     assert project.finished() == ["The first line."]
     assert len(project.failed_keys()) == 1
     assert not project.failed_keys() & {*project.logged("seen"), *project.wavs()}
@@ -280,12 +291,12 @@ def test_lines_that_passed_an_older_check_are_checked_again(project):
     [record] = project.voice.glob("*.check.json")
     record.write_text(json.dumps({"version": 1}))
     again = project.narrate()
-    assert again.returncode == 0, again.stdout + again.stderr
+    assert again.returncode == 0, again.shown
     assert len(project.logged("checked")) == 2
     assert project.finished() == ["The first line."]
 
 
-REPORT = "right words but may not sound right:"
+REPORT = "right words but may not sound right"
 GPU_VOICE = pytest.mark.parametrize("project", ["ssh", "local"], indirect=True, ids=["gpu-over-ssh", "gpu-on-this-machine"])
 LOCAL_GPU = pytest.mark.parametrize("project", ["local"], indirect=True)
 
@@ -294,25 +305,25 @@ LOCAL_GPU = pytest.mark.parametrize("project", ["local"], indirect=True)
 def test_a_line_with_a_long_pause_gets_a_new_take(project):
     project.write("The first line.", "This one is hesitant.")
     run = project.narrate()
-    assert run.returncode == 0, run.stdout + run.stderr
-    assert "WARN" in run.stdout + run.stderr and "2.0 s" in run.stdout + run.stderr
+    assert run.returncode == 0, run.shown
+    assert "WARN" in run.shown and "2.0 s" in run.shown
     assert project.takes() == {"This one is hesitant.": 1}
     assert len(project.logged("checked")) == 3
-    assert REPORT not in run.stdout
+    assert REPORT not in run.shown
 
 
 @LOCAL_GPU
 def test_a_line_that_still_sounds_wrong_after_the_last_try_is_kept_and_reported(project):
     project.write("The first line.", "This one is paused.")
     run = project.narrate()
-    assert run.returncode == 0, run.stdout + run.stderr
+    assert run.returncode == 0, run.shown
     assert project.takes() == {"This one is paused.": 2}
     assert project.finished().count("This one is paused.") == 3
-    report = run.stdout.split(REPORT)[1]
+    report = run.shown.split(REPORT)[1]
     assert "This one is paused." in report and "2.0 s" in report and "make redo video=demo" in report
     assert len(project.logged("checked")) == 4
     assert (project.voice / "delivery.json").exists()
-    assert "all narration already cached" in project.narrate().stdout
+    assert "All narration of demo was already done" in project.narrate().shown
     assert not (project.voice / "delivery.json").exists()
 
 
@@ -320,10 +331,10 @@ def test_a_line_that_still_sounds_wrong_after_the_last_try_is_kept_and_reported(
 def test_new_takes_with_wrong_words_fall_back_to_the_take_with_the_right_words(project):
     project.write("The first line.", "This one is worsening.")
     run = project.narrate()
-    assert run.returncode == 0, run.stdout + run.stderr
+    assert run.returncode == 0, run.shown
     assert project.takes() == {"This one is worsening.": 0}
-    assert "This one is worsening." in run.stdout.split(REPORT)[1]
-    assert "all narration already cached" in project.narrate().stdout
+    assert "This one is worsening." in run.shown.split(REPORT)[1]
+    assert "All narration of demo was already done" in project.narrate().shown
 
 
 @LOCAL_GPU
@@ -331,21 +342,22 @@ def test_wrong_words_still_fail_next_to_a_line_that_only_sounds_wrong(project):
     project.write("This one is paused.", "This one is worsening.", "This one is wrong.")
     run = project.narrate(NARRATE_RETRIES="1")
     assert run.returncode == 1
-    assert "after 2 tries" in run.stderr
+    assert "after 2 tries" in run.shown
     assert project.takes() == {"This one is paused.": 1, "This one is worsening.": 0, "This one is wrong.": 1}
     assert len(project.logged("checked")) == 6
-    report = run.stdout.split(REPORT)[1]
-    assert "This one is paused." in report and "This one is worsening." in report and "This one is wrong." not in report
+    report = run.shown.split(REPORT)[1]
+    warned = [line for line in report.splitlines() if "warning:" in line]
+    assert ["This one is paused." in line or "This one is worsening." in line for line in warned] == [True, True]
 
 
 @KOKORO
 def test_a_kokoro_line_that_sounds_wrong_is_only_reported(project):
     project.write("The first line.", "This one is paused.", "This one is flaky.")
     run = project.narrate()
-    assert run.returncode == 0, run.stdout + run.stderr
+    assert run.returncode == 0, run.shown
     assert project.finished() == ["The first line.", "This one is flaky.", "This one is paused."]
     assert len(project.logged("checked")) == 4
-    report = run.stdout.split(REPORT)[1]
+    report = run.shown.split(REPORT)[1]
     assert "This one is paused." in report and "punctuation" in report and "make redo" not in report
 
 
@@ -355,8 +367,8 @@ def test_a_worker_that_does_not_check_delivery_yet_says_so_and_narration_goes_on
     old.write_text(old.read_text().replace("write_delivery(", "(lambda *_: None)("))
     project.write("This one is paused.")
     run = project.narrate()
-    assert run.returncode == 0, run.stdout + run.stderr
-    assert "make deploy-gpu" in run.stdout + run.stderr
+    assert run.returncode == 0, run.shown
+    assert "make deploy-gpu" in run.shown
     assert project.finished() == ["This one is paused."]
 
 
@@ -364,11 +376,11 @@ def test_a_worker_that_does_not_check_delivery_yet_says_so_and_narration_goes_on
 def test_a_new_take_that_is_never_made_leaves_the_take_with_the_right_words(project):
     project.write("This one is hesitant.")
     run = project.narrate(STOP="retake")
-    assert run.returncode == 0 and "the GPU went away" in run.stderr, run.stdout + run.stderr
-    assert (project.repo / "output" / "demo" / "voiceover.wav").exists()
+    assert run.returncode == 0 and "the GPU went away" in run.shown, run.shown
+    assert (project.voice.parent / "track" / "voiceover.wav").exists()
     assert project.takes() == {"This one is hesitant.": 0}
-    assert "This one is hesitant." in run.stdout.split(REPORT)[1]
-    assert "all narration already cached" in project.narrate().stdout
+    assert "This one is hesitant." in run.shown.split(REPORT)[1]
+    assert "All narration of demo was already done" in project.narrate().shown
 
 
 SSH_ONLY = pytest.mark.parametrize("project", ["ssh"], indirect=True)
@@ -387,7 +399,7 @@ def test_a_new_kokoro_model_makes_every_line_again(project):
     assert project.narrate().returncode == 0
     kokoro_model(project, b"new")
     again = project.narrate()
-    assert again.returncode == 0 and "2 lines again: the voice model changed" in again.stdout, again.stdout + again.stderr
+    assert again.returncode == 0 and "2 lines again: the voice model changed" in again.shown, again.shown
     assert len(project.logged("checked")) == 4
 
 
@@ -398,11 +410,11 @@ def test_a_changed_clip_asks_for_a_deploy_and_then_makes_the_lines_again(project
     assert len(project.logged("asked")) == 1
     write_clip(project.repo / "voice_kit", "s02", b"another sound")
     stopped = project.narrate()
-    assert stopped.returncode == 1 and "the reference clip s02" in stopped.stderr and "make deploy-gpu" in stopped.stderr
+    assert stopped.returncode == 1 and "the reference clip s02" in stopped.shown and "make deploy-gpu" in stopped.shown
     assert project.finished() == ["The first line.", "This one is flaky."]
     write_clip(project.host / "voice_kit", "s02", b"another sound")
     again = project.narrate()
-    assert again.returncode == 0 and "2 lines again: the reference clip s02 changed" in again.stdout, again.stdout + again.stderr
+    assert again.returncode == 0 and "2 lines again: the reference clip s02 changed" in again.shown, again.shown
     assert len(project.logged("checked")) == 5
 
 
@@ -411,11 +423,11 @@ def test_a_worker_that_is_off_stops_only_when_new_audio_is_needed(project):
     project.write("The first line.")
     assert project.narrate().returncode == 0
     cached = project.narrate(STOP="off")
-    assert cached.returncode == 0 and "all narration already cached" in cached.stdout, cached.stdout + cached.stderr
+    assert cached.returncode == 0 and "All narration of demo was already done" in cached.shown, cached.shown
     write_clip(project.repo / "voice_kit", "s02", b"another sound")
     stopped = project.narrate(STOP="off")
-    assert stopped.returncode == 1 and "1 line again: the reference clip s02 changed" in stopped.stdout
-    assert "the GPU machine is off. Turn the machine on" in stopped.stderr
+    assert stopped.returncode == 1 and "1 line again: the reference clip s02 changed" in stopped.shown
+    assert "the GPU machine is off. Turn the machine on" in stopped.shown
     assert project.finished() == ["The first line."]
 
 
@@ -424,7 +436,7 @@ def test_a_worker_with_an_older_version_asks_for_a_deploy(project):
     project.write("The first line.")
     (project.host / "voice_kit" / "made_by.py").unlink()
     run = project.narrate()
-    assert run.returncode == 1 and "older version of this project. Run make deploy-gpu" in run.stderr
+    assert run.returncode == 1 and "older version of this project. Run make deploy-gpu" in run.shown
     assert not project.wavs()
 
 
@@ -435,8 +447,8 @@ def test_lines_with_no_note_of_what_made_them_are_made_again_once(project):
     [record] = project.voice.glob("*.check.json")
     record.write_text(json.dumps({"version": CHECK_VERSION}))
     again = project.narrate()
-    assert again.returncode == 0 and "1 line again: there is no note yet of what made them" in again.stdout, again.stdout + again.stderr
-    assert "all narration already cached" in project.narrate().stdout
+    assert again.returncode == 0 and "1 line again: there is no note yet of what made them" in again.shown, again.shown
+    assert "All narration of demo was already done" in project.narrate().shown
 
 
 @SSH_ONLY
@@ -449,8 +461,251 @@ def test_a_line_made_again_keeps_the_take_the_user_chose(project):
     before = project.wavs()
     for folder in (project.repo, project.host):
         write_clip(folder / "voice_kit", "s02", b"another sound")
-    assert "1 line again" in project.narrate().stdout
+    assert "1 line again" in project.narrate().shown
     assert project.wavs() == before and json.loads(takes.read_text()) == {"The first line.": 3}
+
+
+def result_of(run):
+    assert run.stdout.startswith("{"), run.shown
+    return json.loads(run.stdout)
+
+
+def spoken(project):
+    path = project.state / "spoken"
+    return [line.split("|") for line in path.read_text().splitlines()] if path.exists() else []
+
+
+def voices(project):
+    return [voice for _, _, voice in spoken(project)]
+
+
+def saved(project):
+    path = project.voice.parent / "video.json"
+    return json.loads(path.read_text()) if path.exists() else {}
+
+
+@KOKORO
+def test_a_voice_over_can_be_listened_to_and_nothing_is_finished_or_deleted(project):
+    project.write("The first line.")
+    result = result_of(project.narrate("--json"))
+    assert (result["ok"], result["command"], result["video"]) == (True, "narrate", "demo")
+    track = project.voice.parent / "track"
+    assert [Path(path).name for path in result["files"]] == ["voiceover.wav", "timeline.json", "subtitles.srt", "captions.json"]
+    assert all(Path(path).parent.samefile(track) and Path(path).stat().st_size for path in result["files"])
+    assert result["details"] == {"voices": ["kokoro:af_heart"], "lines": 1, "new": 1}
+    assert not (project.repo / "output").exists() and (project.voice.parent / "script.md").exists()
+    assert not (project.voice / "pending.json").exists() and not (project.voice / "made_by.json").exists()
+
+
+@KOKORO
+def test_a_remotion_video_gets_its_track_and_fonts(project):
+    project.write("The first line.")
+    (project.voice.parent / "package.json").write_text("{}")
+    result = result_of(project.narrate("--json"))
+    public = project.voice.parent / "public"
+    assert json.loads((public / "timeline.json").read_text())[0]["file"] and result["next"] == "make render video=demo"
+    assert {path.suffix for path in (public / "fonts").iterdir()} == {".otf", ".ttf"}
+
+
+@KOKORO
+def test_a_failed_line_is_given_with_its_number_and_the_words_that_differ(project):
+    project.write("The first line.", "This one is wrong.")
+    run = project.narrate("--json", NARRATE_RETRIES="0")
+    result = result_of(run)
+    assert (run.returncode, result["reason"]) == (1, "lines_failed")
+    [problem] = result["problems"]
+    assert (problem["line"], problem["text"], problem["heard"]) == (2, "This one is wrong.", "Nothing like it.")
+
+
+@KOKORO
+def test_a_line_that_may_not_sound_right_is_a_warning_in_json(project):
+    project.write("The first line.", "This one is paused.")
+    result = result_of(project.narrate("--json"))
+    [warning] = result["problems"]
+    assert result["ok"] and warning["line"] == 2 and "2.0 s" in warning["warning"]
+
+
+@KOKORO
+def test_settings_in_config_env_reach_the_narration(project):
+    (project.repo / "config.env").write_text("NARRATE_RETRIES=0\n")
+    project.write("This one is wrong.")
+    assert project.narrate().returncode == 1
+    assert len(spoken(project)) == 1
+
+
+@KOKORO
+def test_the_publish_voice_is_remembered(project):
+    project.write("The first line.")
+    (project.voice.parent / "video.json").write_text('{"format": "landscape", "later": 1}')
+    assert project.narrate("--publish").returncode == 0
+    assert saved(project) == {"format": "landscape", "later": 1, "voice": "kokoro:bf_emma"}
+    again = project.narrate(EXPLAINER_PUBLISH_VOICE="kokoro:bm_george")
+    assert again.returncode == 0 and "already done" in again.shown and "kokoro:bf_emma" in again.shown
+    project.write("The first line.", "A line added later.")
+    assert project.narrate().returncode == 0
+    assert project.explainer("redo", "demo", "first").returncode == 0
+    assert voices(project) == ["bf_emma"] * 3
+
+
+@KOKORO
+def test_a_stopped_run_with_the_publish_voice_goes_on_with_it(project):
+    project.write("The first line.")
+    assert project.narrate("--publish", STOP="check").returncode == -signal.SIGKILL
+    assert project.narrate().returncode == 0
+    assert set(voices(project)) == {"bf_emma"}
+
+
+@KOKORO
+def test_names_are_checked_before_anything_is_made_or_saved(project):
+    project.write("The first line.", "Then zorbQL helps.")
+    for options in ([], ["--publish"], ["--names-only"]):
+        run = project.narrate("--json", *options)
+        result = result_of(run)
+        assert (run.returncode, result["reason"], result["problems"]) == (1, "names_missing", [{"name": "zorbQL", "line": 2}])
+    assert not spoken(project) and not saved(project)
+    project.write("The first line.")
+    checked = project.narrate("--names-only")
+    assert checked.returncode == 0 and "Nothing was narrated" in checked.stdout
+    assert not spoken(project) and not (project.voice / "pending.json").exists()
+
+
+@SSH_ONLY
+def test_fresh_makes_every_line_again_but_not_while_the_worker_is_off(project):
+    project.write("The first line.", "The second line.")
+    assert project.narrate().returncode == 0
+    off = project.narrate("--fresh", STOP="off")
+    assert off.returncode == 1 and "the GPU machine is off" in off.shown
+    assert project.finished() == ["The first line.", "The second line."]
+    again = project.narrate("--fresh")
+    assert again.returncode == 0 and len(spoken(project)) == 4, again.shown
+
+
+@SSH_ONLY
+def test_redo_makes_only_the_lines_with_the_phrase(project):
+    project.write("The first line.", "The second line.")
+    assert project.narrate().returncode == 0
+    run = project.explainer("redo", "demo", "SECOND", "--json")
+    result = result_of(run)
+    assert result["ok"] and result["command"] == "redo" and "take 2: The second line." in result["message"]
+    assert project.takes() == {"The second line.": 1} and len(spoken(project)) == 3
+
+
+@SSH_ONLY
+def test_redo_changes_nothing_when_it_cannot_start(project):
+    project.write("The first line.")
+    assert project.narrate().returncode == 0
+    off = project.explainer("redo", "demo", "first", STOP="off")
+    assert off.returncode == 1 and project.takes() == {}
+    assert "already done" in project.narrate(STOP="off").shown
+    missing = project.explainer("redo", "demo", "nowhere", "--json")
+    assert result_of(missing)["reason"] == "no_such_line" and project.takes() == {}
+
+
+def without_bash(project):
+    folder = project.state / "bin"
+    folder.mkdir()
+    (folder / "whisper-cli").symlink_to(project.state.parent / "bin" / "whisper-cli")
+    return str(folder)
+
+
+@KOKORO
+def test_kokoro_needs_no_bash(project):
+    project.write("The first line.", "This one is flaky.")
+    run = project.narrate(PATH=without_bash(project))
+    assert run.returncode == 0, run.shown
+
+
+@SSH_ONLY
+def test_without_bash_a_gpu_voice_reuses_finished_lines_and_stops_for_new_ones(project):
+    project.write("The first line.")
+    assert project.narrate().returncode == 0
+    path = without_bash(project)
+    cached = project.narrate(PATH=path)
+    assert cached.returncode == 0, cached.shown
+    project.write("The first line.", "The second line.")
+    stopped = result_of(project.narrate("--json", PATH=path))
+    assert stopped["reason"] == "bash_missing" and "WSL2" in stopped["next"]
+
+
+SCENE = """from explainer import NarratedScene
+from explainer.voice import VOICE_MINE
+
+
+class Demo(NarratedScene):{voice}
+    def construct(self):
+        for text in ("The first line.", "The second line."):
+            with self.vo(text):
+                self.wait(0.1)
+"""
+
+
+def write_scene(project, voice=""):
+    project.voice.parent.mkdir(parents=True, exist_ok=True)
+    (project.voice.parent / "demo.py").write_text(SCENE.format(voice=f"\n    {voice}\n" if voice else ""))
+
+
+@KOKORO
+def test_a_scene_uses_the_publish_voice_and_keeps_it(project):
+    pytest.importorskip("manim")
+    write_scene(project)
+    run = project.narrate("--publish", "--json")
+    result = result_of(run)
+    assert result["ok"] and result["details"] == {"voices": ["kokoro:bf_emma"], "lines": 2, "new": 2}, run.shown
+    assert saved(project) == {"voice": "kokoro:bf_emma"}
+    assert "already done" in project.narrate().shown
+    timeline = json.loads((project.voice.parent / "timeline.json").read_text())
+    assert all(line["file"] and "voice" not in line for line in timeline)
+
+
+@KOKORO
+def test_a_scene_that_sets_its_own_voice_stops_publish(project):
+    pytest.importorskip("manim")
+    write_scene(project, "VOICE = VOICE_MINE")
+    result = result_of(project.narrate("--publish", "--json"))
+    assert result["reason"] == "scene_sets_voice" and "take VOICE out of .work/demo/demo.py" in result["next"]
+    assert result["problems"] == [{"line": 1, "voice": "kokoro:af_heart"}, {"line": 2, "voice": "kokoro:af_heart"}]
+    assert not saved(project) and not spoken(project)
+    assert project.narrate().returncode == 0
+    assert set(voices(project)) == {"af_heart"}
+
+
+def warned(run):
+    return [problem["text"] for problem in result_of(run)["problems"] if "warning" in problem]
+
+
+@LOCAL_GPU
+def test_a_warning_lasts_until_a_successful_run_has_shown_it(project):
+    notes = project.voice / "delivery.json"
+    project.write("This one is paused.", "This one is wrong.")
+    assert project.narrate(NARRATE_RETRIES="0").returncode == 1
+    project.write("This one is paused.")
+    assert warned(project.narrate("--json")) == ["This one is paused."] and notes.exists()
+    project.write("This one is paused.", "The first line.")
+    assert warned(project.narrate("--json")) == ["This one is paused."] and notes.exists()
+    assert warned(project.narrate("--json")) == [] and not notes.exists()
+
+
+@LOCAL_GPU
+def test_redo_and_a_run_that_cannot_start_keep_the_other_warnings(project):
+    project.write("This one is paused.", "Another one is paused.")
+    both = ["This one is paused.", "Another one is paused."]
+    assert warned(project.narrate("--json")) == both
+    assert warned(project.explainer("redo", "demo", "another", "--json", NARRATE_RETRIES="0")) == both
+    project.write(*both, "Then zorbQL helps.")
+    assert project.narrate().returncode == 1
+    project.write(both[0], "The first line.")
+    assert warned(project.narrate("--json")) == both[:1]
+
+
+@KOKORO
+def test_an_old_warning_never_hides_that_new_audio_has_wrong_words(project):
+    kokoro_model(project, b"old")
+    project.write("This one is paused.")
+    assert warned(project.narrate("--json")) == ["This one is paused."]
+    kokoro_model(project, b"new")
+    run = project.narrate("--json", STOP="wrong", NARRATE_RETRIES="0")
+    assert (run.returncode, result_of(run)["reason"]) == (1, "lines_failed")
+    assert warned(run) == []
 
 
 @LOCAL_GPU
@@ -467,19 +722,18 @@ def test_a_warning_from_a_run_that_failed_is_listed_again_until_a_run_succeeds(p
     assert project.narrate(NARRATE_RETRIES="0").returncode == 1
     project.write("This one is paused.", "This one is right.")
     run = project.narrate()
-    assert run.returncode == 0, run.stdout + run.stderr
-    report = run.stdout.split(REPORT)[1]
+    assert run.returncode == 0, run.shown
+    report = run.shown.split(REPORT)[1]
     assert "This one is paused." in report and "Another one is paused." not in report
     assert (project.voice / "delivery.json").exists()
-    assert REPORT not in project.narrate().stdout
+    assert REPORT not in project.narrate().shown
 
 
 @LOCAL_GPU
 def test_a_redo_lists_the_other_warnings_again(project):
     project.write("This one is paused.", "Another one is paused.")
     assert project.narrate(NARRATE_RETRIES="0").returncode == 0
-    project.redo("This one")
-    said = project.narrate(NARRATE_RETRIES="0")
+    said = project.explainer("redo", "demo", "This one", NARRATE_RETRIES="0")
     report = said.stdout.split(REPORT)[1]
     assert said.returncode == 0 and "Another one is paused." in report
     assert project.takes() == {"This one is paused.": 1}
@@ -489,7 +743,7 @@ def test_a_redo_lists_the_other_warnings_again(project):
 def test_a_redo_is_not_undone_by_a_run_that_stops_at_once(project):
     project.write("This one is paused.", "This one is wrong.")
     assert project.narrate(NARRATE_RETRIES="0").returncode == 1
-    project.redo("paused")
+    assert project.explainer("redo", "demo", "paused", NARRATE_RETRIES="0").returncode == 1
     project.write("This one is paused.", "This one names QWXZ.")
     assert project.narrate().returncode == 1
     assert project.takes() == {"This one is paused.": 1}
@@ -501,8 +755,28 @@ def test_rewording_one_line_lists_the_other_warning_again(project):
     assert project.narrate().returncode == 0
     project.write("This one is right.", "Another one is paused.")
     run = project.narrate()
-    report = run.stdout.split(REPORT)[1]
+    report = run.shown.split(REPORT)[1]
     assert run.returncode == 0 and "Another one is paused." in report and "This one" not in report
     assert (project.voice / "delivery.json").exists()
-    assert REPORT not in project.narrate().stdout
+    assert REPORT not in project.narrate().shown
     assert not (project.voice / "delivery.json").exists()
+
+
+@SSH_ONLY
+def test_a_run_that_cannot_start_does_not_change_the_voice(project):
+    project.write("The first line.")
+    assert project.narrate().returncode == 0
+    publish = {"EXPLAINER_PUBLISH_VOICE": "chatterbox:s02+s02"}
+    assert project.explainer("redo", "demo", "nowhere", "--publish", **publish).returncode == 1
+    assert project.explainer("redo", "demo", "first", "--publish", STOP="off", **publish).returncode == 1
+    assert not saved(project) and "already done" in project.narrate().shown
+
+
+@SSH_ONLY
+def test_wrong_worker_settings_stop_only_a_run_that_needs_audio(project):
+    project.write("The first line.")
+    assert project.narrate().returncode == 0
+    cached = project.narrate(GPU_HOST="")
+    assert cached.returncode == 0 and "already done" in cached.shown, cached.shown
+    project.write("The first line.", "The second line.")
+    assert result_of(project.narrate("--json", GPU_HOST=""))["reason"] == "worker_not_usable"

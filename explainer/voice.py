@@ -10,6 +10,7 @@ import soundfile as sf
 
 from explainer.checks import is_checked, unchecked_text
 from explainer.config import WORK, load_config
+from explainer.formats import video_settings
 from explainer.words import estimate_words, load_words
 
 ENGINES = ("kokoro", "mine", "chatterbox")
@@ -19,7 +20,7 @@ WORDS_PER_SECOND = 2.6
 SILENT_RATE = 24000
 PAUSE = re.compile(r"^\[pause\s+([0-9.]+)\s*s?\]$", re.IGNORECASE)
 CHAPTER = re.compile(r"^##\s+(.+?)(?:\s+#+)?$")
-QUEUE_ALL = "EXPLAINER_QUEUE_ALL"
+VIDEO_VOICE = "EXPLAINER_VIDEO_VOICE"
 PRONUNCIATIONS_FILE = Path(__file__).resolve().with_name("pronunciations.json")
 
 
@@ -38,6 +39,23 @@ def voice_item(voice):
         model, ref, preset = parts if len(parts) == 3 else ("base", parts[0], "default")
         return {"engine": "f5", "model": model, "ref": ref, "preset": preset}
     return {"engine": engine, "ref": parts[0]}
+
+
+def saved_voice(work):
+    voice = video_settings(work).get("voice")
+    if voice is not None:
+        try:
+            voice_item(voice)
+        except (ValueError, IndexError, AttributeError):
+            raise ValueError(f"{voice!r} isn't a voice") from None
+    return voice
+
+
+def save_voice(work, voice):
+    path = Path(work) / "video.json"
+    partial = path.with_name(f".{path.name}.partial")
+    partial.write_text(json.dumps(video_settings(work) | {"voice": voice}) + "\n", encoding="utf-8", newline="\n")
+    os.replace(partial, path)
 
 
 DEFAULT_SEED = 42
@@ -112,14 +130,6 @@ def line_key(text, voice, take=0):
     return hashlib.md5(base.encode()).hexdigest()[:12]
 
 
-def record_line(voice_dir, text):
-    path = Path(voice_dir) / "lines.json"
-    lines = json.loads(path.read_text()) if path.exists() else []
-    if text not in lines:
-        lines.append(text)
-        path.write_text(json.dumps(lines, indent=1, ensure_ascii=False))
-
-
 def record_key(voice_dir, key, text):
     path = Path(voice_dir) / "index.json"
     index = json.loads(path.read_text()) if path.exists() else {}
@@ -144,17 +154,16 @@ def batch_item(key, text, voice, seed=None):
     return item
 
 
-def tts(text, voice, voice_dir):
+def tts(text, voice, voice_dir, queue_all=False):
     voice_dir = Path(voice_dir)
     voice_dir.mkdir(parents=True, exist_ok=True)
-    record_line(voice_dir, text)
     take = load_takes(voice_dir).get(text, 0)
     spoken = spoken_text(text, voice)
     key = line_key(spoken, voice, take)
     record_key(voice_dir, key, text)
     path = voice_dir / f"{key}.wav"
     checked = is_checked(path)
-    if not checked or os.environ.get(QUEUE_ALL):
+    if not checked or queue_all:
         queue(voice_dir, key, text, voice, take)
     if not checked:
         return None, estimated_seconds(text)
@@ -294,12 +303,15 @@ def assemble(script, voice, voice_dir, out_dir, gap=0.6, lead=0.5):
     return Path(out_dir), len(timeline), seconds
 
 
-def draft_track(script, voices, voice_dir, out_dir):
+def draft_track(script, voices, voice_dir, out_dir, saved=None):
     entries = parse_script(script)
     texts = [entry["text"] for entry in entries if "text" in entry]
     if not texts:
         return []
-    sources = [assembled_paths(texts, Path(out_dir) / "timeline.json", voice_dir), *(line_paths(texts, v, voice_dir) for v in voices)]
+    if saved:
+        sources = [line_paths(texts, saved, voice_dir)]
+    else:
+        sources = [assembled_paths(texts, Path(out_dir) / "timeline.json", voice_dir), *(line_paths(texts, v, voice_dir) for v in voices)]
     narrated = [[path if path and is_checked(path) else None for path in paths] for paths in sources]
     in_use = {path for path in narrated[0] if path}
     best = max(narrated, key=lambda paths: (sum(path in in_use for path in paths), len(paths) - paths.count(None)))

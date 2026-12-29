@@ -105,9 +105,13 @@ def save_notes(voice_dir, noted):
         delivery_path(voice_dir).unlink(missing_ok=True)
 
 
-def keep_current_notes(voice_dir, items):
-    keys = {item["key"] for item in items}
-    save_notes(voice_dir, {line: note for line, note in read_delivery(voice_dir).items() if note["key"] in keys})
+def forget_old_notes(voice_dir, keys, accepted):
+    noted = read_delivery(voice_dir)
+    save_notes(voice_dir, {line: note for line, note in noted.items() if note.get("key") in keys and not (accepted and note.get("shown"))})
+
+
+def mark_as_shown(voice_dir):
+    save_notes(voice_dir, {line: {**note, "shown": True} for line, note in read_delivery(voice_dir).items()})
 
 
 def note_delivery(items, staged, voice_dir, passed):
@@ -132,22 +136,24 @@ def keep_right_words(voice_dir, items=(), failed=()):
     return [item["key"] for item in items if item["key"] in failed and written(item) not in noted]
 
 
-def delivery_report(voice_dir, name, publish=False):
+def delivery_warnings(voice_dir, numbers):
     noted = read_delivery(voice_dir)
-    if not noted:
-        return ""
-    lines = [text for line, note in noted.items() for text in (f"  {line}", *(f"    {problem}" for problem in note["problems"]))]
-    engine = next(iter(noted.values()))["engine"]
-    if engine == "kokoro":
+    found = [
+        {"line": numbers[line], "warning": "; ".join(note["problems"]), "text": line} for line, note in noted.items() if line in numbers
+    ]
+    return sorted(found, key=lambda warning: warning["line"])
+
+
+def delivery_advice(voice_dir, name):
+    noted = read_delivery(voice_dir)
+    if next(iter(noted.values()))["engine"] == "kokoro":
         advice = "reword it or change its punctuation, then narrate again: Kokoro says the same text the same way every time."
     else:
-        command = f'make redo video={name} match="<words from the line>"{" publish=1" if publish else ""}'
-        advice = f"give it a new take with {command}, or reword it."
+        advice = f'give it a new take with make redo video={name} match="<words from the line>", or reword it.'
     return "\n".join(
         [
-            f"{len(noted)} line{' has' if len(noted) == 1 else 's have'} the right words but may not sound right:",
-            *lines,
-            f"The audio was kept, so you can go on. If a line sounds wrong when you listen to it, {advice}",
+            f"{len(noted)} line{' has' if len(noted) == 1 else 's have'} the right words but may not sound right. The audio was kept, so you can go on.",
+            f"If a line sounds wrong when you listen to it, {advice}",
             f"Fixing a line needs the working files in .work/{name}/. The final render deletes them unless you add keep=1.",
         ]
     )

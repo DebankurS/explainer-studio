@@ -27,8 +27,8 @@ from manim.utils.exceptions import EndSceneEarlyException
 
 from explainer.checks import FINAL_RENDER, unchecked_text
 from explainer.formats import SAFE_AREAS, format_of, frame_size
-from explainer.ranges import DRAFT_REPORT, drafted_lines, past_the_end
-from explainer.voice import VOICE_MINE, timeline_entry, tts, voice_dir_of
+from explainer.ranges import LINES_REPORT, drafted_lines, past_the_end
+from explainer.voice import VIDEO_VOICE, VOICE_MINE, saved_voice, timeline_entry, tts, voice_dir_of
 from explainer.words import estimate_words, load_words, norm
 
 FONTS_DIR = Path(__file__).resolve().parent / "fonts"
@@ -83,7 +83,7 @@ class NarratedScene(Scene):
 
     def __init__(self, *args, **kwargs):
         config.frame_width, config.frame_height = frame_size(config.pixel_width, config.pixel_height)
-        self._narration_log, self._chapter_log, self._unchecked = [], [], []
+        self._narration_log, self._chapter_log, self._unchecked, self._voices = [], [], [], []
         self._drafted = drafted_lines()
         self._skipping = bool(self._drafted)
         self._skip_started = False
@@ -92,6 +92,12 @@ class NarratedScene(Scene):
     @property
     def voice_dir(self):
         return voice_dir_of(Path(sys.modules[type(self).__module__].__file__).resolve().parent)
+
+    def _line_voice(self):
+        own_classes = type(self).__mro__[: type(self).__mro__.index(NarratedScene)]
+        if any("VOICE" in vars(chooser) for chooser in (self, *own_classes)):
+            return self.VOICE
+        return os.environ.get(VIDEO_VOICE) or saved_voice(self.voice_dir.parent) or self.VOICE
 
     def chapter(self, title):
         self._chapter_log.append({"title": title, "start": round(self.renderer.time, 3)})
@@ -111,8 +117,9 @@ class NarratedScene(Scene):
             narrate = f"Run make narrate video={self.voice_dir.parent.name}, then render again."
             print(f"{unchecked_text(self._unchecked)}\n{narrate}", file=sys.stderr)
             sys.exit(1)
-        if os.environ.get(DRAFT_REPORT):
-            Path(os.environ[DRAFT_REPORT]).write_text(json.dumps(self._narration_log))
+        if os.environ.get(LINES_REPORT):
+            lines = [{**line, "voice": voice} for line, voice in zip(self._narration_log, self._voices)]
+            Path(os.environ[LINES_REPORT]).write_text(json.dumps(lines), encoding="utf-8")
         if self._drafted:
             if self._drafted[1] > len(self._narration_log):
                 print(past_the_end(*self._drafted, len(self._narration_log)), file=sys.stderr)
@@ -129,7 +136,9 @@ class NarratedScene(Scene):
         if self._drafted and number == self._drafted[0]:
             self._skipping = False
             self.next_section()
-        path, duration = tts(text, self.VOICE, self.voice_dir)
+        voice = self._line_voice()
+        self._voices.append(voice)
+        path, duration = tts(text, voice, self.voice_dir)
         if path is None and not self._drafted and os.environ.get(FINAL_RENDER):
             self._unchecked.append((number, text))
             if not self._skipping:

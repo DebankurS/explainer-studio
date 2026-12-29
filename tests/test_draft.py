@@ -12,6 +12,7 @@ import soundfile as sf
 from explainer import app, render_check
 from explainer import draft as module
 from explainer import new as starting
+from explainer import video as shared
 from explainer.checks import record_check
 from explainer.draft import draft
 from explainer.voice import line_key, spoken_text
@@ -40,7 +41,7 @@ class TopicExplained(NarratedScene):
 @pytest.fixture
 def repo(tmp_path, monkeypatch):
     monkeypatch.setattr(module, "ROOT", tmp_path)
-    monkeypatch.setattr(module, "WORK", tmp_path / ".work")
+    monkeypatch.setattr(shared.config, "WORK", tmp_path / ".work")
     monkeypatch.setattr(module, "VOICES", (MINE, PUBLISH))
     (tmp_path / ".work").mkdir()
     return tmp_path
@@ -69,6 +70,7 @@ class Tool:
 def tool(monkeypatch):
     stand_in = Tool()
     monkeypatch.setattr(module, "run_tool", stand_in)
+    monkeypatch.setattr(shared, "run_tool", stand_in)
     return stand_in
 
 
@@ -186,6 +188,22 @@ def test_undoing_a_change_does_not_switch_the_voice(remotion, narrated_again):
     assert [line["file"] for line in timeline(remotion)] == published
 
 
+def test_the_voice_saved_with_the_video_wins(remotion):
+    for text in LINES:
+        narrate(remotion, text, 2, MINE)
+    draft("topic")
+    (remotion / "video.json").write_text(json.dumps({"voice": PUBLISH}))
+    published = narrate(remotion, LINES[0], 1, PUBLISH).name
+    draft("topic")
+    assert [line["file"] for line in timeline(remotion)] == [published, None, None]
+
+
+def test_a_saved_voice_that_makes_no_sense(remotion, tool):
+    (remotion / "video.json").write_text('{"voice": "publish"}')
+    result = draft("topic")
+    assert (result.reason, tool.calls) == ("bad_settings", []) and "isn't a voice" in result.message
+
+
 def test_narration_from_an_earlier_voice_setting_is_kept(remotion, monkeypatch):
     earlier = [narrate(remotion, text, 1).name for text in LINES]
     draft("topic")
@@ -221,8 +239,8 @@ def test_only_some_lines_of_a_remotion_video(remotion, tool, lines, frames):
     [
         (None, None, "landscape"),
         ({"format": "vertical"}, None, "vertical"),
-        ({"format": "vertical", "voice": "publish"}, "landscape", "landscape"),
-        ({"voice": "publish"}, None, "landscape"),
+        ({"format": "vertical", "voice": PUBLISH}, "landscape", "landscape"),
+        ({"voice": PUBLISH}, None, "landscape"),
         (None, "vertical", "vertical"),
     ],
 )
@@ -251,6 +269,7 @@ def test_a_video_started_as_vertical_is_drafted_vertical(repo, monkeypatch, styl
     tool = Manim() if style == "manim" else Tool()
     tool.folder = "854p15"
     monkeypatch.setattr(module, "run_tool", tool)
+    monkeypatch.setattr(shared, "run_tool", tool)
     result = draft("topic")
     assert result.ok, result.message
     assert "vertical" in result.message
@@ -320,7 +339,7 @@ def manim(repo):
 class Manim(Tool):
     def __call__(self, command, **options):
         report = [{"index": i, "text": text, "file": None} for i, text in enumerate(LINES, 1)]
-        Path(options["settings"][module.DRAFT_REPORT]).write_text(json.dumps(report))
+        Path(options["settings"][shared.LINES_REPORT]).write_text(json.dumps(report))
         mp4 = options["cwd"] / f"media/videos/topic/{self.folder}/TopicExplained.mp4"
         mp4.parent.mkdir(parents=True, exist_ok=True)
         mp4.touch()
@@ -332,6 +351,7 @@ def test_a_manim_draft(manim, monkeypatch, fmt, size, folder):
     tool = Manim()
     tool.folder = folder
     monkeypatch.setattr(module, "run_tool", tool)
+    monkeypatch.setattr(shared, "run_tool", tool)
     result = draft("topic", lines=(1, 2), fmt=fmt)
     assert result.ok, result.message
     assert result.files == [str(manim / f"media/videos/topic/{folder}/TopicExplained.mp4")]
@@ -348,6 +368,7 @@ def test_a_range_left_in_the_environment_does_not_shorten_a_whole_draft(manim, m
     tool = Manim()
     tool.folder = "480p15"
     monkeypatch.setattr(module, "run_tool", tool)
+    monkeypatch.setattr(shared, "run_tool", tool)
     draft("topic")
     assert tool.calls[0][1]["settings"][module.DRAFT_LINES] == ""
 

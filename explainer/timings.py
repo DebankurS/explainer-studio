@@ -1,4 +1,8 @@
 import json
+import os
+import tempfile
+import time
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -57,3 +61,24 @@ def report(path, work, video, kind, status, total, engine="", compute=""):
         with (folder / "timings.jsonl").open("a") as f:
             f.write(json.dumps(rec) + "\n")
     return rec
+
+
+class Stopwatch:
+    def __init__(self):
+        handle, name = tempfile.mkstemp()
+        os.close(handle)
+        self.path, self.start, self.attempt = Path(name), time.monotonic(), 0
+
+    @contextmanager
+    def stage(self, name, lines=""):
+        start = time.monotonic()
+        yield
+        with self.path.open("a") as f:
+            f.write(f"{name}\t{time.monotonic() - start:.2f}\t{lines}\t{self.attempt}\n")
+
+    def for_compute_sh(self, lines):
+        return {"EXPLAINER_TIMINGS": str(self.path), "TIMINGS_LINES": str(lines), "TIMINGS_ATTEMPT": str(self.attempt)}
+
+    def finish(self, work, video, status, engine, compute):
+        report(self.path, work, video, "narrate", status, time.monotonic() - self.start, engine, compute)
+        self.path.unlink()

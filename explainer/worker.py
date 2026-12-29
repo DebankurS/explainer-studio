@@ -1,6 +1,7 @@
 import codecs
 import csv
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -12,6 +13,7 @@ from explainer.setup import find, worker
 NO_WORKER = "set GPU_HOST in config.env (or COMPUTE=local or COMPUTE=kaggle), then run the command again"
 TRAIN_NEXT = "choose a version that doesn't exist yet, then run: make train version=<version>"
 CLEANUP_SECONDS = 10
+BAR = 30
 TRY_AGAIN = "correct what the text above names, then run the command again"
 
 
@@ -39,16 +41,41 @@ def last_line(text):
     return next((line for line in reversed(lines) if line), "")
 
 
-def copy(source, kept, show):
+class ProgressBars:
+    def __init__(self):
+        self.rest, self.unfinished = "", False
+
+    def __call__(self, text):
+        *lines, self.rest = (self.rest + text).split("\n")
+        for line in lines:
+            show(self.drawn(line))
+
+    def drawn(self, line):
+        found = re.fullmatch(r"PROGRESS (\S+) (\d+) (\d+)\s*", line)
+        if found:
+            done, total = int(found[2]), int(found[3])
+            full = BAR * done // total if total else BAR
+            self.unfinished = done < total
+            return f"\r  {found[1]:<9} {'█' * full}{'░' * (BAR - full)} {done}/{total}" + ("" if self.unfinished else "\n")
+        before = "\n" if self.unfinished else ""
+        self.unfinished = False
+        return f"{before}{line}\n"
+
+
+def show(text):
+    print(text, end="", file=sys.stderr, flush=True)
+
+
+def copy(source, kept, shown):
     decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
     while data := source.read1():
         text = decoder.decode(data)
         kept.append(text)
-        if show:
-            print(text, end="", file=sys.stderr, flush=True)
+        if shown:
+            shown(text)
 
 
-def stream(command, env=None, quiet=False):
+def stream(command, env=None, quiet=False, shown=show):
     settings = {**os.environ, "PYTHONUNBUFFERED": "1", "PYTHONDONTWRITEBYTECODE": "1", **(env or {})}
     settings.pop("VIRTUAL_ENV", None)
     process = subprocess.Popen(
@@ -60,9 +87,9 @@ def stream(command, env=None, quiet=False):
         stderr=subprocess.PIPE if quiet else subprocess.STDOUT,
     )
     said, errors = [], []
-    readers = [threading.Thread(target=copy, args=(process.stdout, said, not quiet), daemon=True)]
+    readers = [threading.Thread(target=copy, args=(process.stdout, said, None if quiet else shown), daemon=True)]
     if quiet:
-        readers.append(threading.Thread(target=copy, args=(process.stderr, errors, True), daemon=True))
+        readers.append(threading.Thread(target=copy, args=(process.stderr, errors, show), daemon=True))
     for reader in readers:
         reader.start()
     try:
@@ -84,7 +111,7 @@ def compute(*words, env=None, quiet=False):
     return stream([find("bash"), config.ROOT / "scripts/compute.sh", *words], env, quiet)
 
 
-def chosen_worker():
+def worker_kind():
     if not find("bash"):
         fix = "install bash (on Windows, run this inside WSL2), then run the command again"
         raise Failed("bash_missing", "GPU work needs bash, and it isn't installed.", fix)
@@ -93,7 +120,11 @@ def chosen_worker():
         raise Failed(
             "worker_not_usable", f"The GPU worker can't be used: {wrong['problem']}.", f"{wrong['fix']}, then run the command again"
         )
-    kind = shown.split()[0]
+    return shown.split()[0]
+
+
+def chosen_worker():
+    kind = worker_kind()
     if kind == "none":
         raise Failed("no_worker", "No GPU worker is set up.", NO_WORKER)
     return kind

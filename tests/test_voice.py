@@ -158,7 +158,6 @@ def test_tts_queues_pending_once(tmp_path):
     item, _ = pending(tmp_path)
     assert item == {"key": line_key("Hello there friend.", KOKORO), "text": "Hello there friend.", **voice_item(KOKORO)}
     assert len(pending(tmp_path)) == 2
-    assert json.loads((tmp_path / "lines.json").read_text()) == ["Hello there friend.", "Hi."]
     assert json.loads((tmp_path / "index.json").read_text())[item["key"]] == "Hello there friend."
 
 

@@ -11,9 +11,10 @@ from manim.manager import Manager
 
 from explainer.checks import FINAL_RENDER, record_check
 from explainer.manim_style import NarratedScene
-from explainer.voice import line_key
+from explainer.voice import VIDEO_VOICE, line_key, save_voice
 
 KOKORO = "kokoro:af_heart"
+PUBLISH = "kokoro:bf_emma"
 LINES = ["First line.", "Second line.", "Third line."]
 
 
@@ -86,3 +87,25 @@ def test_a_draft_or_dry_run_works_without_audio(render, tmp_path):
     render(False, unchecked=LINES[:1])
     timeline = json.loads((tmp_path / "tests" / "timeline.json").read_text())
     assert [line["file"] for line in timeline] == [None, None, None]
+
+
+class Plain(NarratedScene):
+    pass
+
+
+@pytest.mark.parametrize(
+    ("saved", "asked", "expected"),
+    [(None, "", "default"), (PUBLISH, "", PUBLISH), (PUBLISH, "kokoro:bm_george", "kokoro:bm_george")],
+)
+def test_the_voice_of_a_scene(tmp_path, monkeypatch, saved, asked, expected):
+    monkeypatch.setattr("explainer.voice.WORK", tmp_path)
+    monkeypatch.setattr(NarratedScene, "VOICE", "default")
+    monkeypatch.setenv(VIDEO_VOICE, asked)
+    if saved:
+        (tmp_path / "tests").mkdir()
+        save_voice(tmp_path / "tests", saved)
+    scene = Plain()
+    assert scene._line_voice() == expected
+    scene.VOICE = "kokoro:am_adam"
+    assert scene._line_voice() == "kokoro:am_adam"
+    assert Three()._line_voice() == KOKORO

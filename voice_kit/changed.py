@@ -15,8 +15,15 @@ OLD_VERSION = 3
 OFF = "the GPU machine is off"
 NO_ANSWER = "the GPU machine couldn't answer"
 NO_WORKER = "no GPU machine is set up"
+NO_BASH = "GPU voices need bash, which isn't available here"
 MISSING = "a file is missing"
-WHAT_TO_DO = {OFF: "turn the machine on", NO_ANSWER: "fix the problem shown above", NO_WORKER: "set one up", MISSING: "put the file back"}
+WHAT_TO_DO = {
+    OFF: "turn the machine on",
+    NO_ANSWER: "fix the problem shown above",
+    NO_WORKER: "set one up",
+    NO_BASH: "install it (on Windows, use WSL2)",
+    MISSING: "put the file back",
+}
 TRAINED = "the trained voice"
 NAMES = {
     "checkpoint": TRAINED,
@@ -44,7 +51,7 @@ def listed(names):
 
 def ask_worker(pending, compute):
     if compute not in ("ssh", "local"):
-        return None, NO_WORKER
+        return None, NO_BASH if compute == "no-bash" else NO_WORKER
     run = subprocess.run(["bash", str(COMPUTE_SH), "made-by", str(pending)], stdout=subprocess.PIPE, text=True)
     if compute == "ssh" and run.returncode == UNREACHABLE:
         return None, OFF
@@ -91,7 +98,7 @@ def couldnt_check(unknown, why):
     return f"Couldn't check whether {what} changed, because {why}. If you {did}, {WHAT_TO_DO[why]} and narrate again."
 
 
-def main(pending_path, voice_dir, compute=""):
+def main(pending_path, voice_dir, compute="", fresh=""):
     pending = Path(pending_path)
     items = json.loads(pending.read_text())
     now, why = every_voice(items, repo=True), MISSING
@@ -100,7 +107,7 @@ def main(pending_path, voice_dir, compute=""):
         if there:
             stop_if_worker_is_behind(now, there)
             now = there
-    todo, reasons, unknown = compare(items, voice_dir, now)
+    todo, reasons, unknown = (items, {}, []) if fresh else compare(items, voice_dir, now)
     for reason, count in reasons.items():
         print(f"{count} line{'' if count == 1 else 's'} again: {reason}", flush=True)
     if todo and why in (OFF, NO_ANSWER):
@@ -115,4 +122,4 @@ def main(pending_path, voice_dir, compute=""):
 
 
 if __name__ == "__main__":
-    main(*sys.argv[1:4])
+    main(*sys.argv[1:5])

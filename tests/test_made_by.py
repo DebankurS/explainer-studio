@@ -9,7 +9,7 @@ import pytest
 import soundfile as sf
 
 from explainer.checks import CHECK_VERSION, accept, made_by, record_check, record_path
-from explainer.voice import QUEUE_ALL, line_key, tts
+from explainer.voice import line_key, tts
 
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "voice_kit"))
@@ -71,9 +71,7 @@ class Machines:
     def compare(self, voice):
         pending = self.voice / "pending.json"
         pending.unlink(missing_ok=True)
-        with self.patch.context() as patch:
-            patch.setenv(QUEUE_ALL, "1")
-            tts(f"Read by {voice}.", voice, self.voice)
+        tts(f"Read by {voice}.", voice, self.voice, queue_all=True)
         changed.main(pending, self.voice, "ssh")
         return json.loads(pending.read_text()) if pending.exists() else []
 
