@@ -353,5 +353,24 @@ def test_every_pair_of_numbers_matches_its_digits(line):
     assert not matches(line.format(said(100), said(200)), line.format("200", "200"))
 
 
+COMPARISONS = {
+    "=": ["equals", "is equal to"],
+    "≠": ["is not equal to", "does not equal", "doesn't equal", "isn't equal to"],
+    "<": ["is less than", "less than"],
+    ">": ["is greater than", "is more than"],
+    "≤": ["is less than or equal to", "is at most"],
+    "≥": ["is greater than or equal to", "is at least"],
+}
+
+
+@pytest.mark.parametrize("sign", COMPARISONS)
+def test_a_comparison_sign_matches_only_its_own_words(sign):
+    for other, phrases in COMPARISONS.items():
+        assert matches(f"Here x {sign} y.", f"Here x {other} y.") == (sign == other)
+        for phrase in phrases:
+            assert matches(f"Here x {sign} y.", f"Here x {phrase} y.") == (sign == other), phrase
+            assert matches(f"Here x {phrase} y.", f"Here x {sign} y.") == (sign == other), phrase
+
+
 def test_an_added_word_is_a_difference():
     assert differences("The model is fast.", "The model is very fast.") == [("", "very")]

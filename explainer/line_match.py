@@ -12,6 +12,7 @@ NAME_DISTANCE = 0.34
 CAPITALS_DISTANCE = 0.1
 NAME_WORDS = 5
 JOINED_WORDS = 3
+BLOCK_WORDS = 6
 NUMBER_RUN = 12
 SKIP_COST = 0.01
 JOIN_COST = 0.0001
@@ -29,7 +30,13 @@ ORDINALS = {"one": "first", "two": "second", "three": "third", "five": "fifth", 
 SYMBOLS = {
     "%": ("percent",),
     "+": ("plus",),
-    "=": ("equals", "is"),
+    "=": ("equals", "is", "is equal to", "equal to"),
+    "≠": ("is not equal to", "not equal to", "does not equal", "is not"),
+    "<": ("is less than", "less than", "is smaller than", "is under"),
+    ">": ("is greater than", "greater than", "is more than", "is over"),
+    "≤": ("is less than or equal to", "less than or equal to", "is at most"),
+    "≥": ("is greater than or equal to", "greater than or equal to", "is at least"),
+    "≈": ("is approximately", "approximately", "is about", "is roughly"),
     "×": ("times", "by"),
     "*": ("times",),
     "÷": ("divided by",),
@@ -71,7 +78,7 @@ PIECE = re.compile(
     r"|(?P<number>\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d*\.\d+|\d+)"
     r"|(?P<word>[^\W\d_]+(?:'[^\W\d_]+)*)"
     r"|(?P<currency>[$£€])"
-    r"|(?P<symbol>[%+=×*÷−&@°²³])"
+    r"|(?P<symbol>[%+=≠<>≤≥≈×*÷−&@°²³])"
     r"|(?P<dash>-)"
 )
 
@@ -88,7 +95,7 @@ class Token:
 
     @property
     def negative(self):
-        return bool(NEGATIONS & set(self.forms))
+        return bool(NEGATIONS & set(" ".join(self.forms).split()))
 
 
 def number_words(n):
@@ -347,7 +354,8 @@ def is_ordinary(name):
 
 
 def without_accents(text):
-    return "".join(c for c in unicodedata.normalize("NFD", text) if not unicodedata.combining(c))
+    split = lambda c: "".join(part for part in unicodedata.normalize("NFD", c) if not unicodedata.combining(part))
+    return "".join(c if c in SYMBOLS else split(c) for c in unicodedata.normalize("NFC", text))
 
 
 def tokenize(text, names=None):
@@ -484,7 +492,8 @@ def readings(block):
 def same_words(a, b):
     if number_values(a) & number_values(b):
         return True
-    if max(len(a), len(b)) > JOINED_WORDS:
+    phrase = max((len(f.split()) for t in (*a, *b) if t.raw in SYMBOLS for f in t.forms), default=0)
+    if max(len(a), len(b)) > max(JOINED_WORDS, phrase):
         return False
     if len(a) + len(b) > 2 and sum(t.negative for t in a) != sum(t.negative for t in b):
         return False
@@ -510,7 +519,7 @@ def block_sizes(tokens, i):
     run = 0
     while run < NUMBER_RUN and i + run < len(tokens) and (tokens[i + run].number or (run and tokens[i + run].forms[0] == "and")):
         run += 1
-    return range(1, min(len(tokens) - i, max(run, NAME_WORDS)) + 1)
+    return range(1, min(len(tokens) - i, max(run, BLOCK_WORDS)) + 1)
 
 
 def moves(script, heard, i, j):
