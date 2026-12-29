@@ -11,10 +11,12 @@ from explainer.voice import LOCAL_ENGINES
 
 COMPUTE_SH = Path(__file__).resolve().parents[1] / "scripts" / "compute.sh"
 UNREACHABLE = 255
+OLD_VERSION = 3
 OFF = "the GPU machine is off"
+NO_ANSWER = "the GPU machine couldn't answer"
 NO_WORKER = "no GPU machine is set up"
 MISSING = "a file is missing"
-WHAT_TO_DO = {OFF: "turn the machine on", NO_WORKER: "set one up", MISSING: "put the file back"}
+WHAT_TO_DO = {OFF: "turn the machine on", NO_ANSWER: "fix the problem shown above", NO_WORKER: "set one up", MISSING: "put the file back"}
 TRAINED = "the trained voice"
 NAMES = {
     "checkpoint": TRAINED,
@@ -46,13 +48,12 @@ def ask_worker(pending, compute):
     run = subprocess.run(["bash", str(COMPUTE_SH), "made-by", str(pending)], stdout=subprocess.PIPE, text=True)
     if compute == "ssh" and run.returncode == UNREACHABLE:
         return None, OFF
+    if run.returncode == OLD_VERSION:
+        sys.exit("The GPU machine has an older version of this project. Run make deploy-gpu, then narrate again. Nothing was narrated.")
     try:
         return json.loads(run.stdout.splitlines()[-1]), MISSING
     except (IndexError, ValueError):
-        sys.exit(
-            "The GPU machine couldn't say what its voice is made of. It probably has an older version of this project:"
-            " run make deploy-gpu, then narrate again. Nothing was narrated."
-        )
+        return None, NO_ANSWER
 
 
 def stop_if_worker_is_behind(here, there):
@@ -102,8 +103,8 @@ def main(pending_path, voice_dir, compute=""):
     todo, reasons, unknown = compare(items, voice_dir, now)
     for reason, count in reasons.items():
         print(f"{count} line{'' if count == 1 else 's'} again: {reason}", flush=True)
-    if todo and why == OFF:
-        sys.exit(f"New audio is needed, but {OFF}. Turn it on, then narrate again. Nothing was narrated.")
+    if todo and why in (OFF, NO_ANSWER):
+        sys.exit(f"New audio is needed, but {why}. {WHAT_TO_DO[why].capitalize()}, then narrate again. Nothing was narrated.")
     if unknown:
         print(couldnt_check(unknown, why), flush=True)
     (Path(voice_dir) / "made_by.json").write_text(json.dumps(now, indent=1))

@@ -164,7 +164,7 @@ ssh_run_pending() {
 ssh_made_by() {
   local run="uv run python"
   [[ "$GPU_RUNTIME" == docker ]] && run="$(ssh_docker) -i $GPU_IMAGE python"
-  ssh -o ConnectTimeout=10 "$GPU_HOST" "$(ssh_env) cd $GPU_DIR && $run made_by.py" < "$1"
+  ssh -o ConnectTimeout=10 "$GPU_HOST" "$(ssh_env) cd $GPU_DIR || exit 3; [ -f made_by.py ] || exit 3; $run made_by.py" < "$1"
 }
 
 ssh_check() {

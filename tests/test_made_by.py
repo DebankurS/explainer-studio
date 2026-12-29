@@ -21,6 +21,7 @@ MINE = "mine:ftv2-100:s02+s05:tuned"
 BASE = "mine:s05"
 CLONE = "chatterbox:s02"
 KOKORO = "kokoro:af_heart"
+ask_worker = changed.ask_worker
 VOICES = [MINE, BASE, CLONE, KOKORO]
 
 
@@ -197,7 +198,7 @@ def test_a_worker_that_is_off_stops_when_something_here_changed(machines, capsys
     machines.answer = changed.OFF
     write(machines.here / change, b"changed")
     records = {path: path.read_bytes() for path in machines.voice.glob("*.check.json")}
-    with pytest.raises(SystemExit, match="the GPU machine is off. Turn it on"):
+    with pytest.raises(SystemExit, match="the GPU machine is off. Turn the machine on"):
         machines.compare(MINE)
     assert f"1 line again: {name} changed" in capsys.readouterr().out
     assert {path: path.read_bytes() for path in machines.voice.glob("*.check.json")} == records
@@ -237,6 +238,19 @@ def test_a_removed_checkpoint_does_not_throw_the_lines_away(machines, capsys):
     capsys.readouterr()
     assert machines.compare(MINE) == []
     assert "Couldn't check whether the trained voice changed, because a file is missing" in capsys.readouterr().out
+
+
+def test_a_worker_that_fails_reuses_finished_lines_and_stops_for_new_audio(machines, monkeypatch, capsys, tmp_path):
+    script = tmp_path / "compute.sh"
+    script.write_text("echo 'docker is not running' >&2; exit 1")
+    monkeypatch.setattr(changed, "COMPUTE_SH", script)
+    assert ask_worker("pending.json", "ssh") == (None, changed.NO_ANSWER)
+    machines.answer = changed.NO_ANSWER
+    assert machines.compare(MINE) == []
+    assert "because the GPU machine couldn't answer" in capsys.readouterr().out
+    write(machines.here / "clips/s02.wav", b"changed")
+    with pytest.raises(SystemExit, match="Fix the problem shown above"):
+        machines.compare(MINE)
 
 
 @pytest.mark.parametrize("compute", ["", "kaggle"])

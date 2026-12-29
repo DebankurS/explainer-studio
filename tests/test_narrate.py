@@ -314,7 +314,7 @@ def test_a_worker_that_is_off_stops_only_when_new_audio_is_needed(project):
     write_clip(project.repo / "voice_kit", "s02", b"another sound")
     stopped = project.narrate(STOP="off")
     assert stopped.returncode == 1 and "1 line again: the reference clip s02 changed" in stopped.stdout
-    assert "the GPU machine is off. Turn it on" in stopped.stderr
+    assert "the GPU machine is off. Turn the machine on" in stopped.stderr
     assert project.finished() == ["The first line."]
 
 
@@ -323,7 +323,7 @@ def test_a_worker_with_an_older_version_asks_for_a_deploy(project):
     project.write("The first line.")
     (project.host / "voice_kit" / "made_by.py").unlink()
     run = project.narrate()
-    assert run.returncode == 1 and "make deploy-gpu" in run.stderr
+    assert run.returncode == 1 and "older version of this project. Run make deploy-gpu" in run.stderr
     assert not project.wavs()
 
 
