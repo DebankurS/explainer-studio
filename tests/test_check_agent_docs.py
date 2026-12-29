@@ -21,6 +21,9 @@ def problems(text, in_fence=False):
         "Run `uv run explainer sheet <topic> --json`.",
         "`explainer --help`, the explainer studio, `make draft video=explainer`",
         "`explainer/voice.py`",
+        "Run `explainer voice train <version> --epochs 5`, then `explainer voice status`.",
+        "`explainer voice --help`",
+        "`explainer setup --gpu`",
     ],
 )
 def test_real_commands_pass(text):
@@ -34,6 +37,8 @@ def test_real_commands_pass(text):
         ("`explainer collect x`", "'collect'"),
         ("`explainer finish x`", "not ready"),
         ("`explainer sheet x --bogus`", "'--bogus'"),
+        ("`explainer voice bogus`", "'voice bogus'"),
+        ("`explainer voice status --epochs 5`", "'--epochs'"),
         ("`explainer sheet x --every 5`", "'--every'"),
         ("`explainer sheet x --json && explainer bogus`", "'bogus'"),
     ],
