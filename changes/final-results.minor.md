@@ -8,5 +8,5 @@
 ### The same steps in every style
 - `make render` also finishes a voice-over, and `make narrate` works in every style. `make voiceover` works as before.
 - A Remotion render always uses `script.md` as it is now. If you changed a line and didn't narrate it, the render stops and names it. Before, it used the old line.
-- `format=`, `quality=` and `where=` on `make render` with a voice-over stop with an explanation, because it has no pictures.
+- `format=`, `quality=4k` and `where=remote` on `make render` with a voice-over stop with an explanation, because it has no pictures.
 - **After updating:** a Remotion video that you narrated and then changed `EXPLAINER_VOICE` for has to be narrated again, like a Manim video. `scripts/cleanup.sh`, `scripts/finish.sh` and `scripts/timed.sh` are gone; use `make render` and `make finish`.

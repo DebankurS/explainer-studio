@@ -258,7 +258,7 @@ ssh_render() {
   done
   dir="${RENDER_DIR:-explainer-render}/$video-$(date +%Y%m%d-%H%M%S)-$$"
   REMOTE_RENDER_DIR="$dir"
-  trap 'ssh "$GPU_HOST" "rm -rf $REMOTE_RENDER_DIR" || true' EXIT
+  trap 'ssh "$GPU_HOST" "[ ! -s $REMOTE_RENDER_DIR/group ] || kill -- -\$(cat $REMOTE_RENDER_DIR/group) 2> /dev/null; rm -rf $REMOTE_RENDER_DIR" || true' EXIT
   echo "rendering on $GPU_HOST in a fresh folder, $dir (removed afterwards)"
   local t
   t=$(now)
@@ -277,6 +277,7 @@ ssh_render() {
     rsync -a "$REPO"/{package.json,tsconfig.json} "$GPU_HOST:$dir/"
     ssh "$GPU_HOST" "cat > $dir/render.sh" <<'REMOTE'
 set -euo pipefail
+ps -o pgid= $$ | tr -d ' ' > "$(dirname "$0")/group"
 [[ -s "$HOME/.nvm/nvm.sh" ]] && source "$HOME/.nvm/nvm.sh" > /dev/null
 cd "${1/#\~/$HOME}"
 command -v npx > /dev/null || { echo "Node.js 20.19+ is not installed on this host" >&2; exit 1; }
@@ -294,6 +295,7 @@ REMOTE
     [[ -n "$scene" ]] || { echo "no NarratedScene class found in .work/$video/$video.py" >&2; exit 1; }
     ssh "$GPU_HOST" "cat > $dir/render.sh" <<'REMOTE'
 set -euo pipefail
+ps -o pgid= $$ | tr -d ' ' > "$(dirname "$0")/group"
 command -v uv > /dev/null || { echo "uv is not installed on the GPU host: https://docs.astral.sh/uv/getting-started/installation/" >&2; exit 1; }
 cd "${1/#\~/$HOME}"
 command -v latex > /dev/null || { echo "LaTeX is not installed on this host (Ubuntu: sudo apt install texlive-latex-extra texlive-fonts-recommended texlive-science dvisvgm)" >&2; exit 1; }
