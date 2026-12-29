@@ -6,11 +6,11 @@ Instructions for AI coding agents (Claude Code, Codex, Cursor, Gemini CLI, and o
 
 If `AGENTS.local.md` exists (machine-specific notes, git-ignored), read it first and follow it; never copy it into committed files. Then run `uv run explainer setup`. It must say that this computer is ready. It also lists missing tools with the command that installs each one: Manim needs LaTeX (on Windows, TeX Live inside WSL2, not a Windows TeX install) and Remotion needs Node.js. If the style needs a missing one, tell the user rather than working around it.
 
-Setup also adds a shortcut, so that `explainer` works on its own. If it isn't found, put `uv run` in front: `uv run explainer draft <topic>`. Every command explains itself with `--help`, ends by naming the next step, and prints its result as one JSON object with `--json`. It exits with 0 for success, 1 for failure and 2 for a command typed wrongly.
+Setup also adds a shortcut, so that `explainer` works on its own. If it isn't found, put `uv run` in front: `uv run explainer draft <topic>`. Every command explains itself with `--help`, ends by naming the next command, and prints its result as one JSON object with `--json`. It exits with 0 for success, 1 for failure and 2 for a command typed wrongly.
 
 ## Make a video about X
 
-Work through these steps in order. Each 🔍 is a quality gate: a step is done only when its gate passes.
+Work through these steps in order. Each 🔍 is a quality gate: a step is done only when its gate passes. The `Next:` line of a command doesn't know about the gates, so follow the steps here when they ask for more.
 
 1. **Agree on the video.** Follow [`docs/agents/baseline.md`](docs/agents/baseline.md): a conversation, one question per message, about how the video should explain the topic and what the viewer already knows. A style, length or format the user already named is settled. When they hand you a finished script, agree only on how the video should look, save it unchanged as `.work/<topic>/narration.md`, and skip step 2.
    - 🔍 The user has said yes to a plain description of the whole video, and `.work/<topic>/baseline.md` is saved.
@@ -30,7 +30,7 @@ Work through these steps in order. Each 🔍 is a quality gate: a step is done o
    - For each, add the name itself if voices read it fine as written ("GPU": "GPU"), or a spoken form from what you know of how people say it ("Ollama": "oh lah muh"). Voices differ, so an entry can instead map voice engines to forms, with `*` for the rest: `"vLLM": {"*": "vLLM", "chatterbox": "vee el el em"}`. Respell only for the engine that misreads the name.
    - Whisper can't confirm names it doesn't know, so the check of the audio won't catch a wrong guess for those. Ask the user only about names you can't know (an internal project, a brand-new library). Entries apply to every video. If a name is still missing, `explainer narrate` stops before generating anything.
 6. **Draft it** (not for a voice-over, which has no pictures). `explainer draft <topic>` makes a small preview. It works before you narrate: a line without audio is silent, with an estimated length.
-   - 🔍 Run `explainer sheet <topic>` and view the pictures it makes. Fix overlaps, off-screen labels, small text and empty frames.
+   - 🔍 Run `explainer sheet <topic>` and view the pictures it makes. Fix overlaps, off-screen labels, small text and empty frames (a blank moment between two chapters is fine).
    - After a fix, draft only the lines you changed: `explainer draft <topic> --lines 12-15`. Line numbers are the `index` values in `timeline.json`, in `.work/<topic>/` (Manim) or `.work/<topic>/public/` (Remotion). Finish with a full draft.
 7. **Narrate it.** `explainer narrate <topic>` speaks and checks every line. Add `--publish` once for published or monetised work; the video remembers the voice.
    - 🔍 It says that the video is narrated, or that all narration was already done. If not, see "Fix individual lines" below. Then draft and sheet once more, because the real lengths move the pictures.
