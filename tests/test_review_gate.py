@@ -23,7 +23,7 @@ BAD = ["skipped", "cancelled", "failure", "", "Success", "success ", None, True,
 
 
 def facts(*protected, **changes):
-    owner = any(path.startswith((".github", "scripts/review", "scripts/dev.py", "scripts/release.py")) for path in protected)
+    owner = any(path.startswith((".github", "scripts/review", "scripts/dev.py")) for path in protected)
     return {
         "head": HEAD,
         "protected_files": list(protected),
@@ -68,7 +68,7 @@ def test_every_needed_job_must_succeed(job, result):
 
 @pytest.mark.parametrize("result", BAD)
 def test_the_maintainer_must_approve_their_files(result):
-    for path in (".github/workflows/ci.yml", "scripts/review/gate.py", "scripts/dev.py", "scripts/release.py"):
+    for path in (".github/workflows/ci.yml", "scripts/review/gate.py", "scripts/dev.py"):
         for jobs in (JOBS | {"approval": result}, without(JOBS, "approval")):
             assert gate.judge(jobs, facts(path), [])[0] == findings.DECIDE
             assert gate.decide(jobs, facts(path), [])[0] == "failure"

@@ -15,7 +15,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 2
       - name: System libraries for Manim
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libcairo2-dev libpango1.0-dev pkg-config
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
@@ -25,37 +24,6 @@ jobs:
         run: uv sync --locked
       - name: Check
         run: uv run python -S -P scripts/dev.py check
-      - name: Change note
-        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
-        run: uv run python -S -P scripts/release.py check --base HEAD^1
-
-  release:
-    needs: check
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Tag and release a new plugin version
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          version=$(jq -r .version plugin.json)
-          tag="v$version"
-          if git ls-remote --exit-code --tags origin "refs/tags/$tag" > /dev/null; then
-            echo "$tag already released; nothing to do"
-            exit 0
-          fi
-          notes=$(awk -v start="## $version (" 'index($0, "## ") == 1 { found = index($0, start) == 1; next } found' CHANGELOG.md)
-          if [ -z "${notes//[[:space:]]/}" ]; then
-            echo "::error::CHANGELOG.md has no text for $version, so nothing was released"
-            exit 1
-          fi
-          gh release create "$tag" --target "$GITHUB_SHA" --title "$tag" --notes "$notes"
-          echo "### Released $tag" >> "$GITHUB_STEP_SUMMARY"
 
   launcher:
     strategy:

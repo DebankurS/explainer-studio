@@ -44,26 +44,23 @@ To add a visual style, see [`docs/STYLES.md`](docs/STYLES.md#adding-a-new-style)
 | `gemini-extension.json` | Gemini CLI |
 | `assets/icon.png` | plugin directory listings |
 
-`scripts/dev.py check` fails when a skill has the wrong flag, or when these versions, or the newest heading in `CHANGELOG.md`, differ.
+`scripts/dev.py check` fails when a skill has the wrong flag.
 
 ## Releases
 
-Pull requests don't change the version or `CHANGELOG.md`. Instead, a pull request that changes what people get adds a note to `changes/`, whose name says how big the change is. [`changes/README.md`](changes/README.md) shows how to write one and when you need it. CI fails if it is missing.
+Every night, `.github/workflows/release.yml` releases what was merged since the last version. The titles of the pull requests, as they were when merged, decide the number, and the biggest change counts:
 
-When there is something worth releasing, the maintainer runs:
+| Title | Version |
+|---|---|
+| `feat!: remove the old commands` | major: something people use breaks |
+| `feat: add vertical videos` | minor: something new |
+| `Fix the subtitle timing`, or anything else | patch |
 
-```bash
-uv run python -S -P scripts/dev.py release --dry-run
-uv run python -S -P scripts/dev.py release
-```
-
-The first shows the new version and its changelog text, and changes nothing. The second opens a pull request that sets the version in all four files, adds the changelog section and removes the used notes. It needs the GitHub CLI (`gh`), signed in as the maintainer, and leaves your own branch and files alone.
-
-- **It merges by itself** when its checks pass. If something else merges first, press "Update branch" on its page. Notes that arrive in the meantime wait for the next release.
-- **After the merge,** CI tags `vX.Y.Z` and creates a GitHub release with the changelog text. The Gemini extension gallery indexes tagged repos, and Claude Code and Codex fetch updates when the version changes, so release soon after a change people should get.
-- **The biggest change decides the number.** From 0.22.3, a `patch` note gives 0.22.4, and a `minor` or `major` one gives 0.23.0. From 1.0.0 on, a `major` note raises the first number.
-- **Version 1.0.0** is a decision: `uv run python -S -P scripts/dev.py release 1.0.0`.
-- **To correct the text of a release,** close its pull request, delete its branch, correct the note in a pull request of its own, and run the command again.
+- **Nothing to edit:** the number is written only into the tagged copy, so `gemini-extension.json` always says `0.0.0` on `main`.
+- **Claude Code and Codex don't wait for a release:** their manifests have no version, so they update to the newest commit on `main`.
+- **To release straight away,** run `gh workflow run release.yml`.
+- **If the checks failed on `main`,** nothing is released, and the next night tries again.
+- **After 60 days without activity,** GitHub switches the schedule off. Switch it on again under Actions → Release.
 
 ## Benchmarking a speed change
 
@@ -78,7 +75,7 @@ Leave out the first run after a reboot or an `explainer setup --gpu`, because it
 ## Pull requests
 
 - Keep changes focused, and describe what you changed and why.
-- If you change what people get, add a note to `changes/` (see [Releases](#releases)).
+- Start the title with `feat: ` or `feat!: ` when it fits (see [Releases](#releases)).
 - Run `uv run python scripts/dev.py check` before opening a PR, and re-sync the agent docs by following `.claude/skills/sync-agent-docs/SKILL.md` (`/sync-agent-docs` in Claude Code). On each push, CI runs the same check, and Claude comments on agent docs that went stale; the `recheck-docs` label runs that review again.
 - For changes to visuals or voice, include a short clip or screenshot if you can.
 
@@ -87,7 +84,7 @@ Leave out the first run after a reboot or an `explainer setup --gpu`, because it
 Claude reviews every pull request that isn't a draft and posts one comment, which it updates on each push.
 
 - **Serious problems block the merge.** Critical and High findings stop it for everyone, the maintainer included. Medium and Low ones are only reported. A review that failed or didn't finish blocks too, until it is run again.
-- **Some files get an extra security check:** `.github/`, `scripts/review/`, `scripts/dev.py` (the list of checks), `scripts/release.py` (which makes releases with the maintainer's login), `.claude/`, `AGENTS.md`, `CLAUDE.md` and `CONTRIBUTING.md`. Changes to the first four also need the maintainer's approval.
+- **Some files get an extra security check:** `.github/`, `scripts/review/`, `scripts/dev.py` (the list of checks), `.claude/`, `AGENTS.md`, `CLAUDE.md` and `CONTRIBUTING.md`. Changes to the first three also need the maintainer's approval.
 - **If you're not the maintainer,** work from a fork. The review starts by itself, unless there have been many that day. If it passes, the maintainer reads it and decides whether to approve your change.
 - **Pull requests from bots aren't reviewed,** so they stay blocked. A person has to make the change in their own pull request.
 - **If you think a finding is wrong,** say so in the pull request. There is no label or comment that skips the review.

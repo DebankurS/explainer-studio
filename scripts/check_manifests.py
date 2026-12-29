@@ -1,23 +1,13 @@
 import json
-import re
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 FILES = ["plugin.json", ".claude-plugin/plugin.json", "gemini-extension.json"]
 
-versions = {f: json.loads((ROOT / f).read_text())["version"] for f in FILES}
-market = json.loads((ROOT / ".claude-plugin/marketplace.json").read_text())
-versions[".claude-plugin/marketplace.json"] = market["plugins"][0]["version"]
 names = {json.loads((ROOT / f).read_text())["name"] for f in FILES}
 skills = sorted(p.parent.name for p in (ROOT / "skills").glob("*/SKILL.md"))
 errors = []
-if len(set(versions.values())) > 1:
-    errors.append(f"plugin versions differ: {versions}")
-newest = re.search(r"^## (.*)", (ROOT / "CHANGELOG.md").read_text(encoding="utf-8"), re.M)
-heading = newest[1] if newest else ""
-if not re.fullmatch(re.escape(versions["plugin.json"]) + r" \(\d{4}-\d\d-\d\d\)", heading):
-    errors.append(f"CHANGELOG.md: the newest heading is {heading!r}, but the plugin version is {versions['plugin.json']}")
 if names != {"explainer-studio"}:
     errors.append(f"plugin names differ: {names}")
 for name in skills:
@@ -37,4 +27,4 @@ if not icon.exists():
 if errors:
     sys.exit("\n".join(errors))
 internal = sorted(p.parent.name for p in (ROOT / ".claude/skills").glob("*/SKILL.md"))
-print(f"manifests ok: version {next(iter(versions.values()))}, published skills {skills}, maintainer skills {internal}")
+print(f"manifests ok: published skills {skills}, maintainer skills {internal}")
