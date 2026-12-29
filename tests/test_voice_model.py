@@ -555,6 +555,40 @@ def test_check_without_a_take_lists_the_recorded_ones(studio):
     assert "part2" in result["message"] and "part1" not in result["message"]
 
 
+def test_check_without_a_take_in_a_missing_session(studio):
+    code, result, err = studio.run("voice", "record", "09_typo", "--check")
+    assert (code, result["reason"]) == (1, "no_such_session")
+    assert "Traceback" not in err
+
+
+def test_check_without_a_take_or_a_script_lists_the_recordings(studio):
+    folder = studio.kit / "sessions/02_general"
+    folder.mkdir()
+    (folder / "part7.wav").write_bytes(b"")
+    code, result, _ = studio.run("voice", "record", "02_general", "--check")
+    assert (code, result["reason"]) == (2, "missing_option") and "part7" in result["message"]
+
+
+def test_ctrl_c_lets_the_script_clean_up(studio):
+    studio.script(
+        "process.py",
+        "import time\nfrom pathlib import Path\nprint('ready', flush=True)\ntry:\n    time.sleep(20)\n"
+        "finally:\n    time.sleep(1)\n    Path(__file__).with_name('cleaned-up').touch()\n",
+    )
+    code = (
+        "import sys\nfrom pathlib import Path\nfrom explainer import app, config\n"
+        f"config.ROOT = Path({str(studio.root)!r})\nsys.exit(app.main(['voice', 'process', '--json']))"
+    )
+    started = subprocess.Popen(
+        [sys.executable, "-c", code], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True
+    )
+    assert started.stderr.readline() == "ready\n"
+    os.killpg(started.pid, 2)
+    out, _ = started.communicate(timeout=20)
+    assert (started.returncode, json.loads(out)["reason"]) == (1, "stopped")
+    assert (studio.kit / "cleaned-up").exists()
+
+
 def test_check_of_a_take_that_isnt_recorded(studio):
     session(studio)
     code, result, _ = studio.run("voice", "record", "02_general", "part1", "--check")

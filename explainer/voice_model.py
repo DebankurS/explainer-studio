@@ -46,7 +46,10 @@ def recorded(session, take):
 
 
 def recorded_takes(session):
-    return [take for take in takes_of(session) if recorded(session, take)]
+    folder = kit() / "sessions" / session
+    if not folder.is_dir():
+        takes_of(session)
+    return sorted(path.stem for path in folder.glob("*.wav"))
 
 
 def after_recording(session):
@@ -118,7 +121,8 @@ def record(session, take=None, choose_mic=False, person=False):
 
 
 @reported("voice record")
-def check_take(session, take):
+def check_take(session, take, choose):
+    take = take or choose(recorded_takes(session))
     folder = kit() / "sessions" / session
     if not (folder / f"{take}.wav").exists():
         raise Failed("no_such_take", f"There is no recording called {take} in {session}.", record_command(session, take))

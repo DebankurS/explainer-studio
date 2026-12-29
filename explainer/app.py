@@ -209,16 +209,18 @@ def voice_record_options(parser):
 
 
 def run_voice_record(args):
-    from explainer.voice_model import check_take, record, recorded_takes
+    from explainer.voice_model import check_take, record
 
     session = args.session or ask("Which session?", "<session>", args)
     if not args.check:
         return record(session, args.take, args.choose_mic, person_present())
-    if not args.take:
-        found = ", ".join(recorded_takes(session)) or "none"
+
+    def choose(takes):
+        found = ", ".join(takes) or "none"
         example = f"explainer voice record {session} part1 --check"
-        return check_take(session, ask(f"Which take? ({found})", "<take>", args, example, f" Recorded so far: {found}."))
-    return check_take(session, args.take)
+        return ask(f"Which take? ({found})", "<take>", args, example, f" Recorded so far: {found}.")
+
+    return check_take(session, args.take, choose)
 
 
 def voice_process_options(parser):

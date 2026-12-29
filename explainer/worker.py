@@ -11,6 +11,7 @@ from explainer.setup import find, worker
 
 NO_WORKER = "set GPU_HOST in config.env (or COMPUTE=local or COMPUTE=kaggle), then run the command again"
 TRAIN_NEXT = "choose a version that doesn't exist yet, then run: make train version=<version>"
+CLEANUP_SECONDS = 10
 TRY_AGAIN = "correct what the text above names, then run the command again"
 
 
@@ -67,8 +68,11 @@ def stream(command, env=None, quiet=False):
     try:
         code = process.wait()
     except BaseException:
-        process.terminate()
-        process.wait()
+        try:
+            process.wait(timeout=CLEANUP_SECONDS)
+        except BaseException:
+            process.terminate()
+            process.wait()
         raise
     for reader in readers:
         reader.join(timeout=5)
