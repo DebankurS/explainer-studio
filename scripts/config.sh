@@ -2,7 +2,7 @@ REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 export PYTHONDONTWRITEBYTECODE=1
 command -v uv > /dev/null || { echo "uv is required: https://docs.astral.sh/uv/getting-started/installation/" >&2; exit 1; }
 if [[ -f "$REPO/config.env" ]]; then
-  settings="$(uv run --project "$REPO" python -m explainer.config "$REPO/config.env")" || { echo "couldn't read config.env" >&2; exit 1; }
+  settings="$(uv run --project "$REPO" python -P -m explainer.config "$REPO/config.env")" || { echo "couldn't read config.env" >&2; exit 1; }
   eval "$settings"
 fi
 progress_bars() {

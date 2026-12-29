@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.24.0 (2026-12-29)
+
+### Making a voice needs less setup and explains itself
+- The denoiser is downloaded when a recording first needs it, so `make models training=1` is no longer a step before `make voice-process` or the cleaned preview in `make record`.
+- `make deploy-gpu` and `make train` say which voice clips they replace before they start. Over SSH, the clips on the GPU host are replaced by the ones on your computer. On Kaggle, they become a new version of your private dataset.
+- `make train-status` shows the epoch, the update, how busy the GPU is and the saved checkpoints in plain words, instead of the raw training log.
+- `make session`, `make record`, `make voice-process`, `make train` and `make train-eval` end with the command to run next, and a failure says what went wrong.
+- Versions, session names and clip names with spaces or symbols are refused, because they can't be used on the GPU host.
+
+### Narration is checked word by word
+- `make narrate` and `make voiceover` could accept a line with a wrong word, such as a missing "not" or a different number, because the check compared letters (#127). It now compares every word. Words that sound the same but are written differently still pass, and so does a missing "the", "a", "an", "of" or "and".
+- With Kokoro, a line that fails is tried twice more at slightly different speeds before the run stops. GPU voices still get two new takes.
+- A line that still fails is shown with the words that differ and what to do.
+- `make voice-process` uses the same check. It no longer rejects "reranker" for "re-ranker", and no longer accepts a missing "not" or an opposite word.
+- **After updating:** run `make deploy-gpu` once if you narrate on a GPU machine; until then, narration there stops without saving anything. Videos still in `.work/` are narrated again once. Takes you chose with `make redo` keep their number.
+- The next `make voice-process` rebuilds every session, without denoising unchanged recordings again. Some clips that were `OK` may become `CHECK`, and some that were `CHECK` may become `OK`.
+
 ## 0.23.0 (2026-12-29)
 
 ### Draft a Remotion video before narrating it
