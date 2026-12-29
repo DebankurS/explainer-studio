@@ -5,7 +5,7 @@ from pathlib import Path
 
 from explainer.words import whisper_path, words_path
 
-CHECK_VERSION = 1
+CHECK_VERSION = 2
 FINAL_RENDER = "EXPLAINER_FINAL_RENDER"
 
 

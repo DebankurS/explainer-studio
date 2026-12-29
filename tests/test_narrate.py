@@ -30,13 +30,18 @@ import json, os, sys
 from pathlib import Path
 import numpy as np
 import soundfile as sf
+sys.path.insert(0, os.environ["ENGINES"])
+from kokoro_gen import retry_speed
+attempt = int((sys.argv + ["0"])[3])
 items, out, said = json.loads(Path(sys.argv[1]).read_text()), Path(sys.argv[2]), Path(os.environ["STATE"]) / "said"
 out.mkdir(parents=True, exist_ok=True)
 said.mkdir(exist_ok=True)
 for item in items:
     t = np.arange(24000) / 24000
     sf.write(out / f"{item['key']}.wav", 0.1 * np.sin(2 * np.pi * 220 * t), 24000, subtype="PCM_16")
-    wrong = "wrong" in item["text"] or ("flaky" in item["text"] and "seed" not in item)
+    wrong = "wrong" in item["text"] or ("flaky" in item["text"] and "seed" not in item and not attempt)
+    with open(said.parent / "spoken", "a") as f:
+        f.write(f"{item['key']}|{retry_speed(item.get('speed', 1.0), attempt)}|{item.get('voice')}\\n")
     (said / item["key"]).write_text("Nothing like it." if wrong else item["text"])
 """
 
@@ -112,6 +117,7 @@ class Project:
             "PATH": f"{folder / 'bin'}:{os.environ['PATH']}",
             "PYTHONPATH": str(self.repo),
             "STATE": str(self.state),
+            "ENGINES": str(ROOT / "voice_kit" / "engines"),
             "HOST": str(self.host),
             "VOICE_DIR": str(self.voice),
             "RSYNC": shutil.which("rsync"),
@@ -200,12 +206,45 @@ def test_failed_takes_never_reach_voice(project):
     assert not project.failed_keys() & {*project.logged("seen"), *project.wavs()}
 
 
-@pytest.mark.parametrize("project", [""], indirect=True)
-def test_a_failed_kokoro_line_stops_the_run_and_never_reaches_voice(project):
+KOKORO = pytest.mark.parametrize("project", [""], indirect=True)
+
+
+@KOKORO
+def test_a_failed_kokoro_line_is_tried_at_other_speeds_under_the_same_key(project):
+    project.write("The first line.", "This one is flaky.", "This one is wrong.")
+    run = project.narrate()
+    assert run.returncode == 1
+    keys = {json.loads((project.voice / "index.json").read_text())[key]: key for key in project.wavs() | project.failed_keys()}
+    tries = [line.split("|") for line in (project.state / "spoken").read_text().splitlines()]
+    assert [(speed, voice) for key, speed, voice in tries if key == keys["The first line."]] == [("1.0", "af_heart")]
+    assert [(speed, voice) for key, speed, voice in tries if key == keys["This one is flaky."]] == [
+        ("1.0", "af_heart"),
+        ("1.03", "af_heart"),
+    ]
+    assert [speed for key, speed, _ in tries if key == keys["This one is wrong."]] == ["1.0", "1.03", "0.97"]
+    assert project.finished() == ["The first line.", "This one is flaky."]
+    assert not (project.voice / "retakes.json").exists()
+
+
+@KOKORO
+def test_a_kokoro_line_that_keeps_failing_says_what_to_do_and_never_reaches_voice(project):
     project.write("The first line.", "This one is wrong.")
     run = project.narrate()
     assert run.returncode == 1
-    assert "This one is wrong." in run.stdout + run.stderr and "reword" in run.stderr
+    assert "This one is wrong." in run.stdout + run.stderr and "heard: Nothing like it." in run.stdout + run.stderr
+    assert "after 3 tries" in run.stderr and "reword those lines" in run.stderr
     assert project.finished() == ["The first line."]
     assert len(project.failed_keys()) == 1
     assert not project.failed_keys() & {*project.logged("seen"), *project.wavs()}
+
+
+@KOKORO
+def test_lines_that_passed_an_older_check_are_checked_again(project):
+    project.write("The first line.")
+    assert project.narrate().returncode == 0
+    [record] = project.voice.glob("*.check.json")
+    record.write_text(json.dumps({"version": 1}))
+    again = project.narrate()
+    assert again.returncode == 0, again.stdout + again.stderr
+    assert len(project.logged("checked")) == 2
+    assert project.finished() == ["The first line."]

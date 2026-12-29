@@ -20,7 +20,10 @@ import soundfile as sf
 import take_check
 from take_check import TONE_ENFORCED, measure_tone
 
+import explainer.line_match
 import explainer.words
+from explainer.line_match import matches
+from explainer.voice import names_in
 from explainer.words import WHISPER_MODEL, heard_words, parse_text, run_whisper
 
 ROOT = Path(__file__).resolve().parent
@@ -28,7 +31,7 @@ SESSIONS = ROOT / "sessions"
 CLEANED = ROOT / "cleaned"
 CLIPS = ROOT / "clips"
 DEEP_FILTER = ROOT / "tools" / "deep-filter"
-SOURCES = [Path(__file__), Path(take_check.__file__), Path(explainer.words.__file__)]
+SOURCES = [Path(__file__), Path(take_check.__file__), Path(explainer.words.__file__), Path(explainer.line_match.__file__)]
 DENOISE_ATTEMPTS = 3
 MATCH_THRESHOLD = 0.6
 COLUMNS = ["id", "session", "status", "score", "takes", "duration", "tone", "tone_db", "file", "text", "heard"]
@@ -127,31 +130,8 @@ def similarity(a_words, b_words):
     return difflib.SequenceMatcher(None, "".join(a_words), "".join(b_words), autojunk=False).ratio()
 
 
-FUNCTION_WORDS = {"the", "of", "and", "a", "an"}
-NUMBER_WORDS = set(ONES) | set(TENS[2:]) | {"hundred", "thousand", "million", "billion", "point", "minus", "percent"}
-
-
-def clip_words(text):
-    return [w for w in norm_words(text) if w not in FUNCTION_WORDS]
-
-
-def readings(text):
-    digit_by_digit = re.sub(r"\d{3,}", lambda m: " ".join(m.group(0)), text)
-    return {tuple(clip_words(text)), tuple(clip_words(digit_by_digit))}
-
-
-def clip_matches(expected, heard, threshold=0.95):
-    want = clip_words(expected)
-    for got in readings(heard):
-        got = list(got)
-        if got == want:
-            return True
-        if not got or not want or got[0] != want[0] or got[-1] != want[-1]:
-            continue
-        numbers_equal = sorted(w for w in got if w in NUMBER_WORDS) == sorted(w for w in want if w in NUMBER_WORDS)
-        if numbers_equal and similarity(want, got) >= threshold:
-            return True
-    return False
+def clip_matches(expected, heard):
+    return matches(expected, heard, names_in(expected))
 
 
 def source_record(cleaned):
@@ -323,6 +303,7 @@ def session_key(session, code):
         code=code,
         model=WHISPER_MODEL.name,
         script=hashlib.sha256(script.read_bytes()).hexdigest() if script.exists() else None,
+        names=names_in(script.read_text(encoding="utf-8")) if script.exists() else {},
         recordings={path.name: file_stat(path) for path in recordings},
     )
 
@@ -366,7 +347,6 @@ def scripted_jobs(session, recording, sentences, heard):
             text=text,
             recording=recording,
             takes=[(round(score, 3), functools.partial(trim_clip, words=words, s=s, e=e)) for score, s, e in takes],
-            threshold=0.95,
             status="OK",
         )
 
@@ -383,7 +363,6 @@ def free_jobs(session, recording, audio, sr, heard):
             text=seg["text"],
             recording=recording,
             takes=[(1.0, functools.partial(cut_span, t0=t0, t1=t1))],
-            threshold=0.9,
             status="FREE",
             duration=round(t1 - t0, 2),
         )
@@ -411,7 +390,7 @@ def verify_takes(jobs, folder):
                 job["tone"] = measure_tone(clip, sr)
         for job, data in zip(pending, run_whisper([job["clip"] for job in pending])):
             job["heard"] = parse_text(data)
-            job["matched"] = clip_matches(job["text"], job["heard"], job["threshold"])
+            job["matched"] = clip_matches(job["text"], job["heard"])
 
 
 def job_row(session, job):
