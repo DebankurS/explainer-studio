@@ -12,6 +12,7 @@ ROOM_TONE = (0.3, 1.8)
 SPEECH_ABOVE_FLOOR = 12
 SNR_CLEAN = 35
 SNR_MIN = 15
+SILENT_PEAK = -60
 PEAK_TARGET = -12
 PEAK_HIGH = -3
 PEAK_LOW = -18
@@ -33,6 +34,7 @@ TONE_FIX = (
     "move back from the mic (a hand-span or more), angle it slightly off-axis, "
     "move away from walls and corners, and use the mic's low-cut if it has one"
 )
+NO_TONE = {"tone": "ok", "tone_db": None, "pitch_hz": None}
 
 
 def db(x):
@@ -142,40 +144,45 @@ def _estimate_pitch_hz(frames, sr):
     return float(np.median(f0s)) if len(f0s) >= 3 else None
 
 
+def speech_frames(audio, sr, speech_mask=None):
+    hop = int(sr * FRAME)
+    n = len(audio) // hop
+    frames = audio[: n * hop].reshape(n, hop)
+    if n and (speech_mask is None or len(speech_mask) != n):
+        levels = frame_db(audio, sr)
+        speech_mask = (levels > float(np.percentile(levels, 95)) - 20) & (levels > -60)
+    return frames[speech_mask] if n else frames
+
+
+def tone_balance(speech, sr):
+    if len(speech) < int(0.4 * sr):
+        return None
+    nperseg = min(max(256, int(2 ** np.floor(np.log2(0.05 * sr)))), len(speech))
+    freqs, psd = signal.welch(speech, fs=sr, nperseg=nperseg, noverlap=nperseg // 2)
+    low_mid, presence = (((freqs >= low) & (freqs <= high)) for low, high in (TONE_LOW_MID, TONE_PRESENCE))
+    if not low_mid.any() or not presence.any():
+        return None
+    low_mid_power, presence_power = (float(integrate.trapezoid(psd[band], freqs[band])) for band in (low_mid, presence))
+    return round(float(10 * np.log10((low_mid_power + 1e-18) / (presence_power + 1e-18))), 2)
+
+
+def judge_tone(tone_db, pitch_hz):
+    pitch = float(np.clip(pitch_hz, 75.0, 300.0)) if pitch_hz else TONE_PITCH_ANCHOR
+    allowance = TONE_PITCH_SLOPE * float(np.log2(pitch / TONE_PITCH_ANCHOR))
+    if tone_db > TONE_BLOCK_DB + allowance:
+        return "block"
+    return "warn" if tone_db > TONE_WARN_DB + allowance else "ok"
+
+
 def measure_tone(audio, sr, speech_mask=None):
     if audio.ndim > 1:
         audio = audio[:, 0]
-    audio = np.asarray(audio, dtype=np.float64)
-    hop = int(sr * FRAME)
-    n = len(audio) // hop
-    if n == 0 or len(audio) < int(0.4 * sr):
-        return dict(tone="ok", tone_db=None, pitch_hz=None)
-    frames = audio[: n * hop].reshape(n, hop)
-    if speech_mask is None or len(speech_mask) != n:
-        levels = 10 * np.log10(np.mean(frames**2, axis=1) + 1e-12)
-        speech_mask = (levels > float(np.percentile(levels, 95)) - 20) & (levels > -60)
-    if not np.any(speech_mask):
-        return dict(tone="ok", tone_db=None, pitch_hz=None)
-    speech = frames[speech_mask].reshape(-1)
-    if len(speech) < int(0.4 * sr):
-        return dict(tone="ok", tone_db=None, pitch_hz=None)
-    nperseg = min(max(256, int(2 ** np.floor(np.log2(0.05 * sr)))), len(speech))
-    freqs, psd = signal.welch(speech, fs=sr, nperseg=nperseg, noverlap=nperseg // 2)
-    lm_mask = (freqs >= TONE_LOW_MID[0]) & (freqs <= TONE_LOW_MID[1])
-    pr_hi = min(TONE_PRESENCE[1], sr / 2.0)
-    pr_mask = (freqs >= TONE_PRESENCE[0]) & (freqs <= pr_hi)
-    if not np.any(lm_mask) or not np.any(pr_mask):
-        return dict(tone="ok", tone_db=None, pitch_hz=None)
-    low_mid = float(integrate.trapezoid(psd[lm_mask], freqs[lm_mask]))
-    presence = float(integrate.trapezoid(psd[pr_mask], freqs[pr_mask]))
-    tone_db = round(float(10 * np.log10((low_mid + 1e-18) / (presence + 1e-18))), 2)
-    pitch_hz = _estimate_pitch_hz(frames[speech_mask], sr)
-    ref_pitch = float(np.clip(pitch_hz, 75.0, 300.0)) if pitch_hz else TONE_PITCH_ANCHOR
-    adj = TONE_PITCH_SLOPE * float(np.log2(ref_pitch / TONE_PITCH_ANCHOR))
-    warn_limit = TONE_WARN_DB + adj
-    block_limit = TONE_BLOCK_DB + adj
-    tone = "block" if tone_db > block_limit else ("warn" if tone_db > warn_limit else "ok")
-    return dict(tone=tone, tone_db=tone_db, pitch_hz=round(pitch_hz, 1) if pitch_hz else None)
+    frames = speech_frames(np.asarray(audio, dtype=np.float64), sr, speech_mask)
+    tone_db = tone_balance(frames.reshape(-1), sr)
+    if tone_db is None:
+        return dict(NO_TONE)
+    pitch_hz = _estimate_pitch_hz(frames, sr)
+    return dict(tone=judge_tone(tone_db, pitch_hz), tone_db=tone_db, pitch_hz=round(pitch_hz, 1) if pitch_hz else None)
 
 
 def check_tone_file(path):
@@ -201,7 +208,7 @@ def validate_training_manifest(manifest_path):
     if len(failed) >= len(recorded) * TONE_TRAIN_FAIL_SHARE or not usable:
         sys.exit(
             f"training refused: {len(failed)} of {len(recorded)} clips failed the tone check "
-            f"(sessions: {sessions}). {TONE_FIX.capitalize()}, re-record, and run make voice-process."
+            f"(sessions: {sessions}). {TONE_FIX.capitalize()}, re-record, and run explainer voice process."
         )
     print(
         f"warning: {len(failed)} of {len(recorded)} clips failed the tone check and were skipped (sessions: {sessions})",
@@ -209,80 +216,118 @@ def validate_training_manifest(manifest_path):
     )
 
 
-def analyse(audio, sr, overflows=0):
+def measure(audio, sr):
     if audio.ndim > 1:
         audio = audio[:, 0]
-    seconds = len(audio) / sr
-    peak_lin = float(np.max(np.abs(audio))) if len(audio) else 0.0
-    peak = 20 * np.log10(peak_lin + 1e-9)
+    peak = 20 * np.log10((float(np.max(np.abs(audio))) if len(audio) else 0.0) + 1e-9)
     levels = frame_db(audio, sr)
     rough_floor = float(np.percentile(levels, 5))
     room_levels, clicks = room_tone(levels, rough_floor)
-    room_tone_ok = room_levels is not None
-    floor = float(np.median(room_levels)) if room_tone_ok else rough_floor
-    spread = float(np.percentile(room_levels, 90) - np.percentile(room_levels, 10)) if room_tone_ok else 0.0
+    if room_levels is None:
+        floor, spread, room = rough_floor, 0.0, audio[:0]
+    else:
+        floor = float(np.median(room_levels))
+        spread = float(np.percentile(room_levels, 90) - np.percentile(room_levels, 10))
+        start = int(ROOM_TONE[0] * sr)
+        room = audio[start : start + len(room_levels) * int(sr * FRAME)]
     speech_mask = levels > floor + SPEECH_ABOVE_FLOOR
-    speech = levels[speech_mask]
-    speech_level = db(np.mean(10 ** (speech / 10))) if len(speech) else floor
-    snr = speech_level - floor
-    room = audio[int(ROOM_TONE[0] * sr) : int(ROOM_TONE[0] * sr) + len(room_levels) * int(sr * FRAME)] if room_tone_ok else np.array([])
-    tone_info = measure_tone(audio, sr, speech_mask) if peak >= -60 and len(speech) else dict(tone="ok", tone_db=None, pitch_hz=None)
-    report = dict(
-        seconds=round(seconds, 2),
-        peak_db=round(peak, 1),
-        speech_db=round(speech_level, 1),
-        floor_db=round(floor, 1),
-        snr_db=round(snr, 1),
-        tone=tone_info["tone"],
-        tone_db=tone_info["tone_db"],
-        pitch_hz=tone_info["pitch_hz"],
-        room_tone=room_tone_ok,
-        room_tone_spread_db=round(spread, 1),
-        room_tone_clicks=clicks,
+    has_speech = bool(speech_mask.any())
+    speech_level = db(np.mean(10 ** (levels[speech_mask] / 10))) if has_speech else floor
+    return dict(
+        seconds=len(audio) / sr,
+        peak=peak,
+        has_speech=has_speech,
+        speech_level=speech_level,
+        floor=floor,
+        snr=speech_level - floor,
+        **(measure_tone(audio, sr, speech_mask) if peak >= SILENT_PEAK and has_speech else NO_TONE),
+        room_tone=room_levels is not None,
+        spread=spread,
+        clicks=clicks,
         clipped=clipped_runs(audio),
         dc=round(float(np.mean(audio)), 5) if len(audio) else 0.0,
         tones_hz=tones(room, sr) if len(room) else [],
         bursts=isolated_bursts(levels, floor),
-        overflows=overflows,
     )
-    block, warn = [], []
-    if peak < -60:
-        block.append("the mic sent silence (on macOS: allow your terminal app under System Settings > Privacy & Security > Microphone)")
-    elif seconds < MIN_SECONDS:
-        block.append("very short; did it record?")
-    if report["clipped"]:
-        block.append(f"clipping ({report['clipped']}x): lower the input volume")
+
+
+def reasons_to_block(found, overflows):
+    reasons = []
+    if found["peak"] < SILENT_PEAK:
+        reasons.append("the mic sent silence (on macOS: allow your terminal app under System Settings > Privacy & Security > Microphone)")
+    elif found["seconds"] < MIN_SECONDS:
+        reasons.append("very short; did it record?")
+    if found["clipped"]:
+        reasons.append(f"clipping ({found['clipped']}x): lower the input volume")
     if overflows:
-        block.append(f"audio dropouts ({overflows}x): close other audio apps and retake")
-    if spread > ROOM_TONE_SPREAD:
-        block.append(f"the background noise wanders by {spread:.0f} dB in the opening silence; cleaning only removes steady noise")
-    if not block and not len(speech):
-        block.append("no speech found, or the voice is buried in background noise")
-    elif not block and snr < SNR_MIN:
-        block.append(f"voice only {snr:.0f} dB above the background (need {SNR_MIN}+): too noisy to clean; move closer or quieten the room")
-    if not block:
-        if peak > PEAK_HIGH:
-            warn.append(f"peaks at {peak:.0f} dB are close to clipping; aim for {PEAK_TARGET}")
-        elif peak < PEAK_LOW:
-            warn.append(f"quiet: peaks at {peak:.0f} dB; aim for {PEAK_TARGET}")
-        if not room_tone_ok:
-            warn.append("no clear 2 s of silence at the start; stay silent first so the background can be measured")
-        if clicks:
-            warn.append(f"{clicks} click(s) in the opening silence")
-        if report["bursts"]:
-            warn.append(f"{report['bursts']} short noise(s) in the pauses (clicks, taps?)")
-        if abs(report["dc"]) > 0.005:
-            warn.append("DC offset: the mic or interface may be faulty")
-        if report["tones_hz"]:
-            warn.append(f"steady hum at {', '.join(map(str, report['tones_hz']))} Hz (cleaning removes steady hum)")
-        if tone_info["tone"] == "block":
-            (block if TONE_ENFORCED else warn).append(f"boomy tone (low-mid {tone_info['tone_db']:+.1f} dB vs presence): {TONE_FIX}")
-        elif tone_info["tone"] == "warn":
-            warn.append(f"slightly boomy tone (low-mid {tone_info['tone_db']:+.1f} dB vs presence): {TONE_FIX}")
-    report["verdict"] = "block" if block else ("ok" if snr >= SNR_CLEAN else "clean")
-    report["block"] = block
-    report["warn"] = warn
-    return report
+        reasons.append(f"audio dropouts ({overflows}x): close other audio apps and retake")
+    if found["spread"] > ROOM_TONE_SPREAD:
+        reasons.append(
+            f"the background noise wanders by {found['spread']:.0f} dB in the opening silence; cleaning only removes steady noise"
+        )
+    if reasons:
+        return reasons
+    if not found["has_speech"]:
+        return ["no speech found, or the voice is buried in background noise"]
+    if found["snr"] < SNR_MIN:
+        return [
+            f"voice only {found['snr']:.0f} dB above the background (need {SNR_MIN}+): too noisy to clean; move closer or quieten the room"
+        ]
+    return []
+
+
+def warnings(found):
+    notes = []
+    if found["peak"] > PEAK_HIGH:
+        notes.append(f"peaks at {found['peak']:.0f} dB are close to clipping; aim for {PEAK_TARGET}")
+    elif found["peak"] < PEAK_LOW:
+        notes.append(f"quiet: peaks at {found['peak']:.0f} dB; aim for {PEAK_TARGET}")
+    if not found["room_tone"]:
+        notes.append("no clear 2 s of silence at the start; stay silent first so the background can be measured")
+    if found["clicks"]:
+        notes.append(f"{found['clicks']} click(s) in the opening silence")
+    if found["bursts"]:
+        notes.append(f"{found['bursts']} short noise(s) in the pauses (clicks, taps?)")
+    if abs(found["dc"]) > 0.005:
+        notes.append("DC offset: the mic or interface may be faulty")
+    if found["tones_hz"]:
+        notes.append(f"steady hum at {', '.join(map(str, found['tones_hz']))} Hz (cleaning removes steady hum)")
+    return notes
+
+
+def judge(found, overflows):
+    block = reasons_to_block(found, overflows)
+    if block:
+        return dict(verdict="block", block=block, warn=[])
+    warn = warnings(found)
+    if found["tone"] != "ok":
+        boomy = found["tone"] == "block"
+        note = f"{'' if boomy else 'slightly '}boomy tone (low-mid {found['tone_db']:+.1f} dB vs presence): {TONE_FIX}"
+        (block if boomy and TONE_ENFORCED else warn).append(note)
+    return dict(verdict="block" if block else ("ok" if found["snr"] >= SNR_CLEAN else "clean"), block=block, warn=warn)
+
+
+def analyse(audio, sr, overflows=0):
+    found = measure(audio, sr)
+    return dict(
+        seconds=round(found["seconds"], 2),
+        peak_db=round(found["peak"], 1),
+        speech_db=round(found["speech_level"], 1),
+        floor_db=round(found["floor"], 1),
+        snr_db=round(found["snr"], 1),
+        tone=found["tone"],
+        tone_db=found["tone_db"],
+        pitch_hz=found["pitch_hz"],
+        room_tone=found["room_tone"],
+        room_tone_spread_db=round(found["spread"], 1),
+        room_tone_clicks=found["clicks"],
+        clipped=found["clipped"],
+        dc=found["dc"],
+        tones_hz=found["tones_hz"],
+        bursts=found["bursts"],
+        overflows=overflows,
+        **judge(found, overflows),
+    )
 
 
 def check_format(path):
@@ -299,7 +344,7 @@ def check_format(path):
 
 VERDICTS = {
     "ok": "OK: clean recording",
-    "clean": "OK, will be cleaned: steady background noise that make voice-process removes",
+    "clean": "OK, will be cleaned: steady background noise that explainer voice process removes",
     "block": "BLOCKED",
 }
 

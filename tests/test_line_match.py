@@ -3,12 +3,13 @@ from pathlib import Path
 
 import pytest
 
-from explainer.line_match import differences, matches, number_words
+from explainer.line_match import differences, matches
+from explainer.spoken_numbers import number_words
 from explainer.voice import names_in
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "voice_kit"))
 
-import process  # noqa: E402
+import cut_clips  # noqa: E402
 import verify  # noqa: E402
 
 NOT = "This does not mean the model understands the sentence the way a person would when reading it."
@@ -24,7 +25,7 @@ def narration(script, heard):
 
 
 def training_clip(script, heard):
-    return process.clip_matches(script, heard)
+    return cut_clips.clip_matches(script, heard)
 
 
 BOTH = pytest.mark.parametrize("check", [narration, training_clip])

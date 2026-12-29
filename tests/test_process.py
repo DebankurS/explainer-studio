@@ -12,9 +12,12 @@ import soundfile as sf
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "voice_kit"))
 
+import clip_store  # noqa: E402
+import cut_clips  # noqa: E402
+import denoiser  # noqa: E402
 import process  # noqa: E402
 
-REAL_RUN = process.subprocess.run
+REAL_RUN = denoiser.subprocess.run
 SR = 8000
 WORDS = "red green blue pink gold grey plum teal one two three four".split()
 SLURRED = {"red": "bread", "pink": "drink"}
@@ -46,14 +49,14 @@ def heard_in(path):
 class Kit:
     def __init__(self, root, monkeypatch):
         self.root, self.whisper, self.denoised = root, [], []
-        for name in ("sessions", "cleaned", "clips"):
+        for module, name in ((process, "sessions"), (clip_store, "cleaned"), (clip_store, "clips")):
             (root / name).mkdir()
-            monkeypatch.setattr(process, name.upper(), root / name)
+            monkeypatch.setattr(module, name.upper(), root / name)
         self.source = root / "source.py"
         self.source.write_text("1")
         monkeypatch.setattr(process, "SOURCES", [self.source])
-        monkeypatch.setattr(process, "run_whisper", self.run_whisper)
-        monkeypatch.setattr(process.subprocess, "run", self.run_tool)
+        monkeypatch.setattr(cut_clips, "run_whisper", self.run_whisper)
+        monkeypatch.setattr(denoiser.subprocess, "run", self.run_tool)
 
     def run_whisper(self, wavs):
         if wavs:
@@ -119,7 +122,7 @@ def test_rows_keep_script_then_free_talk_order_and_columns(kit):
         freetalk_x="gold grey plum teal.",
     )
     rows = kit.run()
-    assert list(rows[0]) == process.COLUMNS
+    assert list(rows[0]) == clip_store.COLUMNS
     assert statuses(rows) == [
         ("02_s01", "OK", "1", "02_s01.wav"),
         ("02_s02", "MISSING", "0", ""),
@@ -169,8 +172,8 @@ def test_last_line_counts_clips_not_sentences(kit, capsys, second, part, free, e
 
 
 def test_last_line_counts_a_boomy_clip_in_the_total(kit, capsys, monkeypatch):
-    monkeypatch.setattr(process, "TONE_ENFORCED", True)
-    monkeypatch.setattr(process, "measure_tone", lambda *_: {"tone": "block", "tone_db": 9.0})
+    monkeypatch.setattr(cut_clips, "TONE_ENFORCED", True)
+    monkeypatch.setattr(cut_clips, "measure_tone", lambda *_: {"tone": "block", "tone_db": 9.0})
     kit.session("02_a", ["red green blue", "one two three"], "red green blue.")
     assert [r["status"] for r in kit.run()] == ["TONE", "MISSING"]
     assert capsys.readouterr().out.splitlines()[-1].startswith("0 of 1 clips verified for training, ")
@@ -354,7 +357,7 @@ def test_recording_put_back_after_whisper_fails_is_denoised_again(kit, failing_c
             raise KeyboardInterrupt
         return kit.run_whisper(wavs)
 
-    process_then_stop_on_a_new_take(kit, mock.patch.object(process, "run_whisper", interrupted))
+    process_then_stop_on_a_new_take(kit, mock.patch.object(cut_clips, "run_whisper", interrupted))
     assert len(calls) == failing_call
     rows = kit.run()
     assert [r["status"] for r in rows] == ["OK", "MISSING"]
@@ -369,7 +372,7 @@ def test_recording_put_back_after_a_stop_before_the_record_is_denoised_again(kit
         if Path(dst) == kit.root / "cleaned" / "02_a" / "part1.wav":
             raise KeyboardInterrupt
 
-    process_then_stop_on_a_new_take(kit, mock.patch.object(process.os, "replace", interrupted))
+    process_then_stop_on_a_new_take(kit, mock.patch.object(clip_store.os, "replace", interrupted))
     rows = kit.run()
     assert [r["status"] for r in rows] == ["OK", "MISSING"]
     assert kit.denoised == ["part1.wav"]
@@ -384,7 +387,7 @@ def test_recording_replaced_while_denoising_is_denoised_again(kit):
         if Path(dst) == kit.root / "cleaned" / "02_a" / "part1.wav":
             recording(folder / "part1.wav", "one two three.")
 
-    with mock.patch.object(process.os, "replace", replaced):
+    with mock.patch.object(clip_store.os, "replace", replaced):
         kit.run()
     rows = kit.run()
     assert [r["status"] for r in rows] == ["MISSING", "OK"]
@@ -449,7 +452,7 @@ def test_interrupted_rebuild_leaves_the_old_clips_and_is_rebuilt_next_time(kit, 
         return kit.run_whisper(wavs)
 
     with monkeypatch.context() as m:
-        m.setattr(process, "run_whisper", interrupted)
+        m.setattr(cut_clips, "run_whisper", interrupted)
         with pytest.raises(KeyboardInterrupt):
             process.main([])
     assert kit.manifest() == before
@@ -470,7 +473,7 @@ def test_interruption_in_a_later_session_never_pairs_old_text_with_new_audio(kit
         return kit.run_whisper(wavs)
 
     with monkeypatch.context() as m:
-        m.setattr(process, "run_whisper", interrupted)
+        m.setattr(cut_clips, "run_whisper", interrupted)
         with pytest.raises(KeyboardInterrupt):
             process.main([])
     assert kit.heard("02_s01.wav") == ["one", "two", "three."]
@@ -580,7 +583,7 @@ def test_stop_while_clips_are_replaced_leaves_no_row_for_another_take(kit, monke
     before = three_sessions_with_new_takes(kit)
     if lost:
         (kit.root / "clips" / "manifest.csv").unlink()
-    move = process.shutil.move
+    move = clip_store.shutil.move
 
     def interrupted(src, dst):
         move(src, dst)
@@ -588,7 +591,7 @@ def test_stop_while_clips_are_replaced_leaves_no_row_for_another_take(kit, monke
             raise KeyboardInterrupt
 
     with monkeypatch.context() as m:
-        m.setattr(process.shutil, "move", interrupted)
+        m.setattr(clip_store.shutil, "move", interrupted)
         with pytest.raises(KeyboardInterrupt):
             process.main([])
     assert takes(kit.rows()) == [*rows_after_the_first(before)[:3], ("03_s02", "0"), *takes(before)[6:]]
@@ -607,7 +610,7 @@ def test_manifest_from_before_the_tone_columns_survives_an_interruption(kit, mon
     kit.session("02_a", ["red green blue"], "red green blue.")
     (kit.root / "clips" / "manifest.csv").write_text("id,file,text\n02_s01,02_s01.wav,old\n09_s01,09_s01.wav,other\n")
     with monkeypatch.context() as m:
-        m.setattr(process.shutil, "move", lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))
+        m.setattr(clip_store.shutil, "move", lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))
         with pytest.raises(KeyboardInterrupt):
             process.main([])
     assert kit.rows() == [{"id": "09_s01", "file": "09_s01.wav", "text": "other"}]
@@ -638,7 +641,7 @@ def test_interruption_while_clips_are_replaced_is_rebuilt_next_time(kit, monkeyp
         os.replace(src, dst)
 
     with monkeypatch.context() as m:
-        m.setattr(process.shutil, "move", interrupted)
+        m.setattr(clip_store.shutil, "move", interrupted)
         with pytest.raises(KeyboardInterrupt):
             process.main(["--fresh"])
     assert kit.run() == before
@@ -654,7 +657,7 @@ def test_interrupted_denoise_leaves_no_cleaned_file(kit, monkeypatch):
             raise KeyboardInterrupt
 
     with monkeypatch.context() as m:
-        m.setattr(process.subprocess, "run", interrupted)
+        m.setattr(denoiser.subprocess, "run", interrupted)
         with pytest.raises(KeyboardInterrupt):
             process.main([])
     assert not (kit.root / "cleaned" / "02_a" / "part1.wav").exists()
@@ -681,13 +684,13 @@ def test_failed_denoise_says_why_and_leaves_the_old_files(kit, monkeypatch, code
     def failing(cmd, **options):
         if cmd[0] == "ffmpeg":
             return kit.run_tool(cmd)
-        result = process.subprocess.CompletedProcess(cmd, code, b"", stderr if options.get("capture_output") else None)
+        result = denoiser.subprocess.CompletedProcess(cmd, code, b"", stderr if options.get("capture_output") else None)
         if options.get("check"):
             result.check_returncode()
         return result
 
     with monkeypatch.context() as m:
-        m.setattr(process.subprocess, "run", failing)
+        m.setattr(denoiser.subprocess, "run", failing)
         with pytest.raises(SystemExit) as stopped:
             process.main([])
     assert stopped.value.code == f"02_a/part1.wav: couldn't be denoised: {reason}"
@@ -720,19 +723,19 @@ def failing_tool(kit, monkeypatch, call, *, part=None, changes=0, failures=100, 
         current = TOOL_CALLS[1] if cmd[0] != "ffmpeg" else TOOL_CALLS[0 if "pcm_f32le" in cmd else 2]
         if current != call or len(attempts) >= failures:
             kit.run_tool(cmd)
-            return process.subprocess.CompletedProcess(cmd, 0, b"", b"")
+            return denoiser.subprocess.CompletedProcess(cmd, 0, b"", b"")
         attempts.append(cmd)
         if current != TOOL_CALLS[1]:
             Path(cmd[-1]).write_bytes(b"RIFF")
         if len(attempts) <= changes:
             modified = part.stat().st_mtime_ns + 10**9
             os.utime(part, ns=(modified, modified))
-        result = process.subprocess.CompletedProcess(cmd, code, b"", stderr if options.get("capture_output") else None)
+        result = denoiser.subprocess.CompletedProcess(cmd, code, b"", stderr if options.get("capture_output") else None)
         if options.get("check"):
             result.check_returncode()
         return result
 
-    monkeypatch.setattr(process.subprocess, "run", run_tool)
+    monkeypatch.setattr(denoiser.subprocess, "run", run_tool)
     return attempts
 
 
@@ -773,7 +776,7 @@ def test_tool_that_fails_on_a_later_attempt_without_a_change_is_reported(kit, mo
 def test_failed_ffmpeg_stops_the_run_and_leaves_the_old_files(kit, monkeypatch, call):
     _, before = session_with_a_new_take(kit)
     attempts = failing_tool(kit, monkeypatch, call)
-    with pytest.raises(process.subprocess.CalledProcessError) as stopped:
+    with pytest.raises(denoiser.subprocess.CalledProcessError) as stopped:
         process.main([])
     assert stopped.value.cmd[0] == "ffmpeg"
     assert len(attempts) == 1
@@ -796,12 +799,12 @@ DENOISER = '#!/bin/sh\nmkdir -p "$3" && cp "$4" "$3/"\n'
 def missing_denoiser(kit, monkeypatch):
     published = kit.root / "published"
     published.write_text(DENOISER)
-    name = process.downloads.pinned_name("deep-filter")
-    pin = process.downloads.FILES[name]._replace(url=published.as_uri(), sha256=process.downloads.sha256(published))
-    monkeypatch.setitem(process.downloads.FILES, name, pin)
-    monkeypatch.setattr(process, "ROOT", kit.root)
-    monkeypatch.setattr(process, "DEEP_FILTER", kit.root / "tools" / "deep-filter")
-    monkeypatch.setattr(process.subprocess, "run", lambda cmd, **o: kit.run_tool(cmd) if cmd[0] == "ffmpeg" else REAL_RUN(cmd, **o))
+    name = denoiser.downloads.pinned_name("deep-filter")
+    pin = denoiser.downloads.FILES[name]._replace(url=published.as_uri(), sha256=denoiser.downloads.sha256(published))
+    monkeypatch.setitem(denoiser.downloads.FILES, name, pin)
+    monkeypatch.setattr(denoiser, "ROOT", kit.root)
+    monkeypatch.setattr(denoiser, "DEEP_FILTER", kit.root / "tools" / "deep-filter")
+    monkeypatch.setattr(denoiser.subprocess, "run", lambda cmd, **o: kit.run_tool(cmd) if cmd[0] == "ffmpeg" else REAL_RUN(cmd, **o))
     return published
 
 
@@ -834,9 +837,9 @@ def test_successful_denoise_prints_nothing(kit, monkeypatch, capfd):
         kit.run_tool(cmd)
         if cmd[0] != "ffmpeg" and not options.get("capture_output"):
             print("enhanced part1.wav")
-        return process.subprocess.CompletedProcess(cmd, 0, b"enhanced part1.wav", b"a warning")
+        return denoiser.subprocess.CompletedProcess(cmd, 0, b"enhanced part1.wav", b"a warning")
 
-    monkeypatch.setattr(process.subprocess, "run", noisy)
+    monkeypatch.setattr(denoiser.subprocess, "run", noisy)
     process.denoise(folder / "part1.wav", kit.root / "cleaned" / "02_a" / "part1.wav")
     assert kit.denoised == ["part1.wav"]
     assert capfd.readouterr() == ("", "")
@@ -861,7 +864,7 @@ def replace_while_denoising(kit, step, part, times):
         if (step == DENOISE_STEPS[1] and cmd[0] != "ffmpeg") or (step == DENOISE_STEPS[2] and "pcm_s24le" in cmd):
             change()
 
-    return mock.patch.object(process.subprocess, "run", run_tool)
+    return mock.patch.object(denoiser.subprocess, "run", run_tool)
 
 
 @pytest.mark.parametrize("step", DENOISE_STEPS)
@@ -899,7 +902,7 @@ def test_recording_replaced_mid_denoise_by_a_longer_take_with_the_same_time_is_d
             recording(part, "gold grey plum teal.")
             os.utime(part, ns=(info.st_atime_ns, info.st_mtime_ns))
 
-    with mock.patch.object(process.subprocess, "run", run_tool):
+    with mock.patch.object(denoiser.subprocess, "run", run_tool):
         assert [r["status"] for r in kit.run()] == ["MISSING", "OK"]
     assert part.stat().st_mtime_ns == info.st_mtime_ns and part.stat().st_size != info.st_size
     assert kit.denoised == ["part1.wav", "part1.wav"]
