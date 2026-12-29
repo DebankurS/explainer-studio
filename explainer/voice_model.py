@@ -151,7 +151,10 @@ def process(fresh=False):
     manifest = kit() / "clips/manifest.csv"
     if last == "no clips found" or not manifest.exists():
         return Result(
-            True, "voice process", message="No clips were made, because nothing is recorded yet.", next="make session name=<name>"
+            True,
+            "voice process",
+            message="No clips were made: nothing is recorded yet, or no sentence could be used.",
+            next="record a take, then run: make voice-process",
         )
     with open(manifest, encoding="utf-8", newline="") as f:
         rows = list(csv.DictReader(f))
@@ -255,8 +258,11 @@ def kaggle_runs(said):
 
 
 def finished(details):
-    idle = details["gpus"] and not any(gpu["busy_percent"] for gpu in details["gpus"])
-    return bool(details["checkpoints"]) and (idle or ("epoch" in details and details["epoch"] == details["epochs"]))
+    if details["gpus"]:
+        ended = not any(gpu["busy_percent"] for gpu in details["gpus"])
+    else:
+        ended = "epoch" in details and details["epoch"] == details["epochs"]
+    return ended and bool(details["checkpoints"])
 
 
 @reported("voice status")

@@ -252,7 +252,8 @@ def test_status_says_when_the_gpu_is_idle(studio):
         ("ssh", WORKING + SAVED, "make train-status version=v2"),
         ("ssh", "35 %, 9000 MiB, 16311 MiB\n" + SAVED, "make train-status version=v2"),
         ("ssh", WORKING.replace("35 %", "0 %") + SAVED, 'make train-eval version=v2 ckpts="600 1200"'),
-        ("ssh", WORKING.replace("3/300", "300/300") + SAVED, 'make train-eval version=v2 ckpts="600 1200"'),
+        ("ssh", WORKING.replace("3/300", "300/300") + SAVED, "make train-status version=v2"),
+        ("local", WORKING.replace("3/300", "300/300").partition("\n")[2] + SAVED, 'make train-eval version=v2 ckpts="600 1200"'),
         ("kaggle", 'me/x has status "KernelWorkerStatus.RUNNING"\n', "make train-status version=v2"),
         ("kaggle", 'me/x has status "KernelWorkerStatus.COMPLETE"\n', "uv run explainer voice eval v2"),
     ],
@@ -609,7 +610,8 @@ def test_process_reports_the_clips_that_need_another_take(studio):
 def test_process_with_nothing_recorded(studio):
     session(studio)
     code, result, _ = studio.run("voice", "process")
-    assert code == 0 and "No clips" in result["message"]
+    assert code == 0 and "No clips" in result["message"] and "no sentence could be used" in result["message"]
+    assert result["next"] == "record a take, then run: make voice-process"
 
 
 def test_a_failed_process_is_a_failure(studio):
