@@ -16,10 +16,9 @@ explainer voice eval v2
 Each command ends by naming the next step, and explains itself with `--help`. [Improving your voice model](#improving-your-voice-model) goes through them one by one.
 
 ```
-voice record ──► sessions/NN_name/ ──voice process──► clips/ + manifest.csv ──voice train──► GPU host: train.sh ─► ckpts/mine_vK/
-live meter       script.md                            denoised,                              export_trained.py → trained_N.pt
-quality check    part*.wav, freetalk_*.wav            one per sentence                       eval_ckpts.py → choose checkpoint
-                 <take>.qc.json reports               (voice train syncs them)               EXPLAINER_VOICE = "mine:ftvK-N:..."
+sessions/NN_name/  ─►  clips/ + manifest.csv  ─►  GPU host: ckpts/mine_vK/  ─►  EXPLAINER_VOICE = "mine:ftvK-N:..."
+script.md,             denoised, checked,          a checkpoint every 300        the checkpoint you choose
+your recordings        one clip per sentence       updates
 ```
 
 ## Current voice (reference setup)
