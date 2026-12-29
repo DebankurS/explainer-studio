@@ -9,7 +9,7 @@ body:
       options:
         - Manim style / rendering
         - Voice-over style
-        - Narration pipeline (narrate.sh, trim, verify)
+        - Narration pipeline (narrate, trim, verify)
         - Voice training (process, train, export, eval)
         - GPU backend (compute.sh, deploy-gpu)
         - Docs
