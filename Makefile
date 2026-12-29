@@ -23,7 +23,7 @@ CLEANUP = $(if $(keep),@echo "kept $(WORK)/ (keep=1)",@scripts/cleanup.sh $(vide
 export PYTHONDONTWRITEBYTECODE := 1
 NEED_VERSION = @[ -n "$(version)" ] || { echo "usage: make $@ version=v2 ..."; exit 1; }
 
-.PHONY: help setup models new draft narrate names render voiceover studio sheet redo finish migrate bump session record deploy-gpu voice-process train train-status train-eval lint format check review-evals
+.PHONY: help setup models new draft narrate names render voiceover studio sheet redo finish migrate session record deploy-gpu voice-process train train-status train-eval lint format check review-evals
 
 help:
 	@echo "Setup"
@@ -70,7 +70,6 @@ help:
 	@echo "  make lint | make format | make check"
 	@echo "  make review-evals [set=\"tuning heldout security\"|all] [case=\"<id> <id>\"] [runs=1] [model=<id>] [check=<id>] [effort=<level>] [grades=<file>]"
 	@echo "                                     test the pull request reviewer: prints an estimate, and calls Claude only with confirm=1"
-	@echo "  make bump part=patch|minor|major   raise the plugin version everywhere and date the changelog (merging releases it)"
 
 setup:
 	uv sync
@@ -186,10 +185,6 @@ finish:
 
 migrate:
 	scripts/migrate.sh $(video)
-
-bump:
-	@[ -n "$(part)$(version)" ] || { echo "usage: make bump part=patch|minor|major (or version=X.Y.Z)"; exit 1; }
-	uv run python -S -P scripts/dev.py bump $(or $(version),$(part))
 
 redo:
 	@[ -n "$(video)" ] && [ -n "$(match)" ] || { echo "usage: make redo video=<name> match=\"<phrase>\" [publish=1]"; exit 1; }
