@@ -6,6 +6,7 @@ import numpy as np
 import pytest
 import soundfile as sf
 
+from explainer.checks import CHECK_VERSION, record_path
 from explainer.delivery import delivery_problems
 from explainer.words import whisper_path
 
@@ -116,5 +117,5 @@ def test_verify_warns_about_delivery_and_still_passes_the_line(tmp_path, capsys)
     out = capsys.readouterr().out
     assert json.loads(out.splitlines()[-1]) == []
     assert any(text.startswith("WARN") and LINE in text for text in out.splitlines()) and "2.0 s" in out
-    assert wav.with_name(f"{wav.stem}.check.json").exists()
+    assert json.loads(record_path(wav).read_text()) == {"version": CHECK_VERSION}
     assert "2.0 s" in json.loads((tmp_path / "delivery.json").read_text())[wav.stem][0]

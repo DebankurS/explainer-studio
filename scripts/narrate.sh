@@ -30,7 +30,7 @@ PUBLISH=""
 finish() {
   local rc=$?
   [[ $rc -eq 0 || ! -f "$DELIVERY" ]] || uv run --project "$REPO" explainer keep-right-words "$VOICE" > /dev/null || true
-  rm -rf "$RAW" "$DELIVERY"
+  rm -rf "$RAW" "$DELIVERY" "$VOICE/made_by.json"
   local compute=""
   [[ -z "${ENGINE:-}" || "$ENGINE" == kokoro ]] || compute="${COMPUTE:-none}"
   [[ -n "${NAMES_ONLY:-}" ]] || timings_end "$NAME" narrate "$rc" "${ENGINE:-}" "$compute"
@@ -44,6 +44,7 @@ attempt=0
 while :; do
   export TIMINGS_ATTEMPT=$attempt
   rm -f "$PENDING"
+  [[ $attempt -gt 0 ]] || export EXPLAINER_QUEUE_ALL=1
   t=$(now)
   case "$TARGET" in
     *.py)
@@ -53,6 +54,7 @@ while :; do
     *.md) uv run --project "$REPO" explainer collect "$TARGET" $PUBLISH ;;
     *) usage ;;
   esac
+  unset EXPLAINER_QUEUE_ALL
   stage_done collect "$t"
   if [[ $attempt -eq 0 ]] && ! uv run --project "$REPO" explainer terms "$VOICE"; then
     rm -f "$PENDING"
@@ -62,6 +64,11 @@ while :; do
     rm -f "$PENDING"
     echo "every name has a pronunciation entry; nothing was narrated"
     exit 0
+  fi
+  if [[ $attempt -eq 0 && -f "$PENDING" ]]; then
+    t=$(now)
+    (cd "$REPO/voice_kit" && uv run --project "$REPO" python changed.py "$PENDING" "$VOICE" "$COMPUTE") || { rm -f "$PENDING"; exit 1; }
+    stage_done compare "$t"
   fi
   if [[ ! -f "$PENDING" ]]; then
     [[ $attempt -eq 0 ]] && echo "all narration already cached"

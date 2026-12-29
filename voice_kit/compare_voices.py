@@ -11,7 +11,7 @@ import soundfile as sf
 from engines.kokoro_gen import MODELS as KOKORO
 from eval_ckpts import SEEDS, heldout_lines, lines_trained_on, real_reference, score_sample, summarize_tone
 from heldout import split
-from narrate import finetuned
+from made_by import finetuned
 from resemblyzer import VoiceEncoder
 from training import load_records
 from voice_scale import check_ends, decibels, mel_distance, on_scale, shortlist, ties

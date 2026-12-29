@@ -14,22 +14,27 @@ def record_path(wav):
     return wav.with_name(wav.stem + ".check.json")
 
 
-def passed_version(wav):
+def read_record(wav):
     try:
         record = json.loads(record_path(wav).read_text())
     except (OSError, ValueError):
-        return None
-    return record.get("version") if isinstance(record, dict) else None
+        return {}
+    return record if isinstance(record, dict) else {}
+
+
+def made_by(wav):
+    parts = read_record(wav).get("made_by")
+    return parts if isinstance(parts, dict) else {}
 
 
 def is_checked(wav):
-    return Path(wav).exists() and passed_version(wav) == CHECK_VERSION
+    return Path(wav).exists() and read_record(wav).get("version") == CHECK_VERSION
 
 
-def record_check(wav):
+def record_check(wav, made_by=None):
     path = record_path(wav)
     partial = path.with_name(f".{path.name}.partial")
-    partial.write_text(json.dumps({"version": CHECK_VERSION}))
+    partial.write_text(json.dumps({"version": CHECK_VERSION} | ({"made_by": made_by} if made_by else {})))
     os.replace(partial, path)
 
 
@@ -56,8 +61,11 @@ def accept(items, staged, voice_dir, failed):
             "the machine that made this narration checks it with a different version of this project, so nothing was saved:"
             " run make deploy-gpu to update it, then narrate again"
         )
+    for item in items:
+        if item["key"] in passed and item.get("made_by"):
+            record_check(staged / f"{item['key']}.wav", item["made_by"])
     for key in keys:
-        discard(voice_dir / f"{key}.wav")
+        (discard if key in passed else discard_record)(voice_dir / f"{key}.wav")
     for key in passed:
         for path in line_files(staged / f"{key}.wav"):
             if path.exists():

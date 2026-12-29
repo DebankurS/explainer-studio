@@ -3,4 +3,4 @@
 - With an F5 or Chatterbox voice, such a line gets a new take by itself, within the same number of tries as a line with wrong words. If it still may not sound right, its latest take with the right words is kept.
 - With Kokoro, you only see a warning, because Kokoro says the same text the same way every time.
 - The lines to listen to are listed at the end, with what was measured and how to fix them. They never stop the narration.
-- **After updating:** run `make deploy-gpu` once if you narrate on a GPU machine. Until then, narration works as before, without this check there. Audio you already have is not made or checked again.
+- **After updating:** run `make deploy-gpu` once if you narrate on a GPU machine. Only new audio gets this check: it never makes a finished line again.
