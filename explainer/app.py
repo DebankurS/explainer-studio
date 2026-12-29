@@ -174,7 +174,7 @@ def finish_options(parser):
 def run_finish(args):
     videos = args.names or ask("Which video?", "<name>", args).split()
     use_settings()
-    from explainer.render import finish
+    from explainer.finish import finish
 
     return finish(videos, args.publish, args.format, args.quality, args.remote, args.keep, args.fresh, args.mixed)
 
