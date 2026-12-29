@@ -24,7 +24,6 @@ def checks():
         ("ShellCheck", [[*uv, "shellcheck", "-S", "warning", *shell_scripts()]]),
         ("tests", [[*uv, "pytest", "-q", *PARALLEL, "tests"]]),
         ("plugin manifests", [[*uv, "python", "scripts/check_manifests.py"]]),
-        ("change notes", [[*uv, "python", "scripts/release.py", "check"]]),
         ("agent docs", [[*uv, "python", "scripts/check_agent_docs.py"]]),
     ]
 
@@ -53,8 +52,8 @@ def check():
     return 1 if failures else 0
 
 
-def python(script, *args, options=()):
-    return subprocess.run([sys.executable, *options, str(SCRIPTS / script), *args]).returncode
+def python(script, *args):
+    return subprocess.run([sys.executable, str(SCRIPTS / script), *args]).returncode
 
 
 def main():
@@ -62,9 +61,6 @@ def main():
     tasks = parser.add_subparsers(dest="task", metavar="<task>", required=True)
     tasks.add_parser("check", help="run every code check and list the ones that failed")
     tasks.add_parser("format", help="format the Python code")
-    release = tasks.add_parser("release", help="work out the next version from changes/ and open the pull request that releases it")
-    release.add_argument("version", nargs="?", metavar="1.0.0", help="only for the step from 0.x to 1.0.0")
-    release.add_argument("--dry-run", action="store_true", help="show the version and the changelog text, and change nothing")
     tasks.add_parser(
         "review-evals", add_help=False, help="test the pull request reviewer: prints an estimate, and calls Claude only with --confirm"
     )
@@ -73,8 +69,6 @@ def main():
         return python("review/evals/run.py", *rest)
     if rest:
         parser.error(f"{args.task} doesn't take {' '.join(rest)}")
-    if args.task == "release":
-        return python("release.py", "release", *filter(None, [args.version]), *["--dry-run"] * args.dry_run, options=("-S", "-P"))
     return check() if args.task == "check" else run(["uv", "run", "ruff", "format", "."])
 
 

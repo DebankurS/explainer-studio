@@ -305,7 +305,7 @@ Every command has `--help`, and `--json` prints its result for a program to read
 | `explainer voice status [<version>]` | shows how training is going, and the saved checkpoints |
 | `explainer voice eval <version> [--checkpoints 1800 2400]` | scores checkpoints on sentences kept out of training, and copies the samples back |
 
-**`make` still works, until the end of February 2027.** Each `make` command prints the `explainer` command to use instead. The [changelog](CHANGELOG.md) lists them all.
+**`make` still works, until the end of February 2027.** Each `make` command prints the `explainer` command to use instead. The [notes of v0.30.0](https://github.com/DebankurS/explainer-studio/releases/tag/v0.30.0) list them all.
 
 ## Project layout
 
@@ -380,7 +380,7 @@ Only clone voices you have consent to use: your own, or someone who has explicit
 | [`voice_kit/README.md`](voice_kit/README.md) | recording, processing, training, and choosing your voice |
 | [`docs/TECH_NOTES.md`](docs/TECH_NOTES.md) | internals, formats, parameters, versions, decisions, troubleshooting |
 | [`CONTRIBUTING.md`](CONTRIBUTING.md) | development setup and conventions |
-| [`CHANGELOG.md`](CHANGELOG.md) | release history |
+| [Releases](https://github.com/DebankurS/explainer-studio/releases) | what changed in each version |
 
 ## Contributing
 
