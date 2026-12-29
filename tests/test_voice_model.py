@@ -228,6 +228,7 @@ def test_status_shows_the_newest_version(studio, backend):
         "update": 1234,
         "loss": 0.61,
         "checkpoints": [600, 1200],
+        "exported": [300],
     }
     for shown in ("v3", "epoch 3 of 300", "update 1234", "35% busy", "600, 1200"):
         assert shown in result["message"]
@@ -239,6 +240,14 @@ def test_status_shows_the_version_you_name(studio):
     assert studio.calls() == ["status v1"]
     assert (result["details"]["version"], result["details"]["checkpoints"]) == ("v1", [])
     assert "none saved yet" in result["message"]
+
+
+def test_status_shows_exported_checkpoints_whose_raw_files_are_gone(studio):
+    studio.answer("status", WORKING + "trained_300.pt\ntrained_600.pt\n")
+    _, result, _ = studio.run("voice", "status", "v1")
+    assert (result["details"]["checkpoints"], result["details"]["exported"]) == ([], [300, 600])
+    assert "Exported, ready to narrate with: 300, 600" in result["message"]
+    assert "none saved yet" not in result["message"]
 
 
 def test_status_says_when_the_gpu_is_idle(studio):

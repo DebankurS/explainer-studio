@@ -231,7 +231,9 @@ def training_progress(version):
     said = ask_worker("status", version)
     gpus = [dict(zip(("busy_percent", "memory_used_mib", "memory_total_mib"), map(int, found))) for found in GPU.findall(said)]
     progress = {key: kind(found[1]) for key, (pattern, kind) in PROGRESS.items() if (found := re.search(pattern, said))}
-    return {"version": version, "gpus": gpus, **progress, "checkpoints": numbered("model", said.splitlines())}
+    names = said.splitlines()
+    saved = {"checkpoints": numbered("model", names), "exported": numbered("trained", names)}
+    return {"version": version, "gpus": gpus, **progress, **saved}
 
 
 def describe_training(details):
@@ -244,7 +246,11 @@ def describe_training(details):
         lines.append(f"GPU: {gpu['busy_percent']}% busy, {used:.1f} of {total:.1f} GB in use.")
     if parts and details["gpus"] and not any(gpu["busy_percent"] for gpu in details["gpus"]):
         lines.append("The GPU was idle just now, which usually means that training has ended.")
-    return "\n".join([*lines, f"Checkpoints: {', '.join(map(str, saved)) or 'none saved yet'}."])
+    if saved or not details["exported"]:
+        lines.append(f"Checkpoints: {', '.join(map(str, saved)) or 'none saved yet'}.")
+    if details["exported"]:
+        lines.append(f"Exported, ready to narrate with: {', '.join(map(str, details['exported']))}.")
+    return "\n".join(lines)
 
 
 def kaggle_runs(said):
