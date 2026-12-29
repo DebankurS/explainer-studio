@@ -122,6 +122,16 @@ def estimated_seconds(text):
     return max(1.0, len(text.split()) / WORDS_PER_SECOND)
 
 
+def batch_item(key, text, voice, seed=None):
+    spoken = spoken_text(text, voice)
+    item = {"key": key, "text": spoken, **voice_item(voice)}
+    if spoken != text:
+        item["line"] = text
+    if seed is not None:
+        item["seed"] = seed
+    return item
+
+
 def tts(text, voice, voice_dir):
     voice_dir = Path(voice_dir)
     voice_dir.mkdir(parents=True, exist_ok=True)
@@ -137,12 +147,7 @@ def tts(text, voice, voice_dir):
     pending = voice_dir / "pending.json"
     items = json.loads(pending.read_text()) if pending.exists() else []
     if all(item["key"] != key for item in items):
-        item = {"key": key, "text": spoken, **voice_item(voice)}
-        if spoken != text:
-            item["line"] = text
-        if take:
-            item["seed"] = DEFAULT_SEED + take
-        items.append(item)
+        items.append(batch_item(key, text, voice, DEFAULT_SEED + take if take else None))
         pending.write_text(json.dumps(items, indent=1))
     return None, estimated_seconds(text)
 

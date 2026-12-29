@@ -34,7 +34,7 @@ def engine(monkeypatch):
     transformers = SimpleNamespace(DiaProcessor=MagicMock(), **{name: loader(name) for name in LOADERS})
     stubs = dict(
         librosa=MagicMock(),
-        torch=MagicMock(),
+        torch=MagicMock(**{"cuda.is_available.return_value": False}),
         peft=MagicMock(),
         snac=SimpleNamespace(SNAC=loader("SNAC")),
         transformers=transformers,

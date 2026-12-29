@@ -17,6 +17,7 @@ usage: scripts/compute.sh <verb> [args]
   versions                             trained versions, the newest first
   eval <version> <ckpt>...             export and score checkpoints
   fetch <version>                      copy evaluation samples back
+  compare <name> <voice>...            score voices on one scale, into voice_kit/generated/eval/<name>/
   render <video> <scene_class or ""> [format] [quality]
                                        render a narrated video on the host, copy the mp4 back to output/
 USAGE
@@ -57,7 +58,7 @@ command -v docker > /dev/null || { echo "docker is not installed on this machine
 mkdir -p clips ckpts generated models train_data/Emilia_ZH_EN_pinyin
 docker build -t "$IMAGE" "$3"
 run() { docker run --rm --gpus all --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD:/workspace" -v explainer-hf-cache:/cache/huggingface -w /workspace ${VK_DEVICE:+-e VK_DEVICE="$VK_DEVICE"} "$IMAGE" "$@"; }
-run python downloads.py f5-vocab whisper
+run python downloads.py f5-vocab whisper kokoro kokoro-voices
 run python device.py
 SETUP
 }
@@ -114,7 +115,7 @@ if [[ ! -x whisper.cpp/build/bin/whisper-cli || "$(cat "$BUILT" 2> /dev/null)" !
   echo "$WHISPER_CPP_COMMIT" > "$BUILT"
   echo "whisper.cpp: built"
 fi
-uv run python downloads.py f5-vocab whisper
+uv run python downloads.py f5-vocab whisper kokoro kokoro-voices
 uv run python device.py
 SETUP
 }
@@ -123,8 +124,9 @@ ssh_setup() {
   local engines=()
   for d in "$REPO"/gpu/engines/*/; do engines+=("$(basename "$d")"); done
   ssh "$GPU_HOST" "mkdir -p $GPU_DIR/clips $GPU_DIR/ckpts $GPU_DIR/generated $GPU_DIR/models $GPU_DIR/train_data/Emilia_ZH_EN_pinyin $(printf "$GPU_DIR/engines/%s " "${engines[@]}")"
-  rsync -a "$VK"/{narrate.py,refs.py,device.py,take_check.py,export_trained.py,eval_ckpts.py,score_dir.py,train.sh,run_pending.sh,check_pending.sh,process.py,trim_leak.py,verify.py,heldout.py,heldout.txt,downloads.py,training.py,f5_model.py} "$REPO"/gpu/{pyproject.toml,uv.lock} "$GPU_HOST:$GPU_DIR/"
+  rsync -a "$VK"/{narrate.py,refs.py,device.py,take_check.py,export_trained.py,eval_ckpts.py,score_dir.py,compare_voices.py,voice_scale.py,usage.py,train.sh,run_pending.sh,check_pending.sh,process.py,trim_leak.py,verify.py,heldout.py,heldout.txt,downloads.py,training.py,f5_model.py} "$REPO"/gpu/{pyproject.toml,uv.lock} "$GPU_HOST:$GPU_DIR/"
   rsync -a --delete --exclude __pycache__ "$REPO/explainer/" "$GPU_HOST:$GPU_DIR/explainer/"
+  rsync -a "$VK/engines/kokoro_gen.py" "$GPU_HOST:$GPU_DIR/engines/"
   for e in "${engines[@]}"; do
     rsync -a "$VK"/engines/"$e"*.py "$REPO"/gpu/engines/"$e"/{pyproject.toml,uv.lock} "$GPU_HOST:$GPU_DIR/engines/$e/"
   done
@@ -221,6 +223,16 @@ ssh_eval() {
 ssh_fetch() {
   mkdir -p "$VK/generated/eval/mine_$1"
   rsync -a "$GPU_HOST:$GPU_DIR/generated/eval/mine_$1/" "$VK/generated/eval/mine_$1/"
+}
+
+ssh_compare() {
+  if [[ "$GPU_RUNTIME" == docker ]]; then
+    ssh_remote "$(ssh_docker) $GPU_IMAGE python compare_voices.py $*"
+  else
+    ssh_remote "uv run python compare_voices.py $*"
+  fi
+  mkdir -p "$VK/generated/eval/$1"
+  rsync -a "$GPU_HOST:$GPU_DIR/generated/eval/$1/" "$VK/generated/eval/$1/"
 }
 
 ssh_render() {
@@ -398,6 +410,14 @@ local_fetch() {
   :
 }
 
+local_compare() {
+  if [[ "$GPU_RUNTIME" == docker ]]; then
+    local_docker "$GPU_IMAGE" python compare_voices.py "$@"
+  else
+    (cd "$VK" && uv run python compare_voices.py "$@")
+  fi
+}
+
 local_render() {
   echo "COMPUTE=local already renders locally; run: make render video=$1" >&2
   exit 1
@@ -527,6 +547,11 @@ kaggle_eval() {
   [[ ${#missing[@]} -eq 0 ]] || { echo "not downloaded from Kaggle: ${missing[*]} (have: $(ls "$VK/ckpts/mine_$version" | tr '\n' ' '))" >&2; exit 1; }
   echo "scoring locally with the gpu/ environment (device: cuda, then mps, then cpu; slow on the CPU)"
   (cd "$VK" && VK_DATASET="mine_$version" VK_REFS="${VK_REFS:-s02+s05}" uv run --project "$REPO/gpu" python eval_ckpts.py "${@/#/trained_}")
+}
+
+kaggle_compare() {
+  echo "COMPUTE=kaggle is for training only; set GPU_HOST in config.env (or COMPUTE=local) to compare voices" >&2
+  exit 1
 }
 
 kaggle_run_pending() {

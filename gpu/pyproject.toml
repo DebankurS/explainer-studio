@@ -4,6 +4,7 @@ version = "0.1.0"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "f5-tts>=1.2.0",
+    "kokoro-onnx>=0.6.1",
     "librosa>=1.0.1",
     "resemblyzer>=0.1.4",
     "scipy>=1.13",
