@@ -138,5 +138,5 @@ def new(video, style, vertical=False):
     kind = f"{'vertical ' if vertical else ''}{style} video" if style != "voiceover" else "voice-over"
     command = f"explainer {'finish' if style == 'voiceover' else 'draft'} {video}"
     todo = "" if planned else f"write {'the scene' if style == 'manim' else 'your lines'} in .work/{video}/{source.name}, then run: "
-    message = f"Started {video}, a {kind}."
+    message = f"Started {video}, a {kind}.{' Its narration.md is now script.md.' if planned else ''}"
     return Result(True, "new", video, message=message, files=[str(source)], next=todo + command)

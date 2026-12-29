@@ -14,7 +14,7 @@ For the subagent that writes a video's narration. Read `.work/<topic>/baseline.m
 
 The voice-over format, whatever the style:
 
-- `#` is the title and each `##` starts a chapter (YouTube needs at least 3, each 10 s or longer).
+- `#` is the title and each `##` starts a chapter (YouTube needs at least 3, each 10 s or longer). A video of less than half a minute needs none.
 - One paragraph per narration line: 1–4 sentences, one idea, conversational, about 150 words per minute.
 - `[pause 1.5]` on its own line adds silence.
 - `<!-- comments -->` aren't spoken. Put one on its own line before a paragraph to say what's on screen when that isn't obvious.

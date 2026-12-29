@@ -57,7 +57,7 @@ Write `.work/<topic>/baseline.md`. The script writer sees this file and none of 
 Viewer: <who> (asked | rated themselves | assumed)
 Goal: <what they want to be able to do or explain>
 Style: manim | remotion | voiceover
-Format: landscape | vertical
+Format: landscape | vertical | none, for a voice-over
 Length: <what was agreed, or "as long as the build-up needs">
 
 ## The video they agreed to

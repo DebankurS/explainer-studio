@@ -32,19 +32,30 @@ git clone https://github.com/DebankurS/explainer-studio.git && cd explainer-stud
 uv run explainer setup
 ```
 
-Then make a video:
+Start a video. This one is made with Manim; without `--style`, the command asks:
 
 ```bash
-explainer new gradient_descent
+explainer new gradient_descent --style manim
+```
+
+Now write the video, in the file that `new` names. It holds the lines to say and what they look like. The style decides what you write:
+
+| Style | You write | Good for |
+|---|---|---|
+| `manim` | Python animations | math, algorithms, diagrams |
+| `remotion` | a script, and scenes in React | moving text, product demos, charts |
+| `voiceover` | only a script | the sound for slides or a screen recording |
+
+Then preview it as often as you like, and finish it:
+
+```bash
 explainer draft gradient_descent
 explainer finish gradient_descent
 ```
 
-1. **`new`** asks how you want to make the video, and starts it. It names the file to write your script or your scene in.
-2. **`draft`** makes a quick preview, so you can check the pictures. Repeat it as often as you like.
-3. **`finish`** speaks every line, checks it, and renders the video to `output/gradient_descent.mp4`. Then it deletes the working files; add `--keep` if you may still want changes.
+`finish` speaks every line, checks it, and renders the video to `output/gradient_descent.mp4`. Then it deletes the working files; add `--keep` if you may still want changes. A voice-over has no pictures, so it skips `draft`, and its result is a folder, `output/<name>/`.
 
-It all runs on a laptop, without a GPU. You need [uv](https://docs.astral.sh/uv/getting-started/installation/) and a few free tools; `setup` lists the ones you don't have, with the command that installs each. [Set up your computer](#set-up-your-computer) has the details; on Linux, install the packages listed there first.
+It all runs on a laptop, without a GPU, and with a ready-made voice; [your own voice](#your-voice) can come later. You need [uv](https://docs.astral.sh/uv/getting-started/installation/) and a few free tools; `setup` lists the ones you don't have, with the command that installs each. [Set up your computer](#set-up-your-computer) has the details; on Linux, install the packages listed there first.
 
 You can also [let a coding agent do all of it](#use-it-with-an-ai-agent), from the script to the finished video.
 
@@ -135,12 +146,14 @@ Then run `uv run explainer setup` in your copy of this repo. You can run it agai
 - **You moved or deleted that copy?** Run `uv run explainer setup` in the new place.
 - **To remove the shortcut,** run `uv tool uninstall explainer-launcher`.
 
-**Try it with an example,** a 6½-minute Manim video:
+**Try it with an example.** This one is a short voice-over, and needs neither LaTeX nor Node.js. The result is in `output/hello_voiceover/`:
 
 ```bash
-mkdir -p .work && cp -r examples/attention .work/
-explainer finish attention
+mkdir -p .work && cp -r examples/hello_voiceover .work/
+explainer finish hello_voiceover
 ```
+
+`examples/attention` is a complete Manim video of 6½ minutes. Build it the same way.
 
 **Upgrade to your own voice** (optional): you need an NVIDIA GPU on Linux—either on this same machine or over SSH (your workstation, a Windows PC running Linux in WSL2, or a rented cloud GPU). Install `uv`, `rsync`, `ffmpeg` and a C compiler (`apt install rsync ffmpeg build-essential cmake` on Ubuntu). In `config.env`, set `COMPUTE=local` to run on this machine, or set `GPU_HOST` (that selects `COMPUTE=ssh`; for a non-default port, use a `Host` alias in `~/.ssh/config`). To run GPU jobs (narration engines, F5 training, and evaluation) inside `gpu/Dockerfile` instead of installing Python GPU environments on the host, also set `GPU_RUNTIME=docker` (uses the NVIDIA Container Toolkit on Linux, or Docker Desktop's WSL2 backend on Windows—Docker Desktop is free for personal use, education, and small businesses, paid for larger companies; Docker on macOS cannot reach Metal, so Macs keep running natively). Then:
 
@@ -204,7 +217,7 @@ explainer narrate gradient_descent
 explainer render gradient_descent
 ```
 
-1. **`new`** creates `.work/gradient_descent/`, a hidden working folder. Without `--style`, it asks. For a video held upright, add `--vertical`.
+1. **`new`** creates `.work/gradient_descent/`, the working folder. Its name starts with a dot, so file managers hide it; open it from your editor or a terminal. Without `--style`, it asks. For a video held upright, add `--vertical`.
 2. **Write the video** in that folder. What you write depends on the style:
 
    | Style | You write | You get |

@@ -94,7 +94,8 @@ def test_a_baseline_does_not_block_scaffolding(repo, new, style):
 def test_the_written_narration_becomes_the_script(repo, new, style):
     text = "# Topic\n\nA written line, naïve.\n"
     work = plan(repo, baseline="b", narration=text)
-    assert new(style)[0] == 0
+    code, result = new(style)
+    assert code == 0 and ("narration.md is now script.md" in result["message"]) == (style != "manim")
     kept = "narration.md" if style == "manim" else "script.md"
     assert (work / kept).read_text(encoding="utf-8") == text
     assert (work / "narration.md").exists() == (style == "manim")
