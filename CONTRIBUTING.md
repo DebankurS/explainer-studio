@@ -31,9 +31,9 @@ See [`docs/STYLES.md`](docs/STYLES.md#adding-a-new-style). In short: use `explai
 ## Adding a voice engine
 
 1. Create a uv project in `gpu/engines/<name>/` (`pyproject.toml` + `uv.lock`). Use the `pytorch-cu132` index pattern from the existing engines.
-2. Add `voice_kit/engines/<name>*.py`, which reads a pending JSON list of `{key, text, ref, ...}` and writes `<out_dir>/<key>.wav`.
+2. Add `voice_kit/engines/<name>*.py`, which reads a pending JSON list of `{key, text, ref, ...}` and writes `<out_dir>/<key>.wav`. Call `save_usage()` from `voice_kit/usage.py` at the end, so that its speed and memory can be compared.
 3. Add the engine to `voice_kit/run_pending.sh` and to `ENGINES` in `explainer/voice.py`.
-4. Evaluate it against the current voice (similarity, pitch spread, Whisper accuracy). See `voice_kit/README.md`.
+4. Compare it with the current voice (`uv run explainer voice eval --voices ...`, once its voice string is in `VOICE_STRING` in `explainer/app.py`). See `voice_kit/README.md`.
 5. Add its licence to the README table.
 
 ## Plugin packaging

@@ -12,6 +12,7 @@ sys.path.insert(0, str(next(p for p in Path(__file__).resolve().parents if (p / 
 from device import pick_device
 from downloads import hub
 from refs import build_ref
+from usage import save_usage
 
 SR = 44100
 TOKENS_PER_SECOND = 86
@@ -28,7 +29,7 @@ def main(items_path, out_dir):
     codec = DacModel.from_pretrained(hub("dia-codec"))
     processor = DiaProcessor(DiaFeatureExtractor.from_pretrained(base), DiaTokenizer.from_pretrained(base), codec)
     model = DiaForConditionalGeneration.from_pretrained(base, torch_dtype=torch.bfloat16).to(device).eval()
-    refs = {}
+    refs, seconds = {}, {}
     for i, item in enumerate(items, 1):
         target = out / f"{item['key']}.wav"
         if target.exists():
@@ -47,8 +48,10 @@ def main(items_path, out_dir):
             outputs = model.generate(**inputs, max_new_tokens=budget, **SAMPLING)
         audio = processor.batch_decode(outputs, audio_prompt_len=prompt_len)[0]
         audio = audio.float().cpu().numpy() if torch.is_tensor(audio) else audio
+        seconds[item["key"]] = time.time() - start
         sf.write(target, audio.squeeze(), SR, subtype="PCM_16")
-        print(f"[{i}/{len(items)}] {time.time() - start:.1f}s {item['text'][:70]}", flush=True)
+        print(f"[{i}/{len(items)}] {seconds[item['key']]:.1f}s {item['text'][:70]}", flush=True)
+    save_usage(out, seconds)
 
 
 if __name__ == "__main__":
