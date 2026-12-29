@@ -1,6 +1,6 @@
 # Voice model playbook
 
-Follow this when recording, processing, training, evaluating or deploying a voice. The steps and commands are in `voice_kit/README.md` → "Improving your voice model"; read that first. This file holds only what an agent has to do differently.
+Follow this when recording, processing, training, evaluating or deploying a voice. The steps and commands are in `voice_kit/README.md`, with the GPU worker's setup; read that first. This file holds only what an agent has to do differently.
 
 - Recording: `explainer voice new <NN_name>` creates `voice_kit/sessions/<NN_name>/`, `explainer voice record <NN_name>` records the next take (add a take id for a certain one), and `explainer voice process` turns sessions into `voice_kit/clips/`, skipping unchanged ones (`--fresh` rebuilds all of them).
 
