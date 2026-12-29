@@ -666,3 +666,31 @@ def test_a_scene_that_sets_its_own_voice_stops_publish(project):
     assert not saved(project) and not spoken(project)
     assert project.narrate().returncode == 0
     assert set(voices(project)) == {"af_heart"}
+
+
+def warned(run):
+    return [problem["text"] for problem in result_of(run)["problems"] if "warning" in problem]
+
+
+@LOCAL_GPU
+def test_a_warning_lasts_until_a_successful_run_has_shown_it(project):
+    notes = project.voice / "delivery.json"
+    project.write("This one is paused.", "This one is wrong.")
+    assert project.narrate(NARRATE_RETRIES="0").returncode == 1
+    project.write("This one is paused.")
+    assert warned(project.narrate("--json")) == ["This one is paused."] and notes.exists()
+    project.write("This one is paused.", "The first line.")
+    assert warned(project.narrate("--json")) == ["This one is paused."] and notes.exists()
+    assert warned(project.narrate("--json")) == [] and not notes.exists()
+
+
+@LOCAL_GPU
+def test_redo_and_a_run_that_cannot_start_keep_the_other_warnings(project):
+    project.write("This one is paused.", "Another one is paused.")
+    both = ["This one is paused.", "Another one is paused."]
+    assert warned(project.narrate("--json")) == both
+    assert warned(project.explainer("redo", "demo", "another", "--json", NARRATE_RETRIES="0")) == both
+    project.write(*both, "Then zorbQL helps.")
+    assert project.narrate().returncode == 1
+    project.write(both[0], "The first line.")
+    assert warned(project.narrate("--json")) == both[:1]

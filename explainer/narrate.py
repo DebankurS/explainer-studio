@@ -8,7 +8,7 @@ import soundfile as sf
 
 from explainer import config
 from explainer.checks import discard_record
-from explainer.delivery import delivery_advice, delivery_path, delivery_warnings, keep_right_words, written
+from explainer.delivery import delivery_advice, delivery_path, delivery_warnings, forget_old_notes, keep_right_words, mark_as_shown, written
 from explainer.formats import format_args, saved_format
 from explainer.line_match import differences
 from explainer.loudness import TARGET_LUFS, level_dir
@@ -272,7 +272,6 @@ class Narration:
 
     def run(self, phrase=None):
         self.watch = Stopwatch()
-        delivery_path(self.voice_dir).unlink(missing_ok=True)
         with self.watch.stage("collect"):
             lines = self.lines()
         self.numbers = {line["text"]: line["index"] for line in reversed(lines)}
@@ -286,11 +285,13 @@ class Narration:
             if not self.takes:
                 raise Failed("no_such_line", f"No line of {self.video} contains {phrase!r}.", "use words that are in the script")
         try:
-            items = self.leave_out_finished(self.queue(lines, everything=True))
+            every_item = self.queue(lines, everything=True)
+            items = self.leave_out_finished(every_item)
         except BaseException:
             if self.takes:
                 save_takes(self.voice_dir, before)
             raise
+        forget_old_notes(self.voice_dir, {item["key"] for item in every_item}, accepted=not items)
         if self.fresh:
             for item in items:
                 discard_record(self.voice_dir / f"{item['key']}.wav")
@@ -307,6 +308,8 @@ class Narration:
     def finish(self, status):
         if delivery_path(self.voice_dir).exists():
             keep_right_words(self.voice_dir)
+            if not status:
+                mark_as_shown(self.voice_dir)
         shutil.rmtree(self.raw, ignore_errors=True)
         for path in (self.pending, self.voice_dir / "made_by.json"):
             path.unlink(missing_ok=True)
