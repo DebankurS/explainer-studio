@@ -15,6 +15,7 @@ SCRIPT = JOB["steps"][-1]["run"]
 MANIFESTS = ("plugin.json", ".claude-plugin/plugin.json", ".claude-plugin/marketplace.json", "gemini-extension.json")
 GH = f"""#!{sys.executable}
 import json, subprocess, sys
+from datetime import datetime
 from pathlib import Path
 home, args = Path(__file__).parent, sys.argv[1:]
 state = json.loads((home / "github.json").read_text())
@@ -31,14 +32,24 @@ if args[:2] == ["auth", "setup-git"]:
     sys.exit()
 if args[:2] == ["release", "view"]:
     answer = {{"tagName": state["releases"][-1][0]}}
-elif args[1].endswith("/pulls"):
-    answer = [{{"title": state["titles"][args[1].split("/")[-2]]}}]
+elif args[1] == "graphql":
+    fields = dict(field.split("=", 1) for flag, field in zip(args, args[1:]) if flag == "-f")
+    if "itemTypes: RENAMED_TITLE_EVENT, since: $date, first: 1" not in fields["query"]:
+        sys.exit("gh: this stand-in only knows the first new title since a date")
+    pulls = []
+    for pull in state["pulls"]:
+        if fields["merge"] in pull["commits"]:
+            since = datetime.fromisoformat(fields["date"])
+            renames = [{{"previousTitle": old}} for date, old in pull["renames"] if datetime.fromisoformat(date) > since]
+            pulls.append({{"title": pull["title"], "mergeCommit": pull["mergeCommit"], "timelineItems": {{"nodes": renames[:1]}}}})
+    answer = {{"data": {{"repository": {{"object": {{"oid": fields["merge"], "associatedPullRequests": {{"nodes": pulls}}}}}}}}}}
 elif args[1].endswith("/check-runs?check_name=check"):
     answer = {{"check_runs": [{{"conclusion": conclusion}} for conclusion in state["checks"]]}}
 else:
     sys.exit(f"gh: unexpected {{args}}")
 sys.exit(subprocess.run(["jq", "-r", args[args.index("--jq") + 1]], input=json.dumps(answer), text=True).returncode)
 """
+BEFORE, AFTER, LATER = "2020-01-01T00:00:00Z", "2100-01-01T00:00:00Z", "2100-01-02T00:00:00Z"
 
 pytestmark = pytest.mark.skipif(not (shutil.which("bash") and shutil.which("jq")), reason="needs bash and jq")
 
@@ -55,7 +66,7 @@ class Project:
         self.bin.mkdir()
         (self.bin / "gh").write_text(GH)
         (self.bin / "gh").chmod(0o755)
-        self.github = {"releases": [[self.last]], "titles": {}, "checks": ["success"], "broken": ""}
+        self.github = {"releases": [[self.last]], "pulls": [], "checks": ["success"], "broken": ""}
         self.work.mkdir()
         self.git("init", "-q", "-b", "main")
         self.git("config", "user.name", "Someone")
@@ -86,14 +97,20 @@ class Project:
     def change(self, **state):
         self.github = self.github | state
 
-    def merge(self, title, commit="Change something"):
+    def merge(self, title, commit="Change something", squash=False, renames=()):
         self.git("switch", "-q", "-c", "topic")
         self.git("commit", "-q", "--allow-empty", "-m", commit)
         self.git("switch", "-q", "main")
-        self.git("merge", "-q", "--no-ff", "-m", "Merge pull request #1 from someone/topic", "topic")
+        how = ["--ff-only"] if squash else ["--no-ff", "-m", "Merge pull request #1 from someone/topic"]
+        self.git("merge", "-q", *how, "topic")
         self.git("branch", "-q", "-D", "topic")
         self.git("push", "-q", "origin", "main")
-        self.change(titles=self.github["titles"] | {self.git("rev-parse", "HEAD"): title})
+        merge = self.git("rev-parse", "HEAD")
+        self.add_pull(title, merge, [merge], renames)
+
+    def add_pull(self, title, merge, commits, renames=()):
+        pull = {"title": title, "mergeCommit": {"oid": merge}, "commits": commits, "renames": renames}
+        self.change(pulls=[*self.github["pulls"], pull])
 
     def release(self):
         self.runs += 1
@@ -141,8 +158,34 @@ def test_the_biggest_change_decides_the_version(tmp_path, last, titles, version)
     assert project.tags == sorted([f"v{last}", f"v{version}"])
 
 
-def test_only_the_title_counts(project):
-    project.merge("Fix the subtitle timing", commit="feat!: a commit inside the pull request")
+@pytest.mark.parametrize("squash", [False, True])
+def test_only_the_title_counts(project, squash):
+    project.merge("Fix the subtitle timing", commit="feat!: a commit inside the pull request", squash=squash)
+    assert project.release().returncode == 0
+    assert project.released == ["v0.30.1"]
+
+
+@pytest.mark.parametrize("squash", [False, True])
+@pytest.mark.parametrize(
+    ("title", "renames", "version"),
+    [
+        ("feat!: chosen later", [(AFTER, "Fix one")], "v0.30.1"),
+        ("feat!: chosen later", [(BEFORE, "feat: first"), (AFTER, "Fix one"), (LATER, "feat: second")], "v0.30.1"),
+        ("Fix one", [(AFTER, "feat: add one")], "v0.31.0"),
+        ("feat: add one", [(BEFORE, "Fix one")], "v0.31.0"),
+        ("Fix one", [(BEFORE, "feat!: add one")], "v0.30.1"),
+    ],
+)
+def test_the_title_counts_as_it_was_when_merged(project, squash, title, renames, version):
+    project.merge(title, squash=squash, renames=renames)
+    done = project.release()
+    assert done.returncode == 0, done.stderr
+    assert project.released == [version]
+
+
+def test_another_pull_request_with_the_same_commit_doesnt_count(project):
+    project.merge("Fix one")
+    project.add_pull("feat!: not merged here", None, [project.git("rev-parse", "HEAD")])
     assert project.release().returncode == 0
     assert project.released == ["v0.30.1"]
 
@@ -193,7 +236,7 @@ def test_a_check_that_didnt_pass_stops_the_release_until_it_does(project, checks
     assert project.released == ["v0.30.1"]
 
 
-@pytest.mark.parametrize("broken", ["release view", "check-runs", "/pulls", "auth setup-git"])
+@pytest.mark.parametrize("broken", ["release view", "check-runs", "graphql", "auth setup-git"])
 def test_when_github_doesnt_answer_nothing_is_released(project, broken):
     project.merge("feat: add vertical videos")
     project.change(broken=broken)
@@ -209,6 +252,28 @@ def test_a_tag_without_a_release_gets_one_the_next_time(project):
     project.change(broken="")
     assert project.release().returncode == 0
     assert project.tags == ["v0.30.0", "v0.30.1"] and project.released == ["v0.30.1"]
+
+
+@pytest.mark.parametrize("wrong", ["parent", "files"])
+def test_a_tag_made_by_something_else_isnt_released(project, wrong):
+    if wrong == "parent":
+        project.git("switch", "-q", "--orphan", "elsewhere")
+        project.git("commit", "-q", "--allow-empty", "-m", "Elsewhere")
+    else:
+        project.merge("Fix one")
+        project.git("switch", "-q", "-c", "elsewhere")
+        (project.work / "extra.txt").write_text("extra\n")
+    manifest = project.work / "gemini-extension.json"
+    manifest.write_text('{"version": "0.30.1"}')
+    project.git("add", "-A")
+    project.git("commit", "-q", "-m", "Release 0.30.1")
+    project.git("push", "-q", "origin", "HEAD:refs/tags/v0.30.1")
+    project.git("switch", "-q", "main")
+    if wrong == "parent":
+        project.merge("Fix one")
+    done = project.release()
+    assert done.returncode == 1 and "::error::v0.30.1 already exists" in done.stdout
+    assert project.released == []
 
 
 def test_a_title_is_never_run_as_code(project):

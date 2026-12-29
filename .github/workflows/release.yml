@@ -39,9 +39,20 @@ jobs:
             echo "::error::The check job hasn't passed on the newest commit of main, so nothing was released."
             exit 1
           fi
+          query='query($owner: String!, $repo: String!, $merge: GitObjectID!, $date: DateTime!) {
+            repository(owner: $owner, name: $repo) { object(oid: $merge) { ... on Commit { oid associatedPullRequests(first: 100) { nodes {
+              title
+              mergeCommit { oid }
+              timelineItems(itemTypes: RENAMED_TITLE_EVENT, since: $date, first: 1) { nodes { ... on RenamedTitleEvent { previousTitle } } }
+            } } } } }
+          }'
+          title_when_merged='.data.repository.object | .oid as $merge | .associatedPullRequests.nodes[]
+            | select(.mergeCommit.oid == $merge) | .timelineItems.nodes[0].previousTitle // .title'
           titles=""
           for merge in $merged; do
-            titles+=$(gh api "repos/$GITHUB_REPOSITORY/commits/$merge/pulls" --jq '.[].title')$'\n'
+            date=$(git show --no-patch --format=%cI "$merge")
+            titles+=$(gh api graphql -F owner='{owner}' -F repo='{repo}' -f merge="$merge" -f date="$date" \
+              -f query="$query" --jq "$title_when_merged")$'\n'
           done
           IFS=. read -r major minor patch <<< "${last#v}"
           if grep -qE '^[a-z]+(\([^)]*\))?!: ' <<< "$titles"; then
@@ -61,6 +72,13 @@ jobs:
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             git commit --quiet --message "Release $version" gemini-extension.json
             git push --quiet origin "HEAD:refs/tags/$tag"
+          else
+            parent=$(git rev-parse "refs/tags/$tag^")
+            changed=$(git diff --name-only "$parent" "refs/tags/$tag")
+            if ! grep -qxF "$parent" <<< "$merged" || [ "$changed" != gemini-extension.json ]; then
+              echo "::error::$tag already exists, but this workflow didn't make it, so nothing was released."
+              exit 1
+            fi
           fi
           gh release create "$tag" --verify-tag --title "$tag" --generate-notes --notes-start-tag "$last"
           echo "### Released $tag" >> "$GITHUB_STEP_SUMMARY"

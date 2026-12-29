@@ -59,7 +59,7 @@ The skills in `skills/` ship to each agent through its own manifest:
 
 ## Releases
 
-Every night, `.github/workflows/release.yml` releases what was merged since the last version. The titles of the merged pull requests decide the number, and the biggest change counts:
+Every night, `.github/workflows/release.yml` releases what was merged since the last version. The titles of the pull requests, as they were when merged, decide the number, and the biggest change counts:
 
 | Title | Version |
 |---|---|
@@ -68,6 +68,7 @@ Every night, `.github/workflows/release.yml` releases what was merged since the 
 | `Fix the subtitle timing`, or anything else | patch |
 
 - **Nothing to edit:** the number is written only into the tagged copy, so `gemini-extension.json` always says `0.0.0` on `main`.
+- **Claude Code and Codex don't wait for a release:** their manifests have no version, so they update to the newest commit on `main`.
 - **To release straight away,** run `gh workflow run release.yml`.
 - **If the checks failed on `main`,** nothing is released, and the next night tries again.
 - **After 60 days without activity,** GitHub switches the schedule off. Switch it on again under Actions → Release.
