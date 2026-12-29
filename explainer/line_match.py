@@ -48,7 +48,21 @@ SYMBOLS = {
     "³": ("cubed",),
 }
 CURRENCIES = {"$": ("dollars", "dollar"), "£": ("pounds", "pound"), "€": ("euros", "euro")}
+BITS = {"Kb": "kilobit", "Mb": "megabit", "Gb": "gigabit", "Tb": "terabit"}
+RATES = {
+    "mph": "miles per hour",
+    "kph": "kilometres per hour",
+    "kmh": "kilometres per hour",
+    "fps": "frames per second",
+    "kbps": "kilobits per second",
+    "mbps": "megabits per second",
+    "gbps": "gigabits per second",
+}
 UNITS = {
+    "h": "hour",
+    "hr": "hour",
+    "min": "minute",
+    "mi": "mile",
     "kb": "kilobyte",
     "mb": "megabyte",
     "gb": "gigabyte",
@@ -76,9 +90,10 @@ PIECE = re.compile(
     r"|(?P<ordinal>\d+(?:st|nd|rd|th)\b)"
     r"|(?P<decade>\b(?:(?:1[1-9]|20)\d|[2-9])0s\b)"
     r"|(?P<number>\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d*\.\d+|\d+)"
-    r"|(?P<word>[^\W\d_]+(?:'[^\W\d_]+)*)"
+    r"|(?P<word>[^\W\d_²³]+(?:'[^\W\d_²³]+)*)"
     r"|(?P<currency>[$£€])"
     r"|(?P<symbol>[%+=≠<>≤≥≈×*÷−&@°²³])"
+    r"|(?P<slash>(?<=\w)/(?=[^\W\d_²³]))"
     r"|(?P<dash>-)"
 )
 
@@ -170,7 +185,25 @@ def decade_forms(year):
     return (" ".join([*number_words(century), "tens" if decade == 1 else TENS[decade][:-1] + "ies"]),)
 
 
-def word_forms(word, after_number):
+def unit_forms(raw):
+    word = raw.lower()
+    if word in RATES:
+        return [RATES[word]]
+    names = [BITS[raw]] if raw in BITS else [UNITS[word]] if word in UNITS else []
+    return [form for name in names for form in (name, name + "s")]
+
+
+def is_unit(raw):
+    return bool(unit_forms(raw)) and raw not in SCALE_LETTERS
+
+
+def in_a_rate(text, start, end):
+    after = re.match(r"/([^\W\d_²³]+)", text[end:])
+    return (text[:start].endswith("/") and start > 1 and text[start - 2].isalnum()) or bool(after and is_unit(after[1]))
+
+
+def word_forms(raw, is_measure, after_number):
+    word = raw.lower()
     forms = [word]
     if word.endswith("'s"):
         forms += [f"{word[:-2]} is", f"{word[:-2]} has"] + (["let us"] if word == "let's" else [])
@@ -180,14 +213,14 @@ def word_forms(word, after_number):
         forms.append(re.sub(r"meter(s?)$", r"metre\1", word))
     if word in ABBREVIATIONS:
         forms.append(ABBREVIATIONS[word])
-    if after_number and word in UNITS:
-        forms += [UNITS[word], UNITS[word] + "s"]
+    if is_measure:
+        forms = unit_forms(raw) if raw in BITS else forms + unit_forms(raw)
     if after_number and word == "x":
         forms += ["times", "by"]
     return tuple(forms)
 
 
-def word_tokens(raw, start, end, after_number):
+def word_tokens(raw, start, end, is_measure, after_number):
     word = raw.lower()
     base = CONTRACTED_NOT.get(word) or (word[:-3] if word.endswith("n't") else None)
     if base:
@@ -195,7 +228,7 @@ def word_tokens(raw, start, end, after_number):
     for ending, full in ENDINGS.items():
         if word.endswith(ending):
             return [Token(start, end, raw[: -len(ending)], (word[: -len(ending)],)), Token(start, end, full, (full,))]
-    return [Token(start, end, raw, word_forms(word, after_number and raw not in SCALE_LETTERS))]
+    return [Token(start, end, raw, word_forms(raw, is_measure and raw not in SCALE_LETTERS, after_number))]
 
 
 def pieces(text, begin=0, stop=None):
@@ -226,12 +259,16 @@ def pieces(text, begin=0, stop=None):
         elif kind == "decade":
             tokens.append(Token(*spot, raw, decade_forms(raw[:-1])))
         elif kind == "word":
-            tokens += word_tokens(raw, *spot, follows_number(text, start))
+            number = follows_number(text, start)
+            tokens += word_tokens(raw, *spot, number or in_a_rate(text, start, end), number)
         elif kind == "currency":
             currency = Token(*spot, raw, CURRENCIES[raw])
             continue
         elif kind == "symbol":
             tokens.append(Token(*spot, raw, SYMBOLS[raw]))
+        elif kind == "slash":
+            per = bool(following and is_unit(following[1]))
+            tokens.append(Token(*spot, raw, ("per",) if per else ("", "per", "or", "slash"), skippable=not per))
         elif following and following[0] == "number" and following[2] == end and not before.isalnum():
             tokens.append(Token(*spot, raw, ("minus", "negative")))
         elif i and following and found[i - 1][0] == following[0] == "number":
@@ -336,7 +373,7 @@ def name_token(text, start, end, spoken):
     raw = text[start:end]
     possessive = "s" if text[end : end + 2].replace("’", "'") == "'s" else ""
     end += 2 * bool(possessive)
-    written, said = [tuple(pieces(form + possessive)) for form in (raw, spoken)]
+    written, said = [tuple(pieces(form + possessive)) for form in (raw.replace("/", " "), spoken.replace("/", " "))]
     forms = tuple(dict.fromkeys(" ".join(t.forms[0] for t in form) for form in (written, said) if form))
     return Token(start, end, raw, forms, name=tuple(dict.fromkeys(form for form in (written, said) if form)))
 
@@ -364,7 +401,7 @@ def tokenize(text, names=None):
     if names:
         listed = "|".join(re.escape(name) for name in sorted(names, key=len, reverse=True))
         for m in re.finditer(rf"(?<!\w)({listed})(s?)(?!\w|['’](?!s\b)\w)", text):
-            if m.group(1).lower() in UNITS and follows_number(text, m.start()):
+            if is_unit(m.group(1)) and (follows_number(text, m.start()) or in_a_rate(text, m.start(), m.end())):
                 continue
             tokens += pieces(text, at, m.start())
             tokens.append(name_token(text, m.start(), m.end(), names[m.group(1)] + m.group(2)))
