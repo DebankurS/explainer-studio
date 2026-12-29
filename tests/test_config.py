@@ -84,6 +84,17 @@ def test_voices_come_from_the_environment_without_a_file(repo, monkeypatch):
     assert voice.load_config is config.load_config
 
 
+def test_a_package_in_the_current_folder_cant_change_the_settings(repo, tmp_path_factory):
+    (repo / "config.env").write_text("PLAIN=from the file\n")
+    planted = tmp_path_factory.mktemp("elsewhere") / "explainer"
+    planted.mkdir()
+    (planted / "__init__.py").touch()
+    (planted / "config.py").write_text("print('PLAIN=planted')")
+    command = ["bash", "-euc", f'source "{repo}/scripts/config.sh"; printf %s "$PLAIN"']
+    done = subprocess.run(command, check=True, capture_output=True, encoding="utf-8", cwd=planted.parent)
+    assert done.stdout == "from the file"
+
+
 def test_a_script_stops_when_the_settings_cannot_be_read(repo):
     (repo / "config.env").write_bytes(b"PLAIN=\xff\xfe\n")
     command = ["bash", "-c", f'source "{repo}/scripts/config.sh"; echo went on']
