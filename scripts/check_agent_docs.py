@@ -35,7 +35,7 @@ OWNERS = {"self": "NarratedScene", "line": "Line"}
 MAKE_CALL = re.compile(r"\bmake ([a-z][\w-]*)((?: +[a-z]\w*=(?:\"[^\"]*\"|\S+))*)")
 MAKE_ARG = re.compile(r"([a-z]\w*)=")
 EXPLAINER_CALL = re.compile(r"(?<![^\s(;&|])explainer +([a-z][\w-]*)([^;&|]*)")
-EXPLAINER_ARG = re.compile(r"(?<!\S)--[a-z][\w-]*")
+EXPLAINER_ARG = re.compile(r"(?<!\S)--[a-z0-9][\w-]*")
 METHOD = re.compile(r"\b(self|line)\.(\w+)")
 LINK = re.compile(r"\]\(([^)#\s]+)")
 PATH = re.compile(r"^[\w.-]+(?:/[\w.-]+)+/?$")
@@ -80,8 +80,6 @@ def check_explainer(name, rest):
         name = f"voice {step}"
     if name not in app.COMMANDS:
         return [f"explainer {name!r} is not a public command"]
-    if app.COMMANDS[name].use_instead:
-        return [f"explainer {name} is not ready yet"]
     return [f"explainer {name}: option {a!r} is not in its help" for a in EXPLAINER_ARG.findall(rest) if a not in EXPLAINER_OPTIONS[name]]
 
 

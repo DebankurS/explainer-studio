@@ -82,11 +82,11 @@ def format_args(video, fmt="landscape", quality="1080"):
     }
 
 
-def other_outputs(video, fmt, quality):
+def other_outputs(video, fmt, quality, own="landscape"):
     lines = []
     for other_format, other_quality in SIZES:
         if (other_format, other_quality) != (fmt, quality):
-            options = [f"format={other_format}"] * (other_format != "landscape") + [f"quality={other_quality}"] * (other_quality != "1080")
+            options = [f"format={other_format}"] * (other_format != own) + [f"quality={other_quality}"] * (other_quality != "1080")
             lines.append((f"{output_name(video, other_format, other_quality)}.mp4", " ".join([f"make render video={video}", *options])))
     return lines
 

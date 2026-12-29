@@ -79,6 +79,6 @@ class Stopwatch:
     def for_compute_sh(self, lines):
         return {"EXPLAINER_TIMINGS": str(self.path), "TIMINGS_LINES": str(lines), "TIMINGS_ATTEMPT": str(self.attempt)}
 
-    def finish(self, work, video, status, engine, compute):
-        report(self.path, work, video, "narrate", status, time.monotonic() - self.start, engine, compute)
+    def finish(self, work, video, status, engine, compute, kind="narrate"):
+        report(self.path, work, video, kind, status, time.monotonic() - self.start, engine, compute)
         self.path.unlink()

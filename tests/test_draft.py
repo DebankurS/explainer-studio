@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 import soundfile as sf
 
-from explainer import app, render_check
+from explainer import app
 from explainer import draft as module
 from explainer import new as starting
 from explainer import video as shared
@@ -41,6 +41,7 @@ class TopicExplained(NarratedScene):
 @pytest.fixture
 def repo(tmp_path, monkeypatch):
     monkeypatch.setattr(module, "ROOT", tmp_path)
+    monkeypatch.setattr(shared.config, "ROOT", tmp_path)
     monkeypatch.setattr(shared.config, "WORK", tmp_path / ".work")
     monkeypatch.setattr(module, "VOICES", (MINE, PUBLISH))
     (tmp_path / ".work").mkdir()
@@ -80,10 +81,10 @@ def remotion(repo, tool, monkeypatch):
     work.mkdir()
     (work / "package.json").write_text("{}")
     (work / "script.md").write_text(SCRIPT)
-    cli = repo / module.REMOTION_CLI
+    cli = repo / shared.REMOTION_CLI
     cli.parent.mkdir(parents=True)
     cli.touch()
-    monkeypatch.setattr(module.shutil, "which", lambda name: f"/bin/{name}")
+    monkeypatch.setattr(shared.shutil, "which", lambda name: f"/bin/{name}")
     return work
 
 
@@ -153,14 +154,6 @@ def test_a_fully_narrated_draft_says_nothing_about_estimates(remotion):
     for text in LINES:
         narrate(remotion, text, 1)
     assert "estimated" not in draft("topic").message
-    assert render_check.main([str(remotion)]) == 0
-
-
-def test_a_final_render_refuses_a_drafts_estimated_lines(remotion, capsys):
-    narrate(remotion, LINES[0], 1)
-    draft("topic")
-    assert render_check.main([str(remotion)]) == 1
-    assert "2 narration lines have no checked audio" in capsys.readouterr().err
 
 
 def test_a_video_narrated_with_the_publish_voice_keeps_it(remotion):
@@ -221,7 +214,7 @@ def test_one_draft_never_mixes_voices(remotion):
 
 def test_a_remotion_draft_is_small(remotion, tool):
     draft("topic")
-    assert tool.command[:4] == ["/bin/node", str(remotion.parents[1] / module.REMOTION_CLI), "render", str(remotion / "src/index.ts")]
+    assert tool.command[:4] == ["/bin/node", str(remotion.parents[1] / shared.REMOTION_CLI), "render", str(remotion / "src/index.ts")]
     assert "--scale=0.25" in tool.command
     assert option(tool.command, "--public-dir") == str(remotion / "public")
     assert option(tool.command, "--frames") is None
@@ -250,7 +243,9 @@ def test_the_shape_comes_from_the_video_unless_asked(remotion, tool, saved, aske
     result = draft("topic", fmt=asked)
     assert json.loads(option(tool.command, "--props")) == {"format": shape}
     assert shape in result.message
-    assert ("add format=vertical to make render" in result.message) == (shape == "vertical")
+    own = (saved or {}).get("format", "landscape")
+    assert (f"The video itself is {own}." in result.message) == (shape != own)
+    assert (f"add format={shape} to make render" in result.message) == (shape != own)
     if saved:
         assert json.loads((remotion / "video.json").read_text()) == saved
 
@@ -259,9 +254,9 @@ def test_the_shape_comes_from_the_video_unless_asked(remotion, tool, saved, aske
 def test_a_video_started_as_vertical_is_drafted_vertical(repo, monkeypatch, style):
     for folder in ("templates", "explainer/fonts"):
         shutil.copytree(ROOT / folder, repo / folder, ignore=shutil.ignore_patterns("node_modules"))
-    (repo / module.REMOTION_CLI).parent.mkdir(parents=True)
-    (repo / module.REMOTION_CLI).touch()
-    monkeypatch.setattr(module.shutil, "which", lambda name: f"/bin/{name}")
+    (repo / shared.REMOTION_CLI).parent.mkdir(parents=True)
+    (repo / shared.REMOTION_CLI).touch()
+    monkeypatch.setattr(shared.shutil, "which", lambda name: f"/bin/{name}")
     monkeypatch.setattr(starting, "ROOT", repo)
     monkeypatch.setattr(starting, "WORK", repo / ".work")
     monkeypatch.setattr(starting, "install_packages", lambda folder: None)
@@ -310,12 +305,12 @@ def test_a_remotion_failure(remotion, tool):
 
 
 def test_without_node(remotion, tool, monkeypatch):
-    monkeypatch.setattr(module.shutil, "which", lambda name: None)
+    monkeypatch.setattr(shared.shutil, "which", lambda name: None)
     assert draft("topic").reason == "node_missing"
 
 
 def test_without_the_remotion_packages(remotion, tool, repo):
-    (repo / module.REMOTION_CLI).unlink()
+    (repo / shared.REMOTION_CLI).unlink()
     result = draft("topic")
     assert result.reason == "packages_missing" and "npm install" in result.next
 

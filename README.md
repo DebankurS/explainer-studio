@@ -229,9 +229,9 @@ Two more engines, **Orpheus 3B** (LoRA fine-tuning) and **Dia 1.6B** (zero-shot 
 | `make deploy-gpu` | set up or update the compute backend (`COMPUTE` in `config.env`) |
 | `make new name=<n> style=manim\|remotion\|voiceover` | scaffold a new video (without `style=`, it asks) |
 | `make draft video=<n> [from=12 to=15] [format=vertical]` | quick preview (Manim: 480p; Remotion: quarter size), of the whole video or only those narration lines, before or after narrating |
-| `make narrate video=<n> [publish=1]` | generate and verify narration (Manim) |
-| `make render video=<n> [format=vertical] [quality=4k] [where=remote] [keep=1]` | final render (Manim or Remotion) to `output/<n>.mp4`, 1920×1080 at 30 fps unless you ask for [vertical or 4K](docs/STYLES.md#vertical-and-4k), with its chapters, transcript and subtitles next to it, here or on the GPU host; then deletes `.work/<n>/` unless `keep=1` |
-| `make finish video="<n> <n>" [format=vertical] [quality=4k] [where=remote] [fresh=1] [keep=1]` | narrate, verify and render several videos in one go, with progress, timings and a log per video (`.work/<n>/finish.log`, kept when a video fails); keeps `.work/<n>/` when lines may not sound right |
+| `make narrate video=<n> [publish=1]` | generate and verify narration, in any style |
+| `make render video=<n> [format=vertical] [quality=4k] [where=remote] [keep=1]` | final render to `output/<n>.mp4` (a voice-over: to `output/<n>/`), 1920×1080 at 30 fps unless the video was started as vertical or you ask for [vertical or 4K](docs/STYLES.md#vertical-and-4k), with its chapters, transcript and subtitles next to it, here or on the GPU host; then deletes `.work/<n>/` unless `keep=1` |
+| `make finish video="<n> <n>" [format=vertical] [quality=4k] [where=remote] [publish=1] [fresh=1] [keep=1]` | narrate, verify and render several videos in one go, with progress, timings and a log per video (`.work/<n>/finish.log`, kept when a video fails); keeps `.work/<n>/` when lines may not sound right, until you run `make render` |
 | `make studio video=<n>` | live Remotion Studio preview, before or after narrating |
 | `make sheet video=<n> [every=5]` | contact sheets of the newest render or draft (in `.work/<n>/sheets/`, or a temporary folder once the working files are gone), plus its duration and audio |
 | `make migrate [video=<n>]` | move videos from the older `videos/` and `build/` folders into `.work/` and `output/`; narration that has no record of being checked is made again the next time you narrate |
@@ -259,6 +259,7 @@ explainer/          the Python package
   new.py            starts a video, for `make new`
   draft.py          previews for `make draft` and `make studio`
   narrate.py        narration for `make narrate`, `voiceover`, `names` and `redo`
+  render.py         final results for `make render` and `make finish`, and the cleanup after them
   video.py          a video's folder, style and scene, for the commands above
   sheet.py          contact sheets for `make sheet`
   setup.py          downloads the models for `make models`, and checks what this computer has
@@ -266,7 +267,7 @@ explainer/          the Python package
   worker.py         runs scripts/compute.sh, for `make deploy-gpu`
   voice_model.py    recording, training and scoring a voice, for `make record`, `make train` and the others
   app.py, result.py the `explainer` command that the Makefile calls, and what it returns
-  cli.py            its internal steps, such as `explainer assemble`
+  cli.py            its internal step for scripts/compute.sh
 launcher/           the shortcut itself: runs `explainer` inside a copy of this repo
 .work/              hidden working folder per video while you make it: script, scene code, narration, drafts, logs (git-ignored)
 output/             finished videos, <name>.mp4, and voice-over tracks, <name>/ (git-ignored)
@@ -274,7 +275,7 @@ examples/           reference sources; copy one into .work/ to build it
   attention/        transformer attention (Manim)
   hello_voiceover/  script → voice-over track
 templates/          starters used by `make new`
-scripts/            compute.sh (GPU job dispatcher), cleanup.sh, migrate.sh
+scripts/            compute.sh (GPU job dispatcher), migrate.sh
 voice_kit/          recording sessions, clip processing, training and narration scripts
 gpu/                uv environments for the GPU host (F5-TTS, Chatterbox, Orpheus, Dia)
 docs/               STYLES.md, TECH_NOTES.md, assets

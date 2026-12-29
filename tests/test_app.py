@@ -181,19 +181,6 @@ def test_a_crash_is_still_one_result(capsys, sheet, error, reason):
     assert ("boom" in err) == (reason == "unexpected_error")
 
 
-@pytest.mark.parametrize(
-    ("argv", "target"),
-    [
-        (["finish", "one", "two"], 'make finish video="one two"'),
-        (["finish"], "make finish video=<name>"),
-    ],
-)
-def test_commands_that_are_not_ready_name_the_make_target(capsys, argv, target):
-    code, out, _ = run(capsys, *argv, "--json")
-    result = json.loads(out)
-    assert (code, result["reason"], result["next"]) == (1, "not_ready", target)
-
-
 def test_internal_steps_still_work(capsys):
     assert run(capsys, "format-args", "topic", "--format", "vertical")[1].startswith("name=topic.vertical ")
 

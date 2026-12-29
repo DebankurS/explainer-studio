@@ -2,27 +2,14 @@ SHELL := /bin/bash
 ifeq ($(shell command -v uv),)
 $(error uv is required: https://docs.astral.sh/uv/getting-started/installation/)
 endif
-TEX := PATH="/Library/TeX/texbin:$$PATH"
-FINAL := EXPLAINER_FINAL_RENDER=1
 WORK = .work/$(video)
-SCENE_FILE = $(WORK)/$(video).py
-SCENE_CLASS = $(shell sed -n 's/^class \([A-Za-z0-9_]*\)(NarratedScene).*/\1/p' $(SCENE_FILE) 2>/dev/null | head -1)
-COMPUTE_SH = scripts/compute.sh
 IS_REMOTION = $(wildcard $(WORK)/package.json)
 IS_VOICEOVER = $(if $(IS_REMOTION),,$(wildcard $(WORK)/script.md))
 FINISHING = $(if $(IS_VOICEOVER), --finishing)
-ASSEMBLE = uv run explainer assemble $(WORK)/script.md
-MEDIA_DIR = --media_dir media
-REMOTION_ENTRY = $(WORK)/src/index.ts
-REMOTION_FLAGS = --config=$(WORK)/remotion.config.ts --public-dir=$(WORK)/public
 NEED_WORK = @[ -d "$(WORK)" ] || { if [ -d videos/$(video) ]; then echo "videos/$(video) is in the old layout: run make migrate"; else echo "no such video: $(WORK)/ (a finished video keeps only its output; make it again, and render with keep=1 to keep the working files)"; fi; exit 1; }
-CHECK_FORMAT = $(if $(fps),$(error fps=$(fps): every video is 30 fps; the choices are format=landscape|vertical and quality=1080|4k))
-FORMAT_ARGS = $(CHECK_FORMAT)$(eval FORMAT_ARGS := $$(shell uv run explainer format-args "$(video)" --format "$(or $(format),landscape)" --quality "$(or $(quality),1080)"))$(or $(FORMAT_ARGS),$(error stopped before rendering))
-format_arg = $(patsubst $(1)=%,%,$(filter $(1)=%,$(FORMAT_ARGS)))
-RESULT = output/$(call format_arg,name).mp4
-MANIM_SIZE = -r $(call format_arg,size) --frame_rate $(call format_arg,fps)
-REMOTION_PROPS = --props='$(call format_arg,props)'
-CLEANUP = $(if $(keep),@echo "kept $(WORK)/ (keep=1)",@scripts/cleanup.sh $(video) $(1))
+KEEP = $(if $(keep), --keep)
+CHECK_FORMAT = $(if $(fps),$(error fps=$(fps): every video is 30 fps; the choices are format=landscape|vertical and quality=1080|4k))$(if $(filter-out landscape vertical,$(format)),$(error format=$(format): expected landscape or vertical))$(if $(filter-out 1080 4k,$(quality)),$(error quality=$(quality): expected 1080 or 4k))$(if $(filter-out local remote,$(where)),$(error where=$(where): expected local or remote))
+RESULT_OPTIONS = $(CHECK_FORMAT)$(if $(format), --$(format))$(if $(filter 4k,$(quality)), --4k)$(if $(filter remote,$(where)), --remote)$(KEEP)
 export PYTHONDONTWRITEBYTECODE := 1
 NEED_VERSION = @[ -n "$(version)" ] || { echo "usage: make $@ version=v2 ..."; exit 1; }
 
@@ -56,7 +43,7 @@ help:
 	@echo "  make studio video=<name>           live preview (long-running)"
 	@echo "  make draft video=<name> | make render video=<name>   with the same options as Manim"
 	@echo "Batch"
-	@echo "  make finish video=\"<name> <name>\" [format=vertical] [quality=4k] [where=remote] [fresh=1] [keep=1]   narrate, verify and render each, with progress and a log per video"
+	@echo "  make finish video=\"<name> <name>\" [format=vertical] [quality=4k] [where=remote] [publish=1] [fresh=1] [keep=1]   narrate, verify and render each, with progress and a log per video"
 	@echo "Layout"
 	@echo "  make migrate [video=<name>]        move videos from videos/ and build/ into .work/ and output/ (their narration is made again the next time you narrate)"
 	@echo "Checking"
@@ -93,13 +80,12 @@ draft:
 	@[ -n "$(video)" ] || { echo "usage: make draft video=<name> [format=landscape|vertical] [from=<line>] [to=<line>]"; exit 1; }
 	$(NEED_WORK)
 	$(if $(to),$(if $(from),,$(error to= needs from=: from=<line> drafts one line, from=<line> to=<line> a range)))
-	$(if $(FORMAT_ARGS),$(if $(quality),@echo "note: quality=$(quality) only changes make render; drafts are always small",))
+	$(CHECK_FORMAT)$(if $(quality),@echo "note: quality=$(quality) only changes make render; drafts are always small",)
 	uv run explainer draft $(video) $(if $(from),--lines="$(from)$(if $(to),-$(to),)",) $(if $(format),--$(format),)
 
 narrate:
 	@[ -n "$(video)" ] || { echo "usage: make narrate video=<name> [publish=1] [fresh=1]"; exit 1; }
 	$(NEED_WORK)
-	@[ -z "$(IS_REMOTION)$(wildcard $(WORK)/script.md)" ] || { echo "$(WORK) is narrated from script.md: use make voiceover video=$(video)"; exit 1; }
 	uv run explainer narrate $(video)$(if $(publish), --publish)$(if $(fresh), --fresh)
 
 names:
@@ -109,27 +95,8 @@ names:
 
 render:
 	@[ -n "$(video)" ] || { echo "usage: make render video=<name> [format=landscape|vertical] [quality=1080|4k] [where=local|remote] [keep=1]"; exit 1; }
-	@case "$(or $(where),local)" in local|remote) ;; *) echo "where=$(where): expected local or remote"; exit 1;; esac
 	$(NEED_WORK)
-	@[ -n "$(IS_REMOTION)" ] || [ ! -f $(WORK)/script.md ] || { echo "$(WORK) is a voice-over: use make voiceover video=$(video)"; exit 1; }
-	$(if $(FORMAT_ARGS),)
-	$(if $(IS_REMOTION),@uv run python -m explainer.render_check $(WORK),)
-ifeq ($(where),remote)
-ifeq ($(IS_REMOTION),)
-	cd $(WORK) && $(FINAL) $(TEX) uv run manim --dry_run --progress_bar none $(MANIM_SIZE) $(MEDIA_DIR) $(video).py $(SCENE_CLASS) > /dev/null
-endif
-	scripts/timed.sh $(video) render -- $(COMPUTE_SH) render $(video) "$(SCENE_CLASS)" $(or $(format),landscape) $(or $(quality),1080)
-else ifneq ($(IS_REMOTION),)
-	@mkdir -p output
-	scripts/timed.sh $(video) render -- npx remotion render $(REMOTION_ENTRY) Video $(RESULT) $(REMOTION_FLAGS) $(REMOTION_PROPS) $(if $(filter-out 1,$(call format_arg,scale)),--scale=$(call format_arg,scale),) --log=error
-	@echo "video: $(RESULT)"
-else
-	scripts/timed.sh $(video) render -- bash -c 'cd $(WORK) && $(FINAL) $(TEX) uv run manim $(MANIM_SIZE) $(MEDIA_DIR) $(video).py $(SCENE_CLASS)'
-	@mkdir -p output && mv $(WORK)/media/videos/$(video)/$(call format_arg,media)/$(SCENE_CLASS).mp4 $(RESULT)
-	@echo "video: $(RESULT)"
-endif
-	uv run explainer finalize $(video) $(RESULT) --format $(or $(format),landscape) --quality $(or $(quality),1080) $(if $(keep),--kept,)
-	$(call CLEANUP,$(RESULT))
+	uv run explainer render $(video)$(RESULT_OPTIONS)
 
 studio:
 	@[ -n "$(video)" ] || { echo "usage: make studio video=<name>"; exit 1; }
@@ -145,10 +112,7 @@ voiceover:
 	$(NEED_WORK)
 	@[ -f $(WORK)/script.md ] || { echo "$(WORK) has no script.md: use make narrate video=$(video)"; exit 1; }
 	uv run explainer narrate $(video)$(if $(publish), --publish)$(if $(fresh), --fresh)$(FINISHING)
-ifneq ($(IS_VOICEOVER),)
-	$(ASSEMBLE)
-	$(if $(keep),$(call CLEANUP),@if [ -f $(WORK)/voice/delivery.json ]; then echo "kept $(WORK)/, because some lines may not sound right; when you are happy with them, run make voiceover video=$(video) to finish and delete it"; else scripts/cleanup.sh $(video); fi)
-endif
+	$(if $(IS_VOICEOVER),$(if $(keep),uv run explainer render $(video) --keep,@if [ -f $(WORK)/voice/delivery.json ]; then uv run explainer render $(video) --keep && echo "kept $(WORK)/, because some lines may not sound right; when you are happy with them, run make voiceover video=$(video) to finish and delete it"; else uv run explainer render $(video); fi))
 
 voice-process:
 	uv run explainer voice process$(if $(fresh), --fresh)
@@ -179,8 +143,8 @@ train-eval:
 	uv run explainer voice eval "$(version)" --checkpoints $(ckpts)$(if $(refs), --refs "$(refs)")
 
 finish:
-	@[ -n "$(video)" ] || { echo "usage: make finish video=\"<name> <name> ...\" [format=landscape|vertical] [quality=1080|4k] [where=remote] [fresh=1] [keep=1]"; exit 1; }
-	@$(CHECK_FORMAT)WHERE=$(where) FORMAT=$(format) QUALITY=$(quality) FRESH=$(fresh) KEEP=$(keep) scripts/finish.sh $(video)
+	@[ -n "$(video)" ] || { echo "usage: make finish video=\"<name> <name> ...\" [format=landscape|vertical] [quality=1080|4k] [where=remote] [publish=1] [fresh=1] [keep=1]"; exit 1; }
+	uv run explainer finish $(video)$(RESULT_OPTIONS)$(if $(publish), --publish)$(if $(fresh), --fresh) --mixed
 
 migrate:
 	scripts/migrate.sh $(video)
@@ -189,7 +153,7 @@ redo:
 	@[ -n "$(video)" ] && [ -n "$(match)" ] || { echo "usage: make redo video=<name> match=\"<phrase>\" [publish=1]"; exit 1; }
 	$(NEED_WORK)
 	uv run explainer redo $(video) "$(match)"$(if $(publish), --publish)$(FINISHING)
-	$(if $(IS_VOICEOVER),$(ASSEMBLE))
+	$(if $(IS_VOICEOVER),uv run explainer render $(video) --keep)
 
 session:
 	@[ -n "$(name)" ] || { echo "usage: make session name=02_general [packs=\"core conversational numbers\"] [talk=4] [prompts=\"story explain\"]"; exit 1; }

@@ -19,7 +19,7 @@ The voice pipeline doesn't care how the visuals are made. Every style produces n
 | `.work/<name>/` | hidden working files while you make a video: what you write (`baseline.md` and `narration.md` when an agent plans the video, `script.md`, the Manim scene `.py`, Remotion's `src/`, `package.json` and config) and what's generated along the way (narration in `voice/`, word timings, Manim's `media/`, drafts, contact sheets in `sheets/`, `finish.log`, `timings.jsonl`, Remotion's `public/`) | no |
 | `output/` | finished results only: `<name>.mp4` (or `.vertical.mp4`, `.4k.mp4`, `.vertical.4k.mp4`) with its `.chapters.txt`, `.transcript.txt` and `.srt`, or `<name>/` for a voice-over | no |
 
-A video's working files are temporary. When its final render succeeds (`make render`, `make voiceover` for a voice-over video, or `make finish`), `.work/<name>/` is deleted (unless `make voiceover` or `make finish` listed lines that may not sound right) and only the result in `output/` remains, so changing a finished video means making it again. Add `keep=1` to keep the working files while you're still iterating; a failed render deletes nothing. Drafts, `make narrate`, `make studio` and a Remotion video's `make voiceover` never delete anything.
+A video's working files are temporary. When its final render succeeds (`make render`, `make voiceover` for a voice-over video, or `make finish`), `.work/<name>/` is deleted (unless `make voiceover` or `make finish` listed lines that may not sound right; then it stays until you run `make render`) and only the result in `output/` remains, so changing a finished video means making it again. Add `keep=1` to keep the working files while you're still iterating; a failed render deletes nothing. Drafts, `make narrate`, `make studio` and a Remotion video's `make voiceover` never delete anything.
 
 Narration in `.work/<name>/voice/` is the one expensive thing to regenerate. Remotion videos share one `node_modules/` at the repo root (an npm workspace over `.work/*`). Videos in the older `videos/` and `build/` folders move over with `make migrate`, which moves their files; narration from those versions has no record of being checked, so it's generated again the next time you narrate.
 
@@ -114,7 +114,7 @@ For a vertical or 4K video the mp4's whole base name is kept, such as `output/my
 
 ## Vertical and 4K
 
-`make draft`, `make render` and `make finish` take `format=landscape|vertical`, and `make render` and `make finish` also take `quality=1080|4k`, for Manim and Remotion, locally and with `where=remote`. Every video is 30 fps.
+`make draft`, `make render` and `make finish` take `format=landscape|vertical`, and `make render` and `make finish` also take `quality=1080|4k`, for Manim and Remotion, locally and with `where=remote`. Every video is 30 fps. Without `format=`, a video gets the shape saved as `format` in its `.work/my_topic/video.json`, or landscape when nothing is saved, as in the table.
 
 | Options | Size | Output |
 |---|---|---|

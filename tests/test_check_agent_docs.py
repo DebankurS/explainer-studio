@@ -24,6 +24,7 @@ def problems(text, in_fence=False):
         "Run `explainer voice train <version> --epochs 5`, then `explainer voice status`.",
         "`explainer voice --help`",
         "`explainer setup --gpu`",
+        "`explainer finish <topic> --4k`",
     ],
 )
 def test_real_commands_pass(text):
@@ -35,7 +36,7 @@ def test_real_commands_pass(text):
     [
         ("`explainer bogus x`", "'bogus'"),
         ("`explainer collect x`", "'collect'"),
-        ("`explainer finish x`", "not ready"),
+        ("`explainer render x --8k`", "'--8k'"),
         ("`explainer sheet x --bogus`", "'--bogus'"),
         ("`explainer voice bogus`", "'voice bogus'"),
         ("`explainer voice status --epochs 5`", "'--epochs'"),

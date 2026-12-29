@@ -109,9 +109,32 @@ def failed_keys(said):
         raise Failed("not_narrated", f"The check of the audio gave no result: {last_line(said)}", TRY_AGAIN) from None
 
 
+def script_lines(video, work, voice):
+    script = work / "script.md"
+    try:
+        voice_item(voice)
+    except (ValueError, IndexError):
+        fix = "correct EXPLAINER_VOICE or EXPLAINER_PUBLISH_VOICE in config.env, then run the command again"
+        raise Failed("bad_voice", f"{voice!r} isn't a voice.", fix) from None
+    texts = [entry["text"] for entry in parse_script(script) if "text" in entry] if script.is_file() else []
+    if not texts:
+        fix = f"write .work/{video}/script.md, one paragraph for each line, then run the command again"
+        raise Failed("no_lines", f"{video} has no lines to narrate yet.", fix)
+    return [{"index": number, "text": text, "voice": voice} for number, text in enumerate(texts, 1)]
+
+
+def build_track(work, folder, voice, fonts=False):
+    _, _, seconds = assemble(work / "script.md", voice, work / "voice", folder)
+    if fonts:
+        (folder / "fonts").mkdir(exist_ok=True)
+        for font in (config.ROOT / "explainer/fonts").glob("*.[ot]tf"):
+            shutil.copy(font, folder / "fonts")
+    return seconds
+
+
 class Narration:
-    def __init__(self, video, publish=False, fresh=False, finishing=False):
-        self.video, self.fresh, self.finishing = video, fresh, finishing
+    def __init__(self, video, publish=False, fresh=False, finishing=False, keep_warnings=False):
+        self.video, self.fresh, self.finishing, self.keep_warnings = video, fresh, finishing, keep_warnings
         self.work, self.style = open_video(video)
         self.voice = VOICE_PUBLISH if publish else saved_voice(self.work)
         self.voice_dir = self.work / "voice"
@@ -121,7 +144,7 @@ class Narration:
         self.engine = self.compute = ""
         self.notes_are_current = False
         self.generated, self.new, self.takes, self.numbers = False, set(), [], {}
-        self.command = f"make {'narrate' if self.style == 'manim' else 'voiceover'} video={video}"
+        self.command = f"make narrate video={video}"
 
     def lines(self):
         if self.style == "manim":
@@ -131,17 +154,7 @@ class Narration:
             if code or lines is None:
                 raise Failed("scene_failed", f"Manim couldn't run the scene of {self.video}. Its error is above.", TRY_AGAIN)
             return lines
-        voice, script = self.voice or VOICE_MINE, self.work / "script.md"
-        try:
-            voice_item(voice)
-        except (ValueError, IndexError):
-            fix = "correct EXPLAINER_VOICE or EXPLAINER_PUBLISH_VOICE in config.env, then run the command again"
-            raise Failed("bad_voice", f"{voice!r} isn't a voice.", fix) from None
-        texts = [entry["text"] for entry in parse_script(script) if "text" in entry] if script.is_file() else []
-        if not texts:
-            fix = f"write .work/{self.video}/script.md, one paragraph for each line, then run the command again"
-            raise Failed("no_lines", f"{self.video} has no lines to narrate yet.", fix)
-        return [{"index": number, "text": text, "voice": voice} for number, text in enumerate(texts, 1)]
+        return script_lines(self.video, self.work, self.voice or VOICE_MINE)
 
     def check_voice(self, lines):
         others = [{"line": line["index"], "voice": line["voice"]} for line in lines if self.voice and line["voice"] != self.voice]
@@ -273,16 +286,12 @@ class Narration:
         )
         return Failed("lines_failed", message, f"reword {'those lines' if many else 'that line'}, then run: {self.command}", wrong)
 
-    def build_track(self):
+    def track(self):
         folder = self.work / ("public" if self.style == "remotion" else "track")
         try:
-            assemble(self.work / "script.md", self.voice or VOICE_MINE, self.voice_dir, folder)
+            build_track(self.work, folder, self.voice or VOICE_MINE, fonts=self.style == "remotion")
         except FileNotFoundError as error:
             raise Failed("script_changed", f"script.md changed while it was narrated. {error}", self.command) from None
-        if self.style == "remotion":
-            (folder / "fonts").mkdir(exist_ok=True)
-            for font in (config.ROOT / "explainer/fonts").glob("*.[ot]tf"):
-                shutil.copy(font, folder / "fonts")
         return [str(folder / name) for name in ("voiceover.wav", "timeline.json", "subtitles.srt", "captions.json")]
 
     def run(self, phrase=None):
@@ -304,7 +313,7 @@ class Narration:
             if self.takes:
                 save_takes(self.voice_dir, before)
             raise
-        forget_old_notes(self.voice_dir, {item["key"] for item in every_item}, accepted=not items)
+        forget_old_notes(self.voice_dir, {item["key"] for item in every_item}, accepted=not items and not self.keep_warnings)
         self.notes_are_current = True
         if self.voice and self.voice != saved_voice(self.work):
             save_voice(self.work, self.voice)
@@ -319,7 +328,7 @@ class Narration:
         if self.style == "manim":
             return lines, []
         with self.watch.stage("assemble"):
-            return lines, self.build_track()
+            return lines, self.track()
 
     def finish(self, status):
         if self.notes_are_current and delivery_path(self.voice_dir).exists():
@@ -336,7 +345,7 @@ class Narration:
         if self.finishing:
             return None
         if self.style == "voiceover":
-            return f"listen to the track, then run: make voiceover video={self.video} (it writes output/{self.video}/)"
+            return f"listen to the track, then run: make render video={self.video} (it writes output/{self.video}/)"
         return f"make render video={self.video}"
 
     def message(self, lines):
@@ -385,8 +394,8 @@ def speak(command, video, phrase=None, **options):
     return job.with_warnings(result)
 
 
-def narrate(video, publish=False, fresh=False, finishing=False):
-    return speak("narrate", video, publish=publish, fresh=fresh, finishing=finishing)
+def narrate(video, publish=False, fresh=False, finishing=False, keep_warnings=False):
+    return speak("narrate", video, publish=publish, fresh=fresh, finishing=finishing, keep_warnings=keep_warnings)
 
 
 def redo(video, phrase, publish=False, finishing=False):
