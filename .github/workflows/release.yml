@@ -1,0 +1,84 @@
+name: Release
+
+on:
+  schedule:
+    - cron: "47 20 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency: release
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      checks: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Release what was merged since the last version
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          last=$(gh release view --json tagName --jq .tagName)
+          merged=$(git rev-list --first-parent "$last..HEAD")
+          if [ -z "$merged" ]; then
+            echo "Nothing was merged since $last."
+            exit 0
+          fi
+          commit=$(git rev-parse HEAD)
+          passed=$(gh api "repos/$GITHUB_REPOSITORY/commits/$commit/check-runs?check_name=check" --jq 'any(.check_runs[]; .conclusion == "success")')
+          if [ "$passed" != true ]; then
+            echo "::error::The check job hasn't passed on the newest commit of main, so nothing was released."
+            exit 1
+          fi
+          query='query($owner: String!, $repo: String!, $merge: GitObjectID!, $date: DateTime!) {
+            repository(owner: $owner, name: $repo) { object(oid: $merge) { ... on Commit { oid associatedPullRequests(first: 100) { nodes {
+              title
+              mergeCommit { oid }
+              timelineItems(itemTypes: RENAMED_TITLE_EVENT, since: $date, first: 1) { nodes { ... on RenamedTitleEvent { previousTitle } } }
+            } } } } }
+          }'
+          title_when_merged='.data.repository.object | .oid as $merge | .associatedPullRequests.nodes[]
+            | select(.mergeCommit.oid == $merge) | .timelineItems.nodes[0].previousTitle // .title'
+          titles=""
+          for merge in $merged; do
+            date=$(git show --no-patch --format=%cI "$merge")
+            titles+=$(gh api graphql -F owner='{owner}' -F repo='{repo}' -f merge="$merge" -f date="$date" \
+              -f query="$query" --jq "$title_when_merged")$'\n'
+          done
+          IFS=. read -r major minor patch <<< "${last#v}"
+          if grep -qE '^[a-z]+(\([^)]*\))?!: ' <<< "$titles"; then
+            version="$((major + 1)).0.0"
+          elif grep -qE '^feat(\([^)]*\))?: ' <<< "$titles"; then
+            version="$major.$((minor + 1)).0"
+          else
+            version="$major.$minor.$((patch + 1))"
+          fi
+          tag="v$version"
+          gh auth setup-git
+          tagged=$(git ls-remote --tags origin "refs/tags/$tag")
+          if [ -z "$tagged" ]; then
+            jq --arg version "$version" '.version = $version' gemini-extension.json > "$RUNNER_TEMP/manifest.json"
+            cp "$RUNNER_TEMP/manifest.json" gemini-extension.json
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit --quiet --message "Release $version" gemini-extension.json
+            git push --quiet origin "HEAD:refs/tags/$tag"
+          else
+            parent=$(git rev-parse "refs/tags/$tag^")
+            changed=$(git diff --name-only "$parent" "refs/tags/$tag")
+            if ! grep -qxF "$parent" <<< "$merged" || [ "$changed" != gemini-extension.json ]; then
+              echo "::error::$tag already exists, but this workflow didn't make it, so nothing was released."
+              exit 1
+            fi
+          fi
+          gh release create "$tag" --verify-tag --title "$tag" --generate-notes --notes-start-tag "$last"
+          echo "### Released $tag" >> "$GITHUB_STEP_SUMMARY"

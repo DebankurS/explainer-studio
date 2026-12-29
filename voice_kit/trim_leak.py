@@ -4,7 +4,7 @@ from pathlib import Path
 
 import numpy as np
 import soundfile as sf
-from process import norm_words, similarity
+from script_text import norm_words, similarity
 
 from explainer.words import cached_whisper, heard_words, transcribe_to_cache
 

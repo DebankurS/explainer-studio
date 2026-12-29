@@ -77,11 +77,10 @@ CASES = [
     ("manim", "migrate", None),
 ]
 OLD_COMMAND = re.compile(rf"\bmake (?:{'|'.join(TARGETS)})\b(?!-)")
-MAY_NAME_MAKE = ("CHANGELOG.md", "changes/", "Makefile", "tests/", "scripts/review/evals/cases/")
+MAY_NAME_MAKE = ("Makefile", "tests/", "scripts/review/evals/cases/")
 AUDIO_WOULD_BE_MADE_AGAIN = {
     ("voice_kit/engines/kokoro_gen.py", "make models"),
     ("voice_kit/sessions/02_general/script.md", "make record"),
-    ("voice_kit/take_check.py", "make voice-process"),
 }
 REVIEWER_WOULD_NEED_NEW_TEST_RUNS = {("scripts/review/prompts/review.md", "make check")}
 
