@@ -10,13 +10,15 @@ import pytest
 import soundfile as sf
 
 from explainer import app
+from explainer import finish as finishing
 from explainer import render as module
 from explainer import video as shared
 from explainer.checks import FINAL_RENDER, record_check, record_path
 from explainer.delivery import delivery_path, write_delivery
+from explainer.finish import finish
 from explainer.formats import SIZES
 from explainer.ranges import DRAFT_LINES, LINES_REPORT
-from explainer.render import delete_working_files, finish, render
+from explainer.render import delete_working_files, render
 from explainer.result import Result
 from explainer.voice import line_key
 
@@ -323,7 +325,7 @@ def test_the_saved_voice_is_used_and_no_other(tmp_path, tools, style):
 
 @pytest.mark.parametrize("options", [{"quality": "4k"}, {"fmt": "vertical"}, {"fmt": "landscape"}, {"remote": True}])
 def test_a_voice_over_takes_no_options_for_pictures(tmp_path, tools, options, monkeypatch):
-    monkeypatch.setattr(module, "narrate", lambda *args, **options: pytest.fail("narrated"))
+    monkeypatch.setattr(finishing, "narrate", lambda *args, **options: pytest.fail("narrated"))
     work = start(tmp_path, "voiceover")
     start(tmp_path, "manim", "film")
     before = everything(tmp_path)
@@ -336,7 +338,7 @@ def test_a_voice_over_takes_no_options_for_pictures(tmp_path, tools, options, mo
 
 @pytest.mark.parametrize("kind", ["none", "local", "kaggle"])
 def test_remote_needs_a_worker_that_renders(tmp_path, tools, kind, monkeypatch):
-    monkeypatch.setattr(module, "narrate", lambda *args, **options: pytest.fail("narrated"))
+    monkeypatch.setattr(finishing, "narrate", lambda *args, **options: pytest.fail("narrated"))
     tools.worker = kind
     start(tmp_path, "remotion")
     for result in (render("topic", remote=True), finish(["topic", "other"], remote=True)):
@@ -455,7 +457,7 @@ class Narrator:
 @pytest.fixture
 def narrator(tmp_path, tools, monkeypatch):
     stand_in = Narrator(tmp_path)
-    monkeypatch.setattr(module, "narrate", stand_in)
+    monkeypatch.setattr(finishing, "narrate", stand_in)
     return stand_in
 
 
@@ -478,7 +480,7 @@ def test_finish_goes_on_after_a_failure_and_reports_it(tmp_path, tools, narrator
         narrator.bad = {"two"}
     else:
         monkeypatch.setattr(module, "run_tool", lambda *args, **options: 1)
-    monkeypatch.setattr(app, "use_settings", lambda: None)
+    monkeypatch.setattr("explainer.video_commands.use_settings", lambda: None)
     assert app.main(["finish", "one", "two", "missing", "three", "--json"]) == 1
     out, err = capsys.readouterr()
     result = json.loads(out)
@@ -521,7 +523,7 @@ def test_a_crash_does_not_stop_the_other_videos(tmp_path, narrator, monkeypatch)
     for name in ("one", "two"):
         start(tmp_path, "voiceover", name)
     working = narrator.__call__
-    monkeypatch.setattr(module, "narrate", lambda video, *a, **k: 1 / 0 if video == "one" else working(video, *a, **k))
+    monkeypatch.setattr(finishing, "narrate", lambda video, *a, **k: 1 / 0 if video == "one" else working(video, *a, **k))
     result = finish(["one", "two"])
     assert [video["reason"] for video in result.details["videos"]] == ["unexpected_error", None]
     assert (tmp_path / ".work/one/script.md").exists() and not (tmp_path / ".work/two").exists()
@@ -596,7 +598,7 @@ def test_make_can_mix_voice_overs_with_options_for_the_others(tmp_path, tools, n
 
 def test_the_log_gets_what_programs_print_too(tmp_path):
     code = (
-        "import subprocess, sys; from pathlib import Path; from explainer.render import logged\n"
+        "import subprocess, sys; from pathlib import Path; from explainer.finish import logged\n"
         "with logged(Path(sys.argv[1])):\n"
         "    print('from here', file=sys.stderr)\n"
         "    print('█ by print')\n"
@@ -620,8 +622,8 @@ def test_the_log_gets_what_programs_print_too(tmp_path):
 )
 def test_the_options(monkeypatch, capsys, argv, wanted):
     seen = []
-    monkeypatch.setattr(module, argv[0], lambda *args: seen.append(args) or Result(True, argv[0], message="Done."))
-    monkeypatch.setattr(app, "use_settings", lambda: None)
+    monkeypatch.setattr(f"explainer.{argv[0]}.{argv[0]}", lambda *args: seen.append(args) or Result(True, argv[0], message="Done."))
+    monkeypatch.setattr("explainer.video_commands.use_settings", lambda: None)
     assert app.main(argv) == 0
     assert seen == [wanted]
 

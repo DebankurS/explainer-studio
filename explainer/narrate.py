@@ -12,7 +12,8 @@ from explainer.delivery import delivery_advice, delivery_path, delivery_warnings
 from explainer.formats import format_args, saved_format
 from explainer.line_match import differences
 from explainer.loudness import TARGET_LUFS, level_dir
-from explainer.result import Result
+from explainer.result import TRY_AGAIN, Failed, Result, counted, stopped
+from explainer.script import build_track, script_lines
 from explainer.setup import find
 from explainer.timings import Stopwatch
 from explainer.video import open_video, run_scene, unlisted_names
@@ -22,26 +23,18 @@ from explainer.voice import (
     VIDEO_VOICE,
     VOICE_MINE,
     VOICE_PUBLISH,
-    assemble,
     load_takes,
-    parse_script,
     retake,
     retake_keys,
     save_takes,
     save_voice,
     saved_voice,
     tts,
-    voice_item,
 )
 from explainer.words import ensure_words, load_words, parse_text, whisper_available, whisper_path
-from explainer.worker import TRY_AGAIN, Failed, ProgressBars, chosen_worker, compute, last_line, stream, worker_kind
+from explainer.worker import KIT, ProgressBars, chosen_worker, compute, last_line, stream, worker_kind
 
-KIT = config.ROOT / "voice_kit"
 ON_WINDOWS = os.name == "nt"
-
-
-def counted(number, thing):
-    return f"{number} {thing}{'' if number == 1 else 's'}"
 
 
 def add_words(voice_dir):
@@ -109,29 +102,6 @@ def failed_keys(said):
         return json.loads(answers[-1])
     except (IndexError, ValueError):
         raise Failed("not_narrated", f"The check of the audio gave no result: {last_line(said)}", TRY_AGAIN) from None
-
-
-def script_lines(video, work, voice):
-    script = work / "script.md"
-    try:
-        voice_item(voice)
-    except (ValueError, IndexError):
-        fix = "correct EXPLAINER_VOICE or EXPLAINER_PUBLISH_VOICE in config.env, then run the command again"
-        raise Failed("bad_voice", f"{voice!r} isn't a voice.", fix) from None
-    texts = [entry["text"] for entry in parse_script(script) if "text" in entry] if script.is_file() else []
-    if not texts:
-        fix = f"write .work/{video}/script.md, one paragraph for each line, then run the command again"
-        raise Failed("no_lines", f"{video} has no lines to narrate yet.", fix)
-    return [{"index": number, "text": text, "voice": voice} for number, text in enumerate(texts, 1)]
-
-
-def build_track(work, folder, voice, fonts=False):
-    _, _, seconds = assemble(work / "script.md", voice, work / "voice", folder)
-    if fonts:
-        (folder / "fonts").mkdir(exist_ok=True)
-        for font in (config.ROOT / "explainer/fonts").glob("*.[ot]tf"):
-            shutil.copy(font, folder / "fonts")
-    return seconds
 
 
 class Narration:
@@ -373,10 +343,6 @@ class Narration:
     def details(self, lines):
         voices = sorted({line["voice"] for line in lines})
         return {"voices": voices, "lines": len(lines), "new": sum(line["text"] in self.new for line in lines)}
-
-
-def stopped(command, video, error):
-    return Result(False, command, video, reason=error.reason, message=str(error), problems=error.problems, next=error.next_step)
 
 
 def speak(command, video, phrase=None, **options):
