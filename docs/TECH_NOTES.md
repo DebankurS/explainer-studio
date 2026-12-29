@@ -45,9 +45,9 @@ Voice model lifecycle:
 
 ```
 explainer voice record ─► sessions/NN/<take>.wav (+ .qc.json) ─process.py─► clips/ ─rsync─► train.sh vK ─► ckpts/mine_vK/model_N.pt
-  (take_check.py: OK / will be cleaned / blocked)                                              │ export_trained.py
-                                                                                                ▼
-                                                    trained_N.pt ─► eval_ckpts.py ─► listen ─► EXPLAINER_VOICE (VOICE_MINE)
+  (take_check.py: OK / will be cleaned / blocked)                                                        │ export_trained.py
+                                                                                                          ▼
+                                                              trained_N.pt ─► eval_ckpts.py ─► listen ─► EXPLAINER_VOICE (VOICE_MINE)
 ```
 
 ## 2. Versions
