@@ -193,7 +193,12 @@ class Narration:
         return todo
 
     def reachable_worker(self):
-        return "no-bash" if ON_WINDOWS or not find("bash") else worker_kind()
+        if ON_WINDOWS or not find("bash"):
+            return "no-bash"
+        try:
+            return worker_kind()
+        except Failed:
+            return "none"
 
     def make(self, items):
         count, self.generated = len(items), True
@@ -287,8 +292,6 @@ class Narration:
         self.numbers = {line["text"]: line["index"] for line in reversed(lines)}
         self.check_voice(lines)
         self.check_names(lines)
-        if self.voice and self.voice != saved_voice(self.work):
-            save_voice(self.work, self.voice)
         before = load_takes(self.voice_dir)
         if phrase is not None:
             self.takes = retake(self.voice_dir, phrase, list(dict.fromkeys(line["text"] for line in lines)))
@@ -303,6 +306,8 @@ class Narration:
             raise
         forget_old_notes(self.voice_dir, {item["key"] for item in every_item}, accepted=not items)
         self.notes_are_current = True
+        if self.voice and self.voice != saved_voice(self.work):
+            save_voice(self.work, self.voice)
         if self.fresh:
             for item in items:
                 discard_record(self.voice_dir / f"{item['key']}.wav")

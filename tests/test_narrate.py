@@ -760,3 +760,23 @@ def test_rewording_one_line_lists_the_other_warning_again(project):
     assert (project.voice / "delivery.json").exists()
     assert REPORT not in project.narrate().shown
     assert not (project.voice / "delivery.json").exists()
+
+
+@SSH_ONLY
+def test_a_run_that_cannot_start_does_not_change_the_voice(project):
+    project.write("The first line.")
+    assert project.narrate().returncode == 0
+    publish = {"EXPLAINER_PUBLISH_VOICE": "chatterbox:s02+s02"}
+    assert project.explainer("redo", "demo", "nowhere", "--publish", **publish).returncode == 1
+    assert project.explainer("redo", "demo", "first", "--publish", STOP="off", **publish).returncode == 1
+    assert not saved(project) and "already done" in project.narrate().shown
+
+
+@SSH_ONLY
+def test_wrong_worker_settings_stop_only_a_run_that_needs_audio(project):
+    project.write("The first line.")
+    assert project.narrate().returncode == 0
+    cached = project.narrate(GPU_HOST="")
+    assert cached.returncode == 0 and "already done" in cached.shown, cached.shown
+    project.write("The first line.", "The second line.")
+    assert result_of(project.narrate("--json", GPU_HOST=""))["reason"] == "worker_not_usable"
