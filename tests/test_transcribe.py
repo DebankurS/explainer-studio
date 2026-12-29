@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 import soundfile as sf
 
-from explainer import words
+from explainer import line_match, words
 from explainer.words import (
     ensure_words,
     parse_text,
@@ -60,6 +60,8 @@ def segment(*tokens):
 
 @pytest.fixture
 def no_whisper(monkeypatch):
+    line_match.espeak()
+
     def fail(*args, **kwargs):
         raise AssertionError(f"a process was launched: {args}")
 
