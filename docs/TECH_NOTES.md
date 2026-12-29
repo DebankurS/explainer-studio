@@ -96,6 +96,8 @@ The package is installed editable through `[build-system]` hatchling in `pyproje
 | `explainer/sheet.py` | config, result, ffmpeg | contact sheets, for `make sheet` |
 | `explainer/setup.py` | config, result, shortcut, `voice_kit/downloads.py`, voice core | the models, for `make models`; also creates `config.env`, and reports the tools with how to install each one, the voices and the GPU worker (from `scripts/compute.sh info`). A missing tool that only one style needs doesn't make it fail |
 | `explainer/shortcut.py` | — | adds the `explainer` shortcut from `launcher/`, for `explainer setup` |
+| `explainer/worker.py` | config, result, setup, `scripts/compute.sh` | runs `scripts/compute.sh` and turns its exit code and output into a result, for `make deploy-gpu`; says which clips a worker's setup replaces |
+| `explainer/voice_model.py` | worker, the scripts in `voice_kit/` | recording, processing, training, status and scoring, for `make session`, `record`, `voice-process`, `train`, `train-status` and `train-eval`. It holds no training logic |
 | `explainer/cli.py` | voice core | the internal steps that the Makefile and scripts call, such as `explainer collect` and `explainer assemble` |
 | `explainer/__init__.py` | — | re-exports the voice core and `NarratedScene`, both loaded on first use, so importing `explainer` loads no large package |
 
@@ -105,7 +107,7 @@ A line in `config.env` is `KEY=value`. The value can be in single or double quot
 
 ### Public commands (`explainer/app.py`)
 
-- **Adding one:** write a function that returns a `Result` and import it inside the command's `run`, so that `--help` stays quick. Then add it to `EVERYDAY` or `OTHERS`. An expected failure is a `Result` with `ok=False`, a stable `reason`, and a `next` step.
+- **Adding one:** write a function that returns a `Result` and import it inside the command's `run`, so that `--help` stays quick. Then add it to `EVERYDAY` or `OTHERS`, or to `VOICE` for a step of `explainer voice`. An expected failure is a `Result` with `ok=False`, a stable `reason`, and a `next` step.
 - **Output:** exit code 0 is success, 1 is failure and 2 is wrong usage. `--json` prints the result as one object on standard output; anything the function prints goes to standard error. A tool it starts must not inherit standard output.
 - **Missing options:** `ask()` asks only when a person is at the keyboard and `--json` is absent. Otherwise it stops with `missing_option`.
 - **Hidden options:** options that only `make` passes, such as `--every` and `--file` of `sheet`, are accepted but left out of the help.
@@ -119,6 +121,14 @@ A line in `config.env` is `KEY=value`. The value can be in single or double quot
 - **Finding uv:** the launcher sets `NoDefaultCurrentDirectoryInExePath` for itself and what it starts. Without it, Windows would look for `uv` and other tools in the current folder first, and could start a stranger's file.
 - **Problems with the shortcut never make setup fail;** `uv run explainer` works without it.
 - **Tests:** `tests/test_launcher.py` uses the real uv with temporary tool folders. CI runs it on Linux in the `check` job, and on macOS and Windows in the `launcher` job.
+
+### GPU work and voices (`explainer/worker.py`, `explainer/voice_model.py`)
+
+- **`scripts/compute.sh` prints text for people.** `worker.stream()` copies it to standard error while the command runs, and its last line becomes the `problem` of a failure. A result has a `details` object when there is something to read from it: progress and checkpoints for `voice status`, scores for `voice eval`, the report for `voice record --check`.
+- **The newest version** is the one trained last, not the one with the highest number. `scripts/compute.sh versions` sorts by the date of the training log (over SSH and on a local GPU) or of the list of runs (Kaggle).
+- **Saved checkpoints** are the raw `model_<N>.pt` files, because scoring exports them again. On Kaggle they are the exported `trained_<N>.pt` files, which have to be downloaded before they can be listed.
+- **Names are checked before they reach the worker,** because `scripts/compute.sh` puts them into a remote command without quotes.
+- **Ctrl+C while recording** belongs to the recorder, which uses it to stop a take, so `explainer` ignores it until the recorder ends.
 
 ### Starting a video (`explainer/new.py`)
 
@@ -507,7 +517,7 @@ Rendering is CPU-bound in both styles; the host's GPU isn't used.
 | Chatterbox: `'NoneType' object is not callable` at load | the Perth watermarker failed to import (the same `pkg_resources` issue) | `setuptools<81` in the Chatterbox environment |
 | `uv add chatterbox-tts` fails: torch==2.6.0 | Chatterbox pins old torch, which can't run on RTX 50-series | `[tool.uv] override-dependencies = ["torch>=2.15", "torchaudio>=2.11"]` |
 | `deep-filter` panics with "TooWide" | it can't read 24-bit WAV | convert to `pcm_f32le` first (`process.py` does) |
-| `make voice-process`: "the denoiser isn't installed" | `voice_kit/tools/deep-filter` is missing | `make models training=1` |
+| `make voice-process`: "couldn't download …/deep-filter-…" | the denoiser is downloaded when a recording first needs it, and that failed | check the internet connection, then run it again |
 | Words split wrongly ("fluffy b", "lue c") | Pango ligatures ("fl", "ff") change the glyph count | `Text(..., disable_ligatures=True)`; spaces then count as submobjects |
 | A `Text` glyph shows as a box | the font lacks the glyph (`ₖ`) | use `MathTex` |
 | A remote job always looks like it's still running | `pgrep -f name` inside `ssh '...'` matches its own command line | wait on a command that exits with the job, or check `nvidia-smi` |

@@ -780,22 +780,41 @@ def test_killed_deep_filter_shows_its_exit_code_and_what_it_printed(kit, monkeyp
     assert cleaned_files(kit) == before
 
 
-@pytest.mark.parametrize("changes", [False, True])
-def test_missing_deep_filter_says_how_to_install_it(kit, monkeypatch, changes):
-    part, before = session_with_a_new_take(kit)
+DENOISER = '#!/bin/sh\nmkdir -p "$3" && cp "$4" "$3/"\n'
+
+
+@pytest.fixture
+def missing_denoiser(kit, monkeypatch):
+    published = kit.root / "published"
+    published.write_text(DENOISER)
+    name = process.downloads.pinned_name("deep-filter")
+    pin = process.downloads.FILES[name]._replace(url=published.as_uri(), sha256=process.downloads.sha256(published))
+    monkeypatch.setitem(process.downloads.FILES, name, pin)
+    monkeypatch.setattr(process, "ROOT", kit.root)
     monkeypatch.setattr(process, "DEEP_FILTER", kit.root / "tools" / "deep-filter")
+    monkeypatch.setattr(process.subprocess, "run", lambda cmd, **o: kit.run_tool(cmd) if cmd[0] == "ffmpeg" else REAL_RUN(cmd, **o))
+    return published
 
-    def run_tool(cmd, **options):
-        if cmd[0] == "ffmpeg":
-            return kit.run_tool(cmd)
-        if changes:
-            os.utime(part, (1, 1))
-        return REAL_RUN(cmd, **options)
 
-    monkeypatch.setattr(process.subprocess, "run", run_tool)
-    with pytest.raises(SystemExit) as stopped:
+def test_missing_deep_filter_is_downloaded_when_a_recording_needs_it(kit, missing_denoiser):
+    kit.session("02_a", ["red green blue"], "red green blue.")
+    process.main([])
+    assert statuses(kit.rows()) == [("02_s01", "OK", "1", "02_s01.wav")]
+    assert (kit.root / "tools" / "deep-filter").read_text() == DENOISER
+
+
+def test_deep_filter_is_not_downloaded_when_nothing_is_recorded(kit, missing_denoiser):
+    kit.session("02_a", ["red green blue"])
+    process.main([])
+    assert not (kit.root / "tools").exists()
+
+
+def test_deep_filter_that_cant_be_downloaded_stops_the_run(kit, missing_denoiser):
+    _, before = session_with_a_new_take(kit)
+    missing_denoiser.unlink()
+    shutil.rmtree(kit.root / "tools")
+    with pytest.raises(SystemExit, match="couldn't download .*check the internet connection"):
         process.main([])
-    assert stopped.value.code == "the denoiser isn't installed; run: make models training=1"
     assert cleaned_files(kit) == before
 
 

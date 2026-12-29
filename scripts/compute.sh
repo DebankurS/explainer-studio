@@ -14,6 +14,7 @@ usage: scripts/compute.sh <verb> [args]
   check <pending.json> <raw_dir> <out_dir>  trim, time and verify generated lines with Whisper on the host
   train <version> [epochs]             start fine-tuning in the background
   status <version>                     GPU usage, latest update, saved checkpoints
+  versions                             trained versions, the newest first
   eval <version> <ckpt>...             export and score checkpoints
   fetch <version>                      copy evaluation samples back
   render <video> <scene_class or ""> [format] [quality]
@@ -194,6 +195,19 @@ ssh_status() {
     ls ckpts/mine_$1 2>/dev/null || echo \"no checkpoints yet\""
 }
 
+versions_script() {
+  cat <<'VERSIONS'
+{
+  ls -t | sed -n 's/^train_mine_\(.*\)\.log$/\1/p' | while read -r v; do [ ! -d "ckpts/mine_$v" ] || echo "$v"; done
+  ls -t ckpts | sed -n 's/^mine_//p'
+} 2> /dev/null
+VERSIONS
+}
+
+ssh_versions() {
+  ssh_remote "$(versions_script)"
+}
+
 ssh_eval() {
   local version="$1"
   shift
@@ -366,6 +380,10 @@ local_status() {
   ls "$VK/ckpts/mine_$1" 2>/dev/null || echo "no checkpoints yet"
 }
 
+local_versions() {
+  (cd "$VK" && bash -c "$(versions_script)")
+}
+
 local_eval() {
   local version="$1"
   shift
@@ -469,6 +487,11 @@ kaggle_status() {
   while read -r run; do
     kaggle_cmd kernels status "$run"
   done < "$KAGGLE_RUNS"
+}
+
+kaggle_versions() {
+  mkdir -p "$VK/generated/kaggle"
+  ls -t "$VK/generated/kaggle" | sed -n 's/^mine_\(.*\)\.runs$/\1/p'
 }
 
 kaggle_fetch() {

@@ -19,9 +19,13 @@ class Result:
     problems: list = field(default_factory=list)
     files: list = field(default_factory=list)
     next: str | None = None
+    details: dict | None = None
 
     def as_dict(self):
-        return asdict(self)
+        shown = asdict(self)
+        if self.details is None:
+            del shown["details"]
+        return shown
 
     def as_text(self):
         problems = ["  " + ", ".join(f"{key}: {value}" for key, value in problem.items()) for problem in self.problems]
