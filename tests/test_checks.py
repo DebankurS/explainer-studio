@@ -81,15 +81,17 @@ def test_accept_moves_only_the_lines_that_passed(tmp_path):
     assert is_checked(voice_dir / "good.wav")
 
 
-def test_accept_replaces_what_an_unchecked_line_left_behind(tmp_path):
+def test_accept_replaces_old_audio_only_when_the_new_line_passed(tmp_path):
     staged, voice_dir = tmp_path / "staged", tmp_path / "voice"
     new = checked_wav(staged / "good.wav", 0.2).read_bytes()
     write_wav(staged / "bad.wav")
     for key in ("good", "bad"):
-        words_path(write_wav(voice_dir / f"{key}.wav")).write_text("[]")
+        words_path(checked_wav(voice_dir / f"{key}.wav")).write_text("[]")
+    old = (voice_dir / "bad.wav").read_bytes()
     accept([{"key": "good"}, {"key": "bad"}], staged, voice_dir, {"bad"})
-    assert sorted(p.name for p in voice_dir.iterdir()) == ["good.check.json", "good.wav"]
+    assert sorted(p.name for p in voice_dir.iterdir()) == ["bad.wav", "bad.words.json", "good.check.json", "good.wav"]
     assert (voice_dir / "good.wav").read_bytes() == new
+    assert (voice_dir / "bad.wav").read_bytes() == old and not is_checked(voice_dir / "bad.wav")
 
 
 @pytest.mark.parametrize("moves", [0, 1, 2])

@@ -11,6 +11,7 @@ usage: scripts/compute.sh <verb> [args]
   info                                 the backend in use (COMPUTE in config.env)
   setup                                install or update the engines where jobs run
   run-pending <pending.json> <out_dir> generate narration lines with a GPU engine
+  made-by <pending.json>               print what the voices of those lines are made of there, as JSON
   check <pending.json> <raw_dir> <out_dir>  trim, time and verify generated lines with Whisper on the host
   train <version> [epochs]             start fine-tuning in the background
   status <version>                     GPU usage, latest update, saved checkpoints
@@ -124,7 +125,7 @@ ssh_setup() {
   local engines=()
   for d in "$REPO"/gpu/engines/*/; do engines+=("$(basename "$d")"); done
   ssh "$GPU_HOST" "mkdir -p $GPU_DIR/clips $GPU_DIR/ckpts $GPU_DIR/generated $GPU_DIR/models $GPU_DIR/train_data/Emilia_ZH_EN_pinyin $(printf "$GPU_DIR/engines/%s " "${engines[@]}")"
-  rsync -a "$VK"/{narrate.py,refs.py,device.py,take_check.py,export_trained.py,eval_ckpts.py,score_dir.py,compare_voices.py,voice_scale.py,usage.py,train.sh,run_pending.sh,check_pending.sh,process.py,trim_leak.py,verify.py,heldout.py,heldout.txt,downloads.py,training.py,f5_model.py} "$REPO"/gpu/{pyproject.toml,uv.lock} "$GPU_HOST:$GPU_DIR/"
+  rsync -a "$VK"/{narrate.py,refs.py,device.py,take_check.py,export_trained.py,eval_ckpts.py,score_dir.py,compare_voices.py,voice_scale.py,usage.py,train.sh,run_pending.sh,check_pending.sh,process.py,trim_leak.py,verify.py,heldout.py,heldout.txt,downloads.py,training.py,f5_model.py,made_by.py} "$REPO"/gpu/{pyproject.toml,uv.lock} "$GPU_HOST:$GPU_DIR/"
   rsync -a --delete --exclude __pycache__ "$REPO/explainer/" "$GPU_HOST:$GPU_DIR/explainer/"
   rsync -a "$VK/engines/kokoro_gen.py" "$GPU_HOST:$GPU_DIR/engines/"
   for e in "${engines[@]}"; do
@@ -160,6 +161,12 @@ ssh_run_pending() {
   t=$(now)
   rsync -a "$GPU_HOST:$GPU_DIR/generated/${name}/" "$out/"
   stage_done transfer "$t"
+}
+
+ssh_made_by() {
+  local run="uv run python"
+  [[ "$GPU_RUNTIME" == docker ]] && run="$(ssh_docker) -i $GPU_IMAGE python"
+  ssh -o ConnectTimeout=10 "$GPU_HOST" "$(ssh_env) cd $GPU_DIR || exit 3; [ -f made_by.py ] || exit 3; $run made_by.py" < "$1"
 }
 
 ssh_check() {
@@ -356,6 +363,14 @@ local_run_pending() {
     run_engine "$VK/run_pending.sh" "$pending" "$out"
   fi
   stage_done generate "$t" "${TIMINGS_LINES:-}"
+}
+
+local_made_by() {
+  if [[ "$GPU_RUNTIME" == docker ]]; then
+    local_docker -i "$GPU_IMAGE" python made_by.py < "$1"
+  else
+    (cd "$VK" && uv run python made_by.py < "$1")
+  fi
 }
 
 local_check() {

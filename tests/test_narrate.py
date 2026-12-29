@@ -8,6 +8,8 @@ from pathlib import Path
 
 import pytest
 
+from explainer.checks import CHECK_VERSION
+
 ROOT = Path(__file__).resolve().parents[1]
 
 pytestmark = pytest.mark.skipif(os.name != "posix" or shutil.which("rsync") is None, reason="needs bash and rsync")
@@ -16,6 +18,9 @@ UV = """
 import os, sys
 from pathlib import Path
 state = Path(os.environ["STATE"])
+if sys.argv[-1] == "made_by.py":
+    with open(state / "asked", "a") as f:
+        f.write("asked\\n")
 with open(state / "seen", "a") as f:
     f.writelines(p.stem + "\\n" for p in Path(os.environ["VOICE_DIR"]).glob("*.wav"))
 args = sys.argv[2:]
@@ -66,8 +71,10 @@ for flag, wav in zip(sys.argv, sys.argv[1:]):
 SSH = """
 import os, sys
 host = os.environ["HOST"]
+if os.environ.get("STOP") == "off":
+    sys.exit(255)
 os.chdir(host)
-os.execvpe("bash", ["bash", "-c", sys.argv[2]], {**os.environ, "HOME": host})
+os.execvpe("bash", ["bash", "-c", sys.argv[-1]], {**os.environ, "HOME": host})
 """
 
 RSYNC = """
@@ -89,11 +96,23 @@ def program(path, code):
     path.chmod(0o755)
 
 
+def write_clip(folder, clip, sound=b"sound", text="Hello."):
+    clips = folder / "clips"
+    clips.mkdir(parents=True, exist_ok=True)
+    (clips / f"{clip}.wav").write_bytes(sound)
+    (clips / "manifest.csv").write_text(f"id,file,text\n{clip},{clip}.wav,{text}\n")
+
+
 def fake_worker(folder):
     folder.mkdir(parents=True, exist_ok=True)
     for path in [*(ROOT / "voice_kit").glob("*.py"), ROOT / "voice_kit" / "check_pending.sh"]:
         shutil.copy(path, folder)
     program(folder / "run_pending.sh", GENERATE)
+    (folder / "engines" / "chatterbox").mkdir(parents=True)
+    shutil.copy(ROOT / "voice_kit" / "engines" / "chatterbox_gen.py", folder / "engines" / "chatterbox")
+    shutil.copy(ROOT / "gpu" / "engines" / "chatterbox" / "uv.lock", folder / "engines" / "chatterbox")
+    shutil.copy(ROOT / "gpu" / "uv.lock", folder)
+    write_clip(folder, "s02")
 
 
 class Project:
@@ -103,6 +122,7 @@ class Project:
         self.state.mkdir()
         for name in ("scripts", "explainer"):
             shutil.copytree(ROOT / name, self.repo / name, ignore=shutil.ignore_patterns("review", "__pycache__"))
+        shutil.copytree(ROOT / "gpu", self.repo / "gpu", ignore=shutil.ignore_patterns(".venv"))
         fake_worker(self.repo / "voice_kit")
         program(self.repo / "voice_kit" / "engines" / "kokoro_gen.py", GENERATE)
         fake_worker(self.host / "voice_kit")
@@ -248,3 +268,85 @@ def test_lines_that_passed_an_older_check_are_checked_again(project):
     assert again.returncode == 0, again.stdout + again.stderr
     assert len(project.logged("checked")) == 2
     assert project.finished() == ["The first line."]
+
+
+SSH_ONLY = pytest.mark.parametrize("project", ["ssh"], indirect=True)
+
+
+def kokoro_model(project, data):
+    path = project.repo / "voice_kit" / "models" / "kokoro" / "kokoro-v1.0.onnx"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(data)
+
+
+@KOKORO
+def test_a_new_kokoro_model_makes_every_line_again(project):
+    kokoro_model(project, b"old")
+    project.write("The first line.", "The second line.")
+    assert project.narrate().returncode == 0
+    kokoro_model(project, b"new")
+    again = project.narrate()
+    assert again.returncode == 0 and "2 lines again: the voice model changed" in again.stdout, again.stdout + again.stderr
+    assert len(project.logged("checked")) == 4
+
+
+@SSH_ONLY
+def test_a_changed_clip_asks_for_a_deploy_and_then_makes_the_lines_again(project):
+    project.write("The first line.", "This one is flaky.")
+    assert project.narrate().returncode == 0
+    assert len(project.logged("asked")) == 1
+    write_clip(project.repo / "voice_kit", "s02", b"another sound")
+    stopped = project.narrate()
+    assert stopped.returncode == 1 and "the reference clip s02" in stopped.stderr and "make deploy-gpu" in stopped.stderr
+    assert project.finished() == ["The first line.", "This one is flaky."]
+    write_clip(project.host / "voice_kit", "s02", b"another sound")
+    again = project.narrate()
+    assert again.returncode == 0 and "2 lines again: the reference clip s02 changed" in again.stdout, again.stdout + again.stderr
+    assert len(project.logged("checked")) == 5
+
+
+@SSH_ONLY
+def test_a_worker_that_is_off_stops_only_when_new_audio_is_needed(project):
+    project.write("The first line.")
+    assert project.narrate().returncode == 0
+    cached = project.narrate(STOP="off")
+    assert cached.returncode == 0 and "all narration already cached" in cached.stdout, cached.stdout + cached.stderr
+    write_clip(project.repo / "voice_kit", "s02", b"another sound")
+    stopped = project.narrate(STOP="off")
+    assert stopped.returncode == 1 and "1 line again: the reference clip s02 changed" in stopped.stdout
+    assert "the GPU machine is off. Turn the machine on" in stopped.stderr
+    assert project.finished() == ["The first line."]
+
+
+@SSH_ONLY
+def test_a_worker_with_an_older_version_asks_for_a_deploy(project):
+    project.write("The first line.")
+    (project.host / "voice_kit" / "made_by.py").unlink()
+    run = project.narrate()
+    assert run.returncode == 1 and "older version of this project. Run make deploy-gpu" in run.stderr
+    assert not project.wavs()
+
+
+@KOKORO
+def test_lines_with_no_note_of_what_made_them_are_made_again_once(project):
+    project.write("The first line.")
+    assert project.narrate().returncode == 0
+    [record] = project.voice.glob("*.check.json")
+    record.write_text(json.dumps({"version": CHECK_VERSION}))
+    again = project.narrate()
+    assert again.returncode == 0 and "1 line again: there is no note yet of what made them" in again.stdout, again.stdout + again.stderr
+    assert "all narration already cached" in project.narrate().stdout
+
+
+@SSH_ONLY
+def test_a_line_made_again_keeps_the_take_the_user_chose(project):
+    project.write("The first line.")
+    project.voice.mkdir(parents=True)
+    takes = project.voice / "retakes.json"
+    takes.write_text(json.dumps({"The first line.": 3}))
+    assert project.narrate().returncode == 0
+    before = project.wavs()
+    for folder in (project.repo, project.host):
+        write_clip(folder / "voice_kit", "s02", b"another sound")
+    assert "1 line again" in project.narrate().stdout
+    assert project.wavs() == before and json.loads(takes.read_text()) == {"The first line.": 3}

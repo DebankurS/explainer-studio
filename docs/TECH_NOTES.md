@@ -8,7 +8,8 @@ The reference for how everything works and why. The READMEs explain how to use t
 ┌──────── Local machine (repo, source of truth) ───────────────────────────────────────────────┐
 │ Manim:                <video>.py ── manim --dry_run ── NarratedScene.vo(text)                │
 │ Remotion, voice-over: script.md ── explainer collect (one line per paragraph)                │
-│        │ each line: checked .work/<n>/voice/<key>.wav? ─ yes ─► reuse                        │
+│        │ each line: checked .work/<n>/voice/<key>.wav,                                       │
+│        │ made by the voice as it is now (changed.py)?  ─ yes ─► reuse                        │
 │        │                                          └─ no ─► .work/<n>/voice/pending.json      │
 │        ▼                                                                                     │
 │ engine kokoro (default) ─► engines/kokoro_gen.py on the local CPU ─► transcribe, below       │
@@ -190,8 +191,10 @@ A line in `config.env` is `KEY=value`. The value can be in single or double quot
 ### `tts(text, voice, voice_dir)`
 
 - **Cache key:** `md5(f"{voice}|{text}")[:12]` for take 0, and `md5(f"{voice}|{text}|take{N}")[:12]` for take N. Changing either the voice string or the text means a new key and new audio. Renaming `VOICE_MINE` would orphan every cached line.
+- **What made the sound isn't in the key:** a retrained voice, a new reference clip or an updated engine gives the same key. `make narrate` compares those with the line's record instead (see [What made a line](#what-made-a-line)), so keys and take numbers stay as they are.
 - **Hit:** the wav exists and has a valid check record (see `<key>.check.json` below). Returns the WAV path and its duration, read from the WAV header.
 - **Miss:** appends `{key, text, **voice_item(voice)}` to `voice_dir/pending.json`, without duplicates. It returns `(None, max(1.0, words / 2.6))`, a placeholder duration so drafts and dry runs keep realistic timing.
+- **`EXPLAINER_QUEUE_ALL`** queues hits too. `narrate.sh` sets it for the first collect of a run only, so that `changed.py` sees every line of the video.
 
 ### Voice strings
 
@@ -206,15 +209,32 @@ A line in `config.env` is `KEY=value`. The value can be in single or double quot
 ### `voice/<key>.check.json` (check record)
 
 ```json
-{"version": 2}
+{"version": 2, "made_by": {"script": "9f2c…", "lock": "41ab…", "clip:s02": "77e0…", "text:s02": "c1d9…", "model": "5bb1f6ee…"}}
 ```
 
-It says that `voice/<key>.wav` passed the check, and which version of the check: `CHECK_VERSION` in `explainer/checks.py`. Raise it when what counts as a pass changes, and every line is generated and checked again. Other fields are allowed and ignored.
+`version` says that `voice/<key>.wav` passed the check, and which version of the check: `CHECK_VERSION` in `explainer/checks.py`. Raise it when what counts as a pass changes, and every line is generated and checked again. `made_by` says what made the line (see [What made a line](#what-made-a-line)). Other fields are allowed and ignored.
 
-- **Written by `verify.py`** for each line that passes, on the machine that ran the check. `accept.py` then moves the line into `voice/`: it deletes the line's old record, moves the wav first and the record last, so a stop in between leaves a line without a record. If a line passed but its record is missing or has another version, the GPU worker runs different code: nothing is saved, and the message says to run `make deploy-gpu`.
+- **Written by `verify.py`** for each line that passes, on the machine that ran the check. `accept.py` then adds `made_by` and moves the line into `voice/`: it deletes the line's old record, moves the wav first and the record last, so a stop in between leaves a line without a record. If a line passed but its record is missing or has another version, the GPU worker runs different code: nothing is saved, and the message says to run `make deploy-gpu`.
 - **A line without a valid record is never treated as finished.** `tts()` queues it again, and `explainer assemble` and the final `make render` stop and name it. For Remotion, `python -m explainer.render_check .work/<n>` checks the lines in `public/timeline.json` before the render; for Manim, see `NarratedScene`.
 - **It holds no hash of the wav,** because levelling changes the wav after the check. Levelling writes to a hidden file beside the wav and then replaces it, so a stop can't leave half a file with a valid record.
-- **Older `voice/` folders** have no records, or records with version 1 (the check that compared letters, not words), so their lines are generated again once. Take numbers stay.
+- **Older `voice/` folders** have no records, or records with version 1 (the check that compared letters, not words), so their lines are generated again once. So are lines whose record has no `made_by`, which is every line narrated before it was added. Nothing is deleted up front: the old audio stays until a new take has passed the check, and take numbers stay.
+
+### What made a line
+
+`made_by` holds one value for each thing that shapes the sound (`voice_kit/made_by.py`). They are SHA-256 hashes of contents, not dates, because `make voice-process` can rewrite a clip that didn't change; the exceptions are the pinned revisions from `downloads.py` and the package versions.
+
+| Engine | Recorded |
+|---|---|
+| Kokoro | `model` and `voices` (the two model files), `script` (`kokoro_gen.py`), `kokoro-onnx` and `onnxruntime` (installed versions) |
+| F5 | `checkpoint` and `vocab` (trained voices only), `clip:<id>` and `text:<id>` for each reference clip, `script` (`narrate.py`, `f5_model.py` and `refs.py` together), `lock` (`gpu/uv.lock`), `model` (revisions of the vocoder, and of the base model when the voice isn't trained) |
+| Chatterbox | `clip:<id>` and `text:<id>`, `script` (`chatterbox_gen.py` and `refs.py`), `lock` (its own `uv.lock`), `model` (revision) |
+
+- **When it is compared:** once in each `make narrate` or `make voiceover`, after the lines are collected (`voice_kit/changed.py`, the `compare` stage). A line with any difference, or without `made_by`, is generated again under the same key, and the run says how many and why: "12 lines again: the reference clip s02 changed". Drafts and renders don't compare.
+- **Whole files on purpose:** an unrelated edit to an engine's script or lock file also regenerates that engine's lines. That is the safe side, and no setting can be forgotten.
+- **GPU engines:** the machine that generates knows what it uses, so `scripts/compute.sh made-by` asks it once for each run. It runs `made_by.py` there and prints one JSON object. If a clip, script, lock file or pinned revision on this computer differs from the worker's, the run stops and asks for `make deploy-gpu`, because new audio would still use the old one. Checkpoints aren't compared that way: a copy on this computer isn't what the worker uses.
+- **Worker off** (`ssh` exits with 255): clips, scripts, lock files and revisions are still compared with the ones here. If a line needs new audio, the run stops and says why. Otherwise the lines are reused, with a message naming what couldn't be checked, usually the trained voice. A worker that answers with an error, such as Docker not running, is treated the same. With no worker set up, finished lines are reused in the same way. A worker without `made_by.py` (`exit 3`) needs `make deploy-gpu`, so the run stops.
+- **Large files** (checkpoints and Kokoro's two files) are hashed once. `generated/hashes.json` keeps each hash with the file's size and date, and the file is read again only when one of those changes.
+- **Adding something that shapes the sound:** add it to `parts()` in `made_by.py`, and its plain name to `NAMES` in `changed.py`. Existing lines of that engine are then generated again once.
 
 ### `pending.json` (narration batch)
 
@@ -362,7 +382,7 @@ The starting entries were picked by generating each name several ways with a Cha
 
 ### `verify.py`
 
-When lines fail, `narrate.sh` gives them a new take (`explainer retake-failed`, which bumps the take in `retakes.json`, so the key and seed change) and generates them again, up to `NARRATE_RETRIES` times (default 2). Kokoro is deterministic, so its lines keep their take and key and change speed instead: `narrate.sh` passes the try's number to `kokoro_gen.py`, which multiplies the voice's speed by 1.03, then 0.97 (then 1.06, 0.94 and so on if `NARRATE_RETRIES` is higher), within the 0.5–2.0 Kokoro accepts. Reusing the key is safe because failed audio never reaches `voice/`. After the last try the run stops and says what to do. Failed lines and failed takes never reach `voice/`, so the next `make narrate` generates them again.
+When lines fail, `narrate.sh` gives them a new take (`explainer retake-failed`, which bumps the take in `retakes.json`, so the key and seed change) and generates them again, up to `NARRATE_RETRIES` times (default 2). Kokoro is deterministic, so its lines keep their take and key and change speed instead: `narrate.sh` passes the try's number to `kokoro_gen.py`, which multiplies the voice's speed by 1.03, then 0.97 (then 1.06, 0.94 and so on if `NARRATE_RETRIES` is higher), within the 0.5–2.0 Kokoro accepts. Reusing the key is safe because failed audio never reaches `voice/`. After the last try the run stops and says what to do. Failed lines and failed takes never reach `voice/` (if a line had older audio there, it stays, without a record), so the next `make narrate` generates them again.
 
 Each batch generates into an empty raw folder, `voice_kit/generated/<n>_raw/` (and `generated/<n>_raw/` in the GPU host's `GPU_DIR`), so an earlier batch's audio is never reused and only the current batch is copied back. Lines are transcribed, trimmed and checked in `<n>_raw/checked/` (on a GPU worker in its own checked folder, copied back there), and `accept.py` moves the ones that passed into `voice/`. The host's raw folder, checked folder and pending file are removed once the checked lines are copied home, and the local raw folder when `narrate.sh` exits; `scripts/cleanup.sh` removes any left over from older versions. An engine that exits with an error stops narration with its last 20 lines of output.
 
@@ -515,7 +535,7 @@ Videos use only the fonts in `explainer/fonts/`: TeX Gyre Heros (Manim's sans; a
 
 ### Stage timings
 
-`scripts/narrate.sh` and `make render` time each stage and end with one summary line, such as `narrate timings: collect 0.8s · generate 2.5s (2 lines) · transcribe 4.0s (2 lines) · trim 0.2s (2 lines) · verify 0.3s (2 lines) · level 1.0s · words 0.2s · assemble 0.9s · total 10.1s`. Stages run again on a retry are summed. Kokoro batches report `generate`, `transcribe`, `trim` and `verify`; batches on a GPU worker report `generate` and `check` (transcription, trim, word timings and verification on the worker) and, for `COMPUTE=ssh`, `transfer` for the rsync and ssh around them. A remote render reports `upload`, `render` and `download`; a local one, `render`. `make finish` logs the same lines in `finish.log`.
+`scripts/narrate.sh` and `make render` time each stage and end with one summary line, such as `narrate timings: collect 0.8s · compare 0.3s · generate 2.5s (2 lines) · transcribe 4.0s (2 lines) · trim 0.2s (2 lines) · verify 0.3s (2 lines) · level 1.0s · words 0.2s · assemble 0.9s · total 10.1s`. `compare` checks what made each finished line, including the question to a GPU worker. Stages run again on a retry are summed. Kokoro batches report `generate`, `transcribe`, `trim` and `verify`; batches on a GPU worker report `generate` and `check` (transcription, trim, word timings and verification on the worker) and, for `COMPUTE=ssh`, `transfer` for the rsync and ssh around them. A remote render reports `upload`, `render` and `download`; a local one, `render`. `make finish` logs the same lines in `finish.log`.
 
 Each run also appends one JSON record to `.work/<n>/timings.jsonl`: `at`, `video`, `kind` (`narrate` or `render`), `status` (exit code), `engine`, `compute` (null when nothing ran on a compute backend, as with Kokoro or a local render), `attempts`, `total`, and `stages`, each with `stage`, `seconds`, `attempt` and, for per-line stages, `lines`. The file goes with `.work/<n>/` when a final render cleans up, unless `keep=1`. `scripts/timings.sh` holds the shell helpers (`stage_done` appends to the file named by `EXPLAINER_TIMINGS`, so `compute.sh` adds its stages to the caller's run); `scripts/timed.sh` wraps a whole command, and `explainer timings` prints the summary and writes the record.
 
