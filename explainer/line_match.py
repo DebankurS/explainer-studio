@@ -9,6 +9,7 @@ FILLERS = {"the", "a", "an", "of", "and"}
 NEGATIONS = {"not", "no", "never", "nor", "neither", "none", "nothing", "nobody", "nowhere", "without"}
 WEAK_FORMS = {"and": {"in"}, "at": {"it"}, "than": {"then"}, "then": {"than"}}
 NAME_DISTANCE = 0.34
+CAPITALS_DISTANCE = 0.1
 NAME_WORDS = 5
 JOINED_WORDS = 3
 NUMBER_RUN = 12
@@ -62,7 +63,7 @@ CONTRACTED_NOT = {"can't": "can", "won't": "will", "shan't": "shall", "ain't": "
 ENDINGS = {"'re": "are", "'ve": "have", "'ll": "will", "'m": "am"}
 
 PIECE = re.compile(
-    r"(?P<price>(?<=[$£€])\d[\d,]*\.\d\d(?!\d|\s*(?:thousand|[mbtr]+illion)))"
+    r"(?P<price>(?<=[$£€])\d[\d,]*\.\d\d(?!\d|[kKMbBT]\b|\s*(?:thousand|[mbtr]+illion)))"
     r"|(?P<colon>(?<=\d):(?=\d))"
     r"|(?P<fraction>(?<![\d/])\d{1,2}/\d{1,3}(?![\d/]))"
     r"|(?P<ordinal>\d+(?:st|nd|rd|th)\b)"
@@ -456,7 +457,8 @@ def same_name(token, block):
     if any(t.negative for t in block):
         return False
     distance = name_distance(token.name, block)
-    if distance > NAME_DISTANCE:
+    capitals = token.raw.isalpha() and token.raw.isupper() and not is_spelt_out(token.raw) and not initials(block)
+    if distance > (CAPITALS_DISTANCE if capitals else NAME_DISTANCE):
         return False
     smaller = [block[i:j] for i in range(len(block)) for j in range(i + 1, len(block) + 1) if j - i < len(block)]
     return all(name_distance(token.name, part) > distance for part in smaller)

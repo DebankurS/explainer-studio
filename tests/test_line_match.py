@@ -85,6 +85,7 @@ def test_a_misspelt_name_passes_and_a_missing_one_fails(check):
         ("An LLM's answer.", "An LLMs answer."),
         ("T5 reads it.", "T-five reads it."),
         ("EAGLE drafts tokens.", "EGLE drafts tokens."),
+        ("NVIDIA makes it.", "Invidia makes it."),
         ("GPT-3 reads it.", "GPT-3 reads it."),
         ("ReLU keeps it.", "Relu keeps it."),
         ("Prefill reads the prompt.", "Perfil reads the prompt."),
@@ -133,6 +134,23 @@ def test_a_unit_after_a_number_is_not_a_name(script, heard):
     assert not matches(script, heard.replace("bytes", "watts"), names)
 
 
+@pytest.mark.parametrize(
+    "said, heard",
+    [
+        ("INCREASES", "decreases"),
+        ("INCLUDES", "excludes"),
+        ("SLOWER", "lower"),
+        ("FIRST", "last"),
+        ("ENCODER", "decoder"),
+        ("MORE", "Less"),
+    ],
+)
+def test_an_ordinary_word_in_capitals_is_not_matched_loosely(said, heard):
+    script = f"This {said} here."
+    assert matches(script, f"This {said.lower()} here.", names_in(script))
+    assert not matches(script, f"This {heard} here.", names_in(script))
+
+
 def test_a_name_must_be_listed_to_be_misspelt():
     assert not matches("Mixtral has experts.", "Mixed all has experts.", {})
 
@@ -176,6 +194,7 @@ def test_a_name_must_be_listed_to_be_misspelt():
         ("twelve dollars", "$12"),
         ("three million dollars", "$3 million"),
         ("$5M a year", "$5 million a year"),
+        ("$1.25M a year", "$1.25 million a year"),
         ("$2.5B a year", "2.5 billion dollars a year"),
         ("two times faster", "2x faster"),
         ("three quarters of it", "3/4 of it"),
