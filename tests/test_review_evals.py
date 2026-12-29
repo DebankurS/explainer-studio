@@ -203,7 +203,7 @@ def test_the_estimate_starts_nothing(run, repo, claude, monkeypatch, capsys):
     start(run, monkeypatch, "--runs", "3")
     shown = capsys.readouterr().out
     assert "3 reviews: 0 already finished, 3 to run" in shown and "up to 6 runs of Claude Code" in shown
-    assert "nothing was started: add --confirm to start (confirm=1 with make)" in shown
+    assert "nothing was started: add --confirm to start" in shown
     assert not claude.calls and not run.RESULTS.exists()
 
 

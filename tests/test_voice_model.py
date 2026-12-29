@@ -685,7 +685,7 @@ def test_check_without_a_take_or_a_script_lists_the_recordings(studio):
 def test_ctrl_c_lets_the_script_clean_up(studio):
     studio.script(
         "process.py",
-        "import time\nfrom pathlib import Path\nprint('ready', flush=True)\ntry:\n    time.sleep(20)\n"
+        "import time\nfrom pathlib import Path\ntry:\n    print('ready', flush=True)\n    time.sleep(20)\n"
         "finally:\n    time.sleep(1)\n    Path(__file__).with_name('cleaned-up').touch()\n",
     )
     code = (

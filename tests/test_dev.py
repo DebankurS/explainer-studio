@@ -75,7 +75,7 @@ def test_check_runs_every_check_from_the_top_of_the_repo(repo):
         ["ruff", "format", "--check", "."],
         ["python", "-c", "import explainer, explainer.app, explainer.cli, explainer.manim_style"],
         ["shellcheck", "-S", "warning", "scripts/fine.sh", "voice_kit/fine.sh"],
-        ["pytest", "-q", "tests"],
+        ["pytest", "-q", "--numprocesses=auto", "--maxprocesses=4", "--dist=worksteal", "tests"],
         ["python", "scripts/check_manifests.py"],
         ["python", "scripts/release.py", "check"],
         ["python", "scripts/check_agent_docs.py"],
@@ -91,7 +91,7 @@ def test_check_reports_every_failure(repo):
     assert len(repo.calls) == 8
     summary = done.stdout[done.stdout.index("3 of 9 checks failed") :]
     assert [line.split(":")[0] for line in summary.splitlines()[1:]] == ["- format", "- tests", "- plugin manifests"]
-    assert "uv run pytest -q tests" in summary
+    assert "uv run pytest -q --numprocesses=auto" in summary
 
 
 def test_a_tool_that_cant_start_is_one_of_the_failures(repo):
@@ -189,7 +189,7 @@ def test_review_evals_calls_claude_only_when_confirmed(reviewer, confirmation, c
     done = reviewer.dev("review-evals", "--set", "tuning heldout", "--runs", "2", *confirmation, path=path)
     assert "2 reviews: 0 already finished, 2 to run" in done.stdout, done.stderr
     assert (reviewer.bin / "claude-was-called").exists() == called
-    assert ("nothing was started: add --confirm to start (confirm=1 with make)" in done.stdout) != called
+    assert ("nothing was started: add --confirm to start" in done.stdout) != called
 
 
 @needs_make
