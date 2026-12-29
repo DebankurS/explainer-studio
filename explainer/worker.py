@@ -10,6 +10,7 @@ from explainer.result import Result
 from explainer.setup import find, worker
 
 NO_WORKER = "set GPU_HOST in config.env (or COMPUTE=local or COMPUTE=kaggle), then run the command again"
+TRAIN_NEXT = "choose a version that doesn't exist yet, then run: make train version=<version>"
 TRY_AGAIN = "correct what the text above names, then run the command again"
 
 
@@ -127,4 +128,4 @@ def prepare(kind):
 @reported("setup")
 def setup_gpu():
     after, last = prepare(chosen_worker())
-    return Result(True, "setup", message="\n".join(["The GPU worker is ready.", after, last]), next="make train version=v2")
+    return Result(True, "setup", message="\n".join(["The GPU worker is ready.", after, last]), next=TRAIN_NEXT)

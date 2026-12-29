@@ -7,7 +7,7 @@ import sys
 
 from explainer import config
 from explainer.result import Result
-from explainer.worker import Failed, chosen_worker, compute, prepare, reported, stream
+from explainer.worker import TRAIN_NEXT, Failed, chosen_worker, compute, prepare, reported, stream
 
 TAKE = re.compile(r"take id `([^`<>]+)`")
 GPU = re.compile(r"^(\d+) %, (\d+) MiB, (\d+) MiB$", re.MULTILINE)
@@ -79,8 +79,8 @@ def run_recorder(*words):
         signal.signal(signal.SIGINT, before)
 
 
-def report_time(session, take):
-    path = kit() / "sessions" / session / f"{take}.qc.json"
+def written(session, name):
+    path = kit() / "sessions" / session / name
     return path.stat().st_mtime_ns if path.is_file() else None
 
 
@@ -101,7 +101,9 @@ def record(session, take=None, choose_mic=False, person=False):
     again = record_command(session, take)
     if not person:
         raise Failed("needs_a_person", f"Recording {take} needs a person at the keyboard, in a terminal.", again)
-    if run_recorder(session, take, *(["--choose-mic"] if choose_mic else [])):
+    before = written(session, f"{take}.wav")
+    code = run_recorder(session, take, *(["--choose-mic"] if choose_mic else []))
+    if code and written(session, f"{take}.wav") == before:
         raise Failed("not_recorded", f"No new recording was kept as {take}. The reason is above.", again)
     return Result(
         True,
@@ -118,9 +120,9 @@ def check_take(session, take):
     folder = kit() / "sessions" / session
     if not (folder / f"{take}.wav").exists():
         raise Failed("no_such_take", f"There is no recording called {take} in {session}.", record_command(session, take))
-    before = report_time(session, take)
+    before = written(session, f"{take}.qc.json")
     code, said, last = python("record.py", session, take, "--check")
-    if report_time(session, take) == before:
+    if written(session, f"{take}.qc.json") == before:
         raise Failed("check_failed", f"{take} couldn't be checked: {last}.", problems=[{"problem": last}])
     report = report_of(session, take)
     return Result(
@@ -163,7 +165,7 @@ def process(fresh=False):
         message=message,
         problems=problems,
         files=[str(manifest)],
-        next="make train version=v2",
+        next=TRAIN_NEXT,
         details={
             "clips": len(made),
             "usable": len(usable),

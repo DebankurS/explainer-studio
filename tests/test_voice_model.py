@@ -31,6 +31,7 @@ exit 0
 """
 WORKING = "35 %, 9000 MiB, 16311 MiB\nEpoch 3/300:  45%|####5     | 12/27 [00:05<00:06, 2.1update/s, loss=0.61, update=1234]\n"
 SAVED = "model_600.pt\nmodel_1200.pt\nmodel_last.pt\ntrained_300.pt\nrun-20260101T000000000000Z.json\n"
+NEW_VERSION = "choose a version that doesn't exist yet, then run: make train version=<version>"
 WORKERS = ("ssh", "local", "kaggle")
 
 
@@ -107,6 +108,7 @@ def test_setup_gpu_prepares_the_worker(studio, backend):
     code, result, err = studio.run("setup", "--gpu")
     assert (code, result["ok"], result["command"], studio.calls()) == (0, True, "setup", ["setup"])
     assert "installing" in err and "device: cuda Some GPU" in result["message"]
+    assert result["next"] == NEW_VERSION
 
 
 @pytest.mark.parametrize(
@@ -458,6 +460,22 @@ def test_a_take_that_isnt_kept_is_a_failure(studio, person):
     assert (code, result["reason"], result["next"]) == (1, "not_recorded", "make record session=02_general take=part1")
 
 
+@pytest.mark.parametrize("recorded", [(), ("part1",)])
+def test_a_saved_take_counts_even_if_the_recorder_ends_with_an_error(studio, person, recorded):
+    folder = session(studio, recorded=recorded)
+    for take in recorded:
+        os.utime(folder / f"{take}.wav", (1, 1))
+    studio.script("record.py", KEEPS + "sys.exit(1)\n")
+    code, result, _ = studio.run("voice", "record", "02_general", "part1")
+    assert (code, result["details"]["take"]) == (0, "part1")
+
+
+def test_an_older_take_doesnt_count_as_a_new_one(studio, person):
+    session(studio, recorded=["part1"])
+    studio.script("record.py", RECORDER + "sys.exit(1)\n")
+    assert studio.run("voice", "record", "02_general", "part1")[1]["reason"] == "not_recorded"
+
+
 def test_recording_needs_a_person(studio):
     session(studio)
     code, result, _ = studio.run("voice", "record", "02_general")
@@ -539,7 +557,7 @@ def test_process_reports_the_clips_that_need_another_take(studio):
     assert result["details"] == {"clips": 3, "usable": 2, "minutes": 2.0, "boomy": 0}
     assert [(p["clip"], p["status"]) for p in result["problems"]] == [("s03", "CHECK"), ("s04", "MISSING")]
     assert result["problems"][0]["heard"] == "Heard 3."
-    assert result["next"] == "make train version=v2"
+    assert result["next"] == NEW_VERSION
 
 
 def test_process_with_nothing_recorded(studio):
