@@ -110,12 +110,6 @@ def keep_current_notes(voice_dir, items):
     save_notes(voice_dir, {line: note for line, note in read_delivery(voice_dir).items() if note["key"] in keys})
 
 
-def list_again(voice_dir):
-    path = delivery_path(voice_dir)
-    if path.exists():
-        path.replace(path.with_name("delivery.earlier.json"))
-
-
 def note_delivery(items, staged, voice_dir, passed):
     found, noted, takes = read_delivery(staged), read_delivery(voice_dir), load_takes(voice_dir)
     for item in items:

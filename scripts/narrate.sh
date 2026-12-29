@@ -24,16 +24,14 @@ PENDING="$VOICE/pending.json"
 RAW="$REPO/voice_kit/generated/${NAME}_raw"
 STAGED="$RAW/checked"
 DELIVERY="$VOICE/delivery.json"
-EARLIER="$VOICE/delivery.earlier.json"
 RETRIES="${NARRATE_RETRIES:-2}"
 PUBLISH=""
 [[ "$TARGET" == *.md && "${2:-}" == "--publish" ]] && PUBLISH="--publish"
 finish() {
   local rc=$?
-  if [[ -z "${NAMES_ONLY:-}" && -f "$DELIVERY" ]]; then
+  if [[ -n "${NOTES_ARE_CURRENT:-}" && -f "$DELIVERY" ]]; then
     uv run --project "$REPO" explainer keep-right-words "$VOICE" > /dev/null || true
     uv run --project "$REPO" explainer delivery-report "$VOICE" $PUBLISH || true
-    [[ $rc -eq 0 ]] || mv "$DELIVERY" "$EARLIER"
   fi
   rm -rf "$RAW" "$VOICE/made_by.json"
   local compute=""
@@ -44,7 +42,6 @@ trap finish EXIT
 timings_begin
 json() { uv run --project "$REPO" python -c "import json,sys; d=json.load(open(sys.argv[1])); print($1)" "$PENDING"; }
 
-[[ -n "${NAMES_ONLY:-}" ]] || rm -f "$DELIVERY"
 takes_from_gpu() {
   "$REPO/scripts/compute.sh" run-pending "$PENDING" "$RAW" &&
     FAILED="$("$REPO/scripts/compute.sh" check "$PENDING" "$RAW" "$STAGED" | tee /dev/stderr | tail -1)"
@@ -75,17 +72,20 @@ while :; do
     echo "every name has a pronunciation entry; nothing was narrated"
     exit 0
   fi
-  if [[ $attempt -eq 0 && -f "$PENDING" && -f "$EARLIER" ]]; then
-    mv "$EARLIER" "$DELIVERY"
+  if [[ $attempt -eq 0 && -f "$PENDING" && -f "$DELIVERY" ]]; then
     uv run --project "$REPO" explainer keep-current-notes "$VOICE" "$PENDING"
   fi
+  NOTES_ARE_CURRENT=1
   if [[ $attempt -eq 0 && -f "$PENDING" ]]; then
     t=$(now)
     (cd "$REPO/voice_kit" && uv run --project "$REPO" python changed.py "$PENDING" "$VOICE" "$COMPUTE") || { rm -f "$PENDING"; exit 1; }
     stage_done compare "$t"
   fi
   if [[ ! -f "$PENDING" ]]; then
-    [[ $attempt -eq 0 ]] && echo "all narration already cached"
+    if [[ $attempt -eq 0 ]]; then
+      echo "all narration already cached"
+      rm -f "$DELIVERY"
+    fi
     break
   fi
   ENGINE="$(json "d[0]['engine']")"

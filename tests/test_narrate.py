@@ -493,3 +493,16 @@ def test_a_redo_is_not_undone_by_a_run_that_stops_at_once(project):
     project.write("This one is paused.", "This one names QWXZ.")
     assert project.narrate().returncode == 1
     assert project.takes() == {"This one is paused.": 1}
+
+
+@KOKORO
+def test_rewording_one_line_lists_the_other_warning_again(project):
+    project.write("This one is paused.", "Another one is paused.")
+    assert project.narrate().returncode == 0
+    project.write("This one is right.", "Another one is paused.")
+    run = project.narrate()
+    report = run.stdout.split(REPORT)[1]
+    assert run.returncode == 0 and "Another one is paused." in report and "This one" not in report
+    assert (project.voice / "delivery.json").exists()
+    assert REPORT not in project.narrate().stdout
+    assert not (project.voice / "delivery.json").exists()

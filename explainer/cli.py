@@ -8,7 +8,7 @@ from pathlib import Path
 import soundfile as sf
 
 from explainer.config import OUTPUT, ROOT, WORK
-from explainer.delivery import delivery_report, keep_current_notes, keep_right_words, list_again
+from explainer.delivery import delivery_report, keep_current_notes, keep_right_words
 from explainer.formats import format_args, other_outputs, probe, size_problem
 from explainer.loudness import TARGET_LUFS, level_dir
 from explainer.publish import publish_video, publish_voiceover
@@ -131,7 +131,7 @@ def main(argv=None):
     p.add_argument("voice_dir", type=Path, help=".work/<name>/voice")
     p.add_argument("pending", nargs="?", type=Path, help="the batch's pending.json")
     p.add_argument("keys", nargs="?", default="[]", help="JSON list of failed line keys, as printed by verify.py")
-    p = sub.add_parser("keep-current-notes", help="forget the delivery warnings of lines that changed since a run that stopped early")
+    p = sub.add_parser("keep-current-notes", help="forget the delivery warnings of lines that changed or are gone")
     p.add_argument("voice_dir", type=Path, help=".work/<name>/voice")
     p.add_argument("pending", type=Path, help="pending.json with every line of the video")
     p = sub.add_parser("delivery-report", help="list the lines whose words are right but may not sound right")
@@ -207,7 +207,6 @@ def main(argv=None):
         if not hits:
             print(f"no line contains {args.match!r}", file=sys.stderr)
             return 1
-        list_again(voice_dir_of(args.video_dir))
         for text, take in hits:
             print(f"take {take + 1}: {text[:90]}")
         if voice.startswith("kokoro:"):
