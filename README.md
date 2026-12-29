@@ -41,7 +41,7 @@
 
 - 🎙️ **Narrates in your own voice.** A TTS model fine-tuned on a few minutes of your recordings, plus a commercially licensed alternative for published work.
 - 🧩 **Works with any visual style.** Build animations in Manim, React scenes in Remotion, or export a voice-over track with a timeline and subtitles for slides, screen recordings, web animation, or a video editor.
-- ✅ **Checks every line.** Each generated line is transcribed with Whisper and compared with the script before it's used. With a GPU voice (F5 or Chatterbox), a line that fails gets up to two new takes automatically. Kokoro always makes the same audio from the same text, so a failed line stops the run and you reword it. Only lines that passed are kept, and the final render stops and names any line without checked audio.
+- ✅ **Checks every line.** Each generated line is transcribed with Whisper and compared with the script before it's used. The two are compared word by word: a missing "not", a different number, or any word that sounds different or is missing fails the line. Different spellings of the same sound ("cache" and "cash") pass, and so does a missing "the", "a", "an", "of" or "and". A line that fails gets up to two more tries by itself: new takes with a GPU voice (F5 or Chatterbox), slightly different speeds with Kokoro. If it still fails, you see which words differ and what to do. **What it can't catch:** a mistake Whisper hides by writing the word it expected, a name that is said wrong but sounds close to right, and odd pauses, pace or noise. Listen to the result before you publish it. Only lines that passed are kept, and the final render stops and names any line without checked audio.
 - ⏱️ **Times itself.** In Manim, animations wait for the narration, so editing a sentence re-times the video.
 - 📈 **Grows with you.** Record more sessions and retrain; model versions never break existing videos.
 
@@ -304,8 +304,11 @@ This project's code is released under the **[MIT License](LICENSE)**: use, modif
 | DeepFilterNet | MIT / Apache-2.0 | ✅ |
 | Resemblyzer | Apache-2.0 | ✅ |
 | Manim | MIT | ✅ |
+| phonemizer 3.6.0, and eSpeak NG 1.52.0 (installed by `espeakng-loader`, itself MIT) | GPL-3.0-or-later | ✅ |
 | Bundled fonts: Inter, JetBrains Mono NL / TeX Gyre Heros, Pagella | SIL Open Font License / GUST Font License | ✅ |
 | Remotion (optional style) | Remotion Licence | ✅ free for individuals and companies of up to 3 people; bigger companies need a paid licence |
+
+phonemizer and eSpeak NG turn words into sounds: Kokoro uses them to speak, and the narration and training clip checks use them to compare what was said with the script. They are installed as dependencies and are not included in this repository, whose own code stays MIT. If you distribute a bundle that contains them, such as a Docker image or an installer, that bundle must meet the GPL terms.
 
 For monetised videos, use Kokoro or Chatterbox (set as `EXPLAINER_PUBLISH_VOICE`). Voice recordings, clips, and checkpoints are excluded by `.gitignore`; never publish them. They're personal biometric data.
 

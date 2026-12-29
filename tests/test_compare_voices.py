@@ -156,6 +156,12 @@ def test_a_held_out_reference_is_refused_before_anything_is_generated(comparison
     assert comparison.asked == []
 
 
+def test_names_go_with_the_line_to_the_word_check(comparison):
+    comparison.compare(KOKORO)
+    names = {item["text"]: item.get("names", {}) for item in comparison.asked}
+    assert "NASA" in names["NASA called."] and names["Measure twice."] == {}
+
+
 def test_speed_memory_and_word_checks_are_reported(comparison):
     voices = comparison.compare(F5, KOKORO)["voices"]
     assert (voices[F5]["lines_right"], voices[F5]["lines_read"]) == (4, 6)

@@ -65,7 +65,9 @@ def test_verify_records_only_the_lines_that_pass(tmp_path, capsys):
     pending = tmp_path / "pending.json"
     pending.write_text(json.dumps(items))
     verify.main(pending, tmp_path)
-    assert json.loads(capsys.readouterr().out.splitlines()[-1]) == ["bad", "gone"]
+    out = capsys.readouterr().out
+    assert json.loads(out.splitlines()[-1]) == ["bad", "gone"]
+    assert "heard: Something else entirely." in out
     assert is_checked(tmp_path / "good.wav")
     assert [p.name for p in tmp_path.glob("*.check.json")] == ["good.check.json"]
 

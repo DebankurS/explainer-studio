@@ -690,7 +690,7 @@ class AttentionExplained(NarratedScene):
         lines = [
             "Q K transpose is the grid of dot products, between every query and every key.",
             "Dividing by root d k keeps the scale stable.",
-            "Softmax turns each query's scores into weights that sum to one.",
+            "Softmax turns the scores of each query into weights that sum to one.",
             "And multiplying by V mixes the value vectors according to those weights.",
         ]
         prev = None

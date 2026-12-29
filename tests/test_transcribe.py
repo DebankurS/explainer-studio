@@ -91,10 +91,11 @@ def test_verify_reads_the_cache(tmp_path, no_whisper, capsys):
     assert json.loads(capsys.readouterr().out.strip().splitlines()[-1]) == ["bad"]
 
 
-def test_verdict_score():
-    assert verify.score({"Hello, world!"}, "hello world") == 1.0
-    assert verify.score({"vee el el em is fast", "vLLM is fast"}, "vLLM is fast.") == 1.0
-    assert verify.score({"the cat sat"}, "a dog ran") < verify.THRESHOLD
+def test_a_respelt_line_is_compared_as_written_and_as_spoken():
+    item = {"text": "vee el el em is fast", "line": "vLLM is fast", "names": {"vLLM": "vee el el em"}}
+    assert verify.problems(item, "vLLM is fast.") == []
+    assert verify.problems(item, "V-L-L-M is fast.") == []
+    assert verify.problems(item, "Is fast.") == [("vLLM", "")]
 
 
 def heard(*pairs):
@@ -299,7 +300,7 @@ def test_real_whisper_on_two_clips(tmp_path):
         wavs.append(wav)
     transcribe_to_cache(wavs)
     for wav, (text, _) in zip(wavs, texts.values()):
-        assert verify.score({text}, parse_text(json.loads(whisper_path(wav).read_text()))) >= verify.THRESHOLD
+        assert verify.problems({"text": text}, parse_text(json.loads(whisper_path(wav).read_text()))) == []
         ensure_words(wav, text, sf.info(str(wav)).duration)
         times = [w["end"] for w in json.loads(words_path(wav).read_text())]
         assert times == sorted(times) and times[-1] > 0.5

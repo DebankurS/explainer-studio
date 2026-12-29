@@ -71,6 +71,14 @@ def spoken_form(term, entry, voice=None):
     return entry.get(engine, entry.get("*", term))
 
 
+def names_in(text, voice=None, table=None):
+    table = PRONUNCIATIONS if table is None else table
+    written = {form: term for term in table for form in (term, term[:1].upper() + term[1:])} | {term: term for term in table}
+    found = {form: term for form, term in written.items() if re.search(rf"(?<!\w){re.escape(form)}s?(?!\w)", text)}
+    listed = {form: spoken_form(term, table[term], voice) for form, term in found.items()}
+    return listed | {term: term for term in unlisted_terms([text], table)}
+
+
 def spoken_text(text, voice=None, table=None):
     table = PRONUNCIATIONS if table is None else table
     if not table:
@@ -127,6 +135,8 @@ def batch_item(key, text, voice, seed=None):
     item = {"key": key, "text": spoken, **voice_item(voice)}
     if spoken != text:
         item["line"] = text
+    if names := names_in(text, voice):
+        item["names"] = names
     if seed is not None:
         item["seed"] = seed
     return item

@@ -294,6 +294,15 @@ def test_changes_rebuild_only_their_session(kit, change):
     assert kit.whisper == []
 
 
+def test_a_new_pronunciation_rebuilds_only_the_sessions_that_use_the_name(kit, monkeypatch):
+    kit.session("02_a", ["red green blue"], "red green blue.")
+    kit.session("03_b", ["one two three"], "one two three.")
+    kit.run()
+    monkeypatch.setattr(process, "names_in", lambda text: {"green": "green"} if "green" in text else {})
+    kit.run()
+    assert kit.whisper[0] == ["02_a/part1.wav"] and len(kit.whisper) == 2
+
+
 def test_other_whisper_model_rebuilds(kit, monkeypatch):
     kit.session("02_a", ["red green blue"], "red green blue.")
     kit.run()

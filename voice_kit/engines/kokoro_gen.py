@@ -14,6 +14,8 @@ LANGS = {"a": "en-us", "b": "en-gb"}
 THREADS = 2
 MAX_WORKERS = 4
 BUDGET = 0.8
+SPEED_STEP = 0.03
+SPEED_RANGE = (0.5, 2.0)
 
 _kokoro = None
 
@@ -27,6 +29,14 @@ def jobs(env=os.environ, cpus=None):
     if value.isdigit() and int(value) > 0:
         return int(value)
     return auto_workers(cpus if cpus is not None else os.cpu_count())
+
+
+def retry_speed(speed, attempt):
+    slowest, fastest = SPEED_RANGE
+    changes = [sign * step * SPEED_STEP for step in range(1, 17) for sign in (1, -1)]
+    others = [round(speed * (1 + change), 4) for change in changes]
+    speeds = [speed, *(s for s in others if slowest <= s <= fastest)]
+    return speeds[min(attempt, len(speeds) - 1)]
 
 
 def make_kokoro():
@@ -85,12 +95,14 @@ def generate(items, out_dir, jobs, make_kokoro):
     save_usage(out, seconds)
 
 
-def main(items_path, out_dir):
+def main(items_path, out_dir, attempt=0):
     if not (MODELS / "kokoro-v1.0.onnx").exists():
         sys.exit("Kokoro model missing: run `make models` first")
     items = json.loads(Path(items_path).read_text())
+    for item in items:
+        item["speed"] = retry_speed(float(item.get("speed", 1.0)), int(attempt))
     generate(items, out_dir, jobs(), make_kokoro)
 
 
 if __name__ == "__main__":
-    main(sys.argv[1], sys.argv[2])
+    main(*sys.argv[1:4])

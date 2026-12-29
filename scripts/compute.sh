@@ -226,6 +226,7 @@ ssh_fetch() {
 }
 
 ssh_compare() {
+  rsync -a "$REPO/explainer/pronunciations.json" "$GPU_HOST:$GPU_DIR/explainer/"
   if [[ "$GPU_RUNTIME" == docker ]]; then
     ssh_remote "$(ssh_docker) $GPU_IMAGE python compare_voices.py $*"
   else
