@@ -179,7 +179,7 @@ A line in `config.env` is `KEY=value`. The value can be in single or double quot
 - **Deleting `.work/<n>/`** is the last step (`delete_working_files()`). It needs a plain name (letters, digits, `_` and `-`), no link at `.work/` or `.work/<n>/`, and the result of this render in `output/` with the size it had before it moved. Otherwise the files stay and the message says why. Links inside the folder are removed, not followed. A failure or Ctrl+C never gets this far.
 - **Lines that may not sound right:** `finish` keeps the working files and lists those lines, every time, until `render` is run on its own. It passes `keep_warnings` to the narration, so running `finish` again doesn't count as accepting them.
 - **Several videos:** a failure, also an unexpected one, doesn't stop the others. The result has `problems` with the `video` they belong to, and each video's own result in `details.videos`. Ctrl+C stops the whole batch.
-- **`finish.log`** gets everything that is printed while a video is narrated and rendered, also by other programs: `logged()` puts a pipe in place of standard error. It is closed before the folder is deleted, because Windows can't delete an open file.
+- **`finish.log`** gets everything that is printed while a video is narrated and rendered, also by other programs: `logged()` puts a pipe in place of standard error, and gives Python a plain writer for it, because the one for a Windows console can't write to a pipe. It is closed before the folder is deleted, because Windows can't delete an open file.
 - **`--fresh`** of `finish` is hidden and only for `make finish fresh=1`.
 
 ### Drafts (`explainer/draft.py`)

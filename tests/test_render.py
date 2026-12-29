@@ -496,6 +496,14 @@ def test_finish_goes_on_after_a_failure_and_reports_it(tmp_path, tools, narrator
     assert ("1 line still fails." if bad == "narration" else "Remotion couldn't render two") in log
 
 
+@pytest.mark.parametrize("name", ["keep", "publish", "fresh"])
+def test_the_command_to_try_again_keeps_the_options(tmp_path, narrator, name):
+    for video in ("one", "two"):
+        start(tmp_path, "voiceover", video)
+    narrator.bad = {"two"}
+    assert finish(["one", "two"], **{name: True}).next.endswith(f'make finish video="two" {name}=1')
+
+
 def test_a_crash_does_not_stop_the_other_videos(tmp_path, narrator, monkeypatch):
     for name in ("one", "two"):
         start(tmp_path, "voiceover", name)
@@ -557,12 +565,13 @@ def test_the_log_gets_what_programs_print_too(tmp_path):
         "import subprocess, sys; from pathlib import Path; from explainer.render import logged\n"
         "with logged(Path(sys.argv[1])):\n"
         "    print('from here', file=sys.stderr)\n"
+        "    print('█ by print')\n"
         "    subprocess.run([sys.executable, '-c', 'print(\"from a program\")'], stdout=2)\n"
         "print('after it', file=sys.stderr)\n"
     )
     done = subprocess.run([sys.executable, "-c", code, tmp_path / "log"], capture_output=True, text=True, check=True, cwd=ROOT)
-    assert (tmp_path / "log").read_text().splitlines() == ["from here", "from a program"]
-    assert done.stderr.splitlines() == ["from here", "from a program", "after it"] and done.stdout == ""
+    assert (tmp_path / "log").read_text().splitlines() == ["from here", "█ by print", "from a program"]
+    assert done.stderr.splitlines() == ["from here", "█ by print", "from a program", "after it"] and done.stdout == ""
 
 
 @pytest.mark.parametrize(
@@ -602,6 +611,7 @@ def ran(done):
         ("voiceover", ["render"], ["render demo"]),
         ("manim", ["finish"], ["finish demo --mixed"]),
         ("manim", ["finish", "quality=4k", "where=remote", "fresh=1", "keep=1"], ["finish demo --4k --remote --keep --fresh --mixed"]),
+        ("manim", ["finish", "publish=1"], ["finish demo --publish --mixed"]),
         ("remotion", ["voiceover"], ["narrate demo"]),
         ("voiceover", ["voiceover", "keep=1"], ["narrate demo --finishing", "render demo --keep"]),
         ("voiceover", ["redo", "match=rate"], ['redo demo "rate" --finishing', "render demo --keep"]),

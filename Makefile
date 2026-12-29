@@ -43,7 +43,7 @@ help:
 	@echo "  make studio video=<name>           live preview (long-running)"
 	@echo "  make draft video=<name> | make render video=<name>   with the same options as Manim"
 	@echo "Batch"
-	@echo "  make finish video=\"<name> <name>\" [format=vertical] [quality=4k] [where=remote] [fresh=1] [keep=1]   narrate, verify and render each, with progress and a log per video"
+	@echo "  make finish video=\"<name> <name>\" [format=vertical] [quality=4k] [where=remote] [publish=1] [fresh=1] [keep=1]   narrate, verify and render each, with progress and a log per video"
 	@echo "Layout"
 	@echo "  make migrate [video=<name>]        move videos from videos/ and build/ into .work/ and output/ (their narration is made again the next time you narrate)"
 	@echo "Checking"
@@ -143,8 +143,8 @@ train-eval:
 	uv run explainer voice eval "$(version)" --checkpoints $(ckpts)$(if $(refs), --refs "$(refs)")
 
 finish:
-	@[ -n "$(video)" ] || { echo "usage: make finish video=\"<name> <name> ...\" [format=landscape|vertical] [quality=1080|4k] [where=remote] [fresh=1] [keep=1]"; exit 1; }
-	uv run explainer finish $(video)$(RESULT_OPTIONS)$(if $(fresh), --fresh) --mixed
+	@[ -n "$(video)" ] || { echo "usage: make finish video=\"<name> <name> ...\" [format=landscape|vertical] [quality=1080|4k] [where=remote] [publish=1] [fresh=1] [keep=1]"; exit 1; }
+	uv run explainer finish $(video)$(RESULT_OPTIONS)$(if $(publish), --publish)$(if $(fresh), --fresh) --mixed
 
 migrate:
 	scripts/migrate.sh $(video)

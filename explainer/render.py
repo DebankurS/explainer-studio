@@ -6,7 +6,7 @@ import sys
 import threading
 import time
 import traceback
-from contextlib import contextmanager, suppress
+from contextlib import contextmanager, redirect_stderr, redirect_stdout, suppress
 from dataclasses import dataclass
 
 from explainer import config
@@ -269,9 +269,10 @@ def logged(path):
     os.dup2(target, 2)
     os.close(target)
     try:
-        yield
+        with open(2, "w", buffering=1, encoding="utf-8", errors="replace", closefd=False) as text:
+            with redirect_stderr(text), redirect_stdout(text):
+                yield
     finally:
-        sys.stderr.flush()
         os.dup2(screen, 2)
         reader.join(timeout=5)
         if not reader.is_alive():
@@ -327,7 +328,7 @@ def is_voiceover(video):
         return False
 
 
-def summary(results, options):
+def summary(results, options, flags):
     failed = [result for result in results if not result.ok]
     said = [f"{len(results) - len(failed)} of {len(results)} videos are finished."]
     if failed:
@@ -337,7 +338,7 @@ def summary(results, options):
         if not result.ok:
             problems.append({"video": result.video, "failed": result.message.splitlines()[0], "next": result.next})
         problems += [{"video": result.video, **problem} for problem in result.problems]
-    again = " ".join([f'make finish video="{" ".join(result.video for result in failed)}"', *options.for_make()])
+    again = " ".join([f'make finish video="{" ".join(result.video for result in failed)}"', *options.for_make(), *flags])
     return Result(
         not failed,
         "finish",
@@ -372,4 +373,5 @@ def finish(videos, publish=False, fmt=None, quality="1080", remote=False, keep=F
         announce(f"{tag}: {'done' if result.ok else 'FAILED'} ({minutes}m{seconds:02d}s so far)")
         if len(videos) > 1:
             print(result.as_text(), file=sys.stderr, flush=True)
-    return results[0] if len(results) == 1 else summary(results, options)
+    flags = [f"{name}=1" for name, given in (("publish", publish), ("fresh", fresh), ("keep", keep)) if given]
+    return results[0] if len(results) == 1 else summary(results, options, flags)

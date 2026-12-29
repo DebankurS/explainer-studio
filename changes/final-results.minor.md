@@ -1,6 +1,7 @@
 ### Finished videos are safer
 - A final render is made in a new folder, checked, and only then moved to `output/` (#165). If it fails, stops or has the wrong size, the video you rendered earlier stays as it was.
-- `make finish` with several videos ends with one list of what failed, why, and what to do about it.
+- `make finish` with several videos ends with one list of what failed, why, and what to do about it. The command it suggests keeps your options, such as `keep=1`.
+- `make finish` takes `publish=1`, like `make narrate`.
 - `make finish` lists the lines that may not sound right each time, and keeps the working files until you run `make render`. Before, running it again on a voice-over deleted them.
 - When a line has no checked audio, the render lists every such line in the same way in every style.
 
