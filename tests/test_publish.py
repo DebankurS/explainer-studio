@@ -6,7 +6,8 @@ import pytest
 
 from explainer import publish
 from explainer.checks import record_check
-from explainer.voice import assemble, line_key, parse_script, spoken_text
+from explainer.script import assemble, parse_script
+from explainer.voice import line_key, spoken_text
 
 KOKORO = "kokoro:af_heart"
 PLAIN = "One two.\n\n[pause 1.5]\n\nThree four five.\n\nSix.\n"

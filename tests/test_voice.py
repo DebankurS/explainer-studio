@@ -7,19 +7,15 @@ import soundfile as sf
 
 from explainer import voice
 from explainer.checks import record_check
+from explainer.script import assemble, captions, collect, parse_script, srt_time
 from explainer.voice import (
-    assemble,
-    captions,
-    collect,
     go_back_to_takes,
     line_key,
     load_takes,
-    parse_script,
     retake,
     retake_keys,
     save_takes,
     spoken_text,
-    srt_time,
     tts,
     unlisted_terms,
     voice_item,

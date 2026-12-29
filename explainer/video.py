@@ -10,9 +10,9 @@ from pathlib import Path
 from explainer import config
 from explainer.formats import saved_format
 from explainer.ranges import LINES_REPORT
+from explainer.result import Failed
 from explainer.sheet import is_video_name
 from explainer.voice import saved_voice, unlisted_terms
-from explainer.worker import Failed
 
 MACTEX = Path("/Library/TeX/texbin")
 REMOTION_CLI = "node_modules/@remotion/cli/remotion-cli.js"
