@@ -300,6 +300,7 @@ def test_the_shortcut_is_shown_and_never_stops_setup(computer, monkeypatch):
 
 def test_make_models_leaves_the_shortcut_alone(computer, monkeypatch):
     monkeypatch.setattr(setup, "shortcut", lambda *arguments: pytest.fail("make models touched the shortcut"))
+    assert setup.setup(models_only=True).next == "uv run explainer new <name>"
     assert "Shortcut" not in setup.setup(models_only=True).message
 
 

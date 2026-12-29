@@ -44,7 +44,7 @@ explainer finish gradient_descent
 2. **`draft`** makes a quick preview, so you can check the pictures. Repeat it as often as you like.
 3. **`finish`** speaks every line, checks it, and renders the video to `output/gradient_descent.mp4`. Then it deletes the working files; add `--keep` if you may still want changes.
 
-It all runs on a laptop, without a GPU. You need [uv](https://docs.astral.sh/uv/getting-started/installation/) and a few free tools; `setup` lists the ones you don't have, with the command that installs each. [Set up your computer](#set-up-your-computer) has the details.
+It all runs on a laptop, without a GPU. You need [uv](https://docs.astral.sh/uv/getting-started/installation/) and a few free tools; `setup` lists the ones you don't have, with the command that installs each. [Set up your computer](#set-up-your-computer) has the details; on Linux, install the packages listed there first.
 
 You can also [let a coding agent do all of it](#use-it-with-an-ai-agent), from the script to the finished video.
 
@@ -259,7 +259,7 @@ Every new recording session can feed a new model version. The full guide is [`vo
 | `mine:ft3000:s02+s05:tuned` | F5-TTS fine-tuned on your voice | GPU host | personal and non-commercial videos in your voice |
 | `chatterbox:s02+s05` | Chatterbox zero-shot clone of your voice | GPU host | published or monetised videos in your voice |
 
-Set `EXPLAINER_VOICE` (default voice) and `EXPLAINER_PUBLISH_VOICE` (used with `--publish`) in `config.env`. `explainer narrate` and `explainer finish` save the publish voice with the video, so you give `--publish` once. To use another voice for one command, put it in front: `EXPLAINER_VOICE=kokoro:bm_george explainer narrate my_topic`.
+Set `EXPLAINER_VOICE` (default voice) and `EXPLAINER_PUBLISH_VOICE` (used with `--publish`) in `config.env`. `explainer narrate` and `explainer finish` save the publish voice with the video, so you give `--publish` once. To use another voice just once, put it in front: `EXPLAINER_VOICE=kokoro:bm_george explainer finish my_topic`.
 
 Two more engines, **Orpheus 3B** (LoRA fine-tuning) and **Dia 1.6B** (zero-shot cloning), are installed as experiments and not yet evaluated. See [`voice_kit/engines/`](voice_kit/engines/).
 
