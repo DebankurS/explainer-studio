@@ -3,7 +3,7 @@ import re
 import unicodedata
 from dataclasses import dataclass
 from functools import lru_cache
-from itertools import product
+from itertools import product, takewhile
 
 FILLERS = {"the", "a", "an", "of", "and"}
 NEGATIONS = {"not", "no", "never", "nor", "neither", "none", "nothing", "nobody", "nowhere", "without"}
@@ -54,9 +54,6 @@ RATES = {
     "kph": "kilometres per hour",
     "kmh": "kilometres per hour",
     "fps": "frames per second",
-    "kbps": "kilobits per second",
-    "mbps": "megabits per second",
-    "gbps": "gigabits per second",
 }
 UNITS = {
     "h": "hour",
@@ -189,8 +186,15 @@ def unit_forms(raw):
     word = raw.lower()
     if word in RATES:
         return [RATES[word]]
+    if re.fullmatch(r"[kmgt]bps", word):
+        size = {"k": "kilo", "m": "mega", "g": "giga", "t": "tera"}[word[0]]
+        return [f"{size}{'bytes' if raw[1] == 'B' else 'bits'} per second"]
     names = [BITS[raw]] if raw in BITS else [UNITS[word]] if word in UNITS else []
     return [form for name in names for form in (name, name + "s")]
+
+
+def is_abbreviated_bits(raw):
+    return raw in BITS or raw.lower().endswith("bps")
 
 
 def is_unit(raw):
@@ -200,6 +204,13 @@ def is_unit(raw):
 def in_a_rate(text, start, end):
     after = re.match(r"/([^\W\d_²³]+)", text[end:])
     return (text[:start].endswith("/") and start > 1 and text[start - 2].isalnum()) or bool(after and is_unit(after[1]))
+
+
+def is_per(text, slash):
+    above, below = re.search(r"\w+$", text[:slash]), re.match(r"[^\W\d_²³]+", text[slash + 1 :])
+    if not above or not below or not is_unit(below[0]):
+        return False
+    return is_unit(above[0]) or above[0].isdigit() or follows_number(text, above.start())
 
 
 def word_forms(raw, is_measure, after_number):
@@ -214,7 +225,7 @@ def word_forms(raw, is_measure, after_number):
     if word in ABBREVIATIONS:
         forms.append(ABBREVIATIONS[word])
     if is_measure:
-        forms = unit_forms(raw) if raw in BITS else forms + unit_forms(raw)
+        forms = unit_forms(raw) if is_abbreviated_bits(raw) and unit_forms(raw) else forms + unit_forms(raw)
     if after_number and word == "x":
         forms += ["times", "by"]
     return tuple(forms)
@@ -234,7 +245,8 @@ def word_tokens(raw, start, end, is_measure, after_number):
 def pieces(text, begin=0, stop=None):
     tokens, currency = [], None
     text = text.replace("’", "'").replace("–", "-").replace("—", " ")
-    found = [(m.lastgroup, m.group(), m.start(), m.end()) for m in PIECE.finditer(text, begin, len(text) if stop is None else stop)]
+    stop = len(text) if stop is None else stop
+    found = [(m.lastgroup, m.group(), m.start(), m.end()) for m in takewhile(lambda m: m.start() < stop, PIECE.finditer(text, begin))]
     for i, (kind, raw, start, end) in enumerate(found):
         following = found[i + 1] if i + 1 < len(found) else None
         before = text[start - 1] if start else " "
@@ -267,7 +279,7 @@ def pieces(text, begin=0, stop=None):
         elif kind == "symbol":
             tokens.append(Token(*spot, raw, SYMBOLS[raw]))
         elif kind == "slash":
-            per = bool(following and is_unit(following[1]))
+            per = is_per(text, start)
             tokens.append(Token(*spot, raw, ("per",) if per else ("", "per", "or", "slash"), skippable=not per))
         elif following and following[0] == "number" and following[2] == end and not before.isalnum():
             tokens.append(Token(*spot, raw, ("minus", "negative")))

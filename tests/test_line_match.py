@@ -390,6 +390,11 @@ def test_a_rate_matches_only_the_same_units(short):
         ("It falls at 9.8 metres per second squared.", "It falls at 9.8 m/s²."),
         ("The area is x squared.", "The area is x²."),
         ("Thirty tokens per request.", "30 tokens/request."),
+        ("Count the requests per GPU.", "Count the requests/GPU."),
+        ("Pick a CPU or GPU.", "Pick a CPU/GPU."),
+        ("The max min values.", "The max/min values."),
+        ("The max and min values.", "The max/min values."),
+        ("Ten requests per minute.", "10 requests/min."),
         ("Use one and or the other.", "Use one and/or the other."),
         ("The input output table.", "The input/output table."),
         ("Mbps means megabits per second, and 100 megabits per second is slow.", "Mbps means megabits per second, and 100 Mbps is slow."),
@@ -413,6 +418,14 @@ def test_a_slash_is_read_the_way_it_is_said(script, heard):
 def test_a_rate_does_not_hide_a_changed_word(script, heard):
     assert not matches(script, heard)
     assert not matches(heard, script)
+
+
+@pytest.mark.parametrize("prefix, word", [("K", "kilo"), ("M", "mega"), ("G", "giga"), ("T", "tera")])
+def test_bits_and_bytes_per_second_are_told_apart(prefix, word):
+    bits, bytes_ = [f"{prefix}bps", f"{prefix}b/s", f"{word}bits per second"], [f"{prefix}Bps", f"{prefix}B/s", f"{word}bytes per second"]
+    for a in bits + bytes_:
+        for b in bits + bytes_:
+            assert matches(f"It moves 100 {a} here.", f"It moves 100 {b} here.") == ((a in bits) == (b in bits)), (a, b)
 
 
 def test_a_name_may_contain_a_slash():
