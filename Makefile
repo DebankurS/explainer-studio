@@ -147,7 +147,7 @@ voiceover:
 	uv run explainer narrate $(video)$(if $(publish), --publish)$(if $(fresh), --fresh)$(FINISHING)
 ifneq ($(IS_VOICEOVER),)
 	$(ASSEMBLE)
-	$(if $(keep),$(call CLEANUP),@if [ -f $(WORK)/voice/delivery.json ]; then echo "kept $(WORK)/, because some lines may not sound right; when you are happy with them, run the same command again to finish and delete it"; else scripts/cleanup.sh $(video); fi)
+	$(if $(keep),$(call CLEANUP),@if [ -f $(WORK)/voice/delivery.json ]; then echo "kept $(WORK)/, because some lines may not sound right; when you are happy with them, run make voiceover video=$(video) to finish and delete it"; else scripts/cleanup.sh $(video); fi)
 endif
 
 voice-process:

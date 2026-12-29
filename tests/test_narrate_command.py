@@ -71,3 +71,11 @@ def test_the_make_targets_call_the_commands(tmp_path, style, words, commands):
     assert done.returncode == 0, done.stderr
     ran = [line.removeprefix("uv run explainer ").strip() for line in done.stdout.splitlines() if line.startswith("uv run explainer ")]
     assert ran == [command.replace("assemble", f"assemble {tmp_path}/script.md") for command in commands]
+
+
+@pytest.mark.parametrize("windows", [False, True])
+def test_only_narration_with_a_gpu_voice_refuses_windows(monkeypatch, windows):
+    monkeypatch.setattr(narrate, "ON_WINDOWS", windows)
+    monkeypatch.setattr(narrate, "find", lambda program: "/bin/bash")
+    monkeypatch.setattr(narrate, "worker_kind", lambda: "ssh")
+    assert narrate.Narration.reachable_worker(None) == ("no-bash" if windows else "ssh")

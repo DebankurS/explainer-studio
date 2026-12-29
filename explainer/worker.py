@@ -112,7 +112,7 @@ def compute(*words, env=None, quiet=False):
 
 
 def worker_kind():
-    if os.name == "nt" or not find("bash"):
+    if not find("bash"):
         fix = "install bash (on Windows, run this inside WSL2), then run the command again"
         raise Failed("bash_missing", "GPU work needs bash, and it isn't installed.", fix)
     shown, wrong = worker()

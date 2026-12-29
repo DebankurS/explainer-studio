@@ -13,6 +13,7 @@ from explainer.formats import format_args, saved_format
 from explainer.line_match import differences
 from explainer.loudness import TARGET_LUFS, level_dir
 from explainer.result import Result
+from explainer.setup import find
 from explainer.timings import Stopwatch
 from explainer.video import open_video, run_scene, unlisted_names
 from explainer.voice import (
@@ -36,6 +37,7 @@ from explainer.words import ensure_words, load_words, parse_text, whisper_availa
 from explainer.worker import TRY_AGAIN, Failed, ProgressBars, chosen_worker, compute, last_line, stream, worker_kind
 
 KIT = config.ROOT / "voice_kit"
+ON_WINDOWS = os.name == "nt"
 
 
 def counted(number, thing):
@@ -179,6 +181,9 @@ class Narration:
             said = quiet_step("changed.py", self.pending, self.voice_dir, self.compute, *(["fresh"] if self.fresh else []))
         print(said, end="", flush=True)
         todo = self.queued()
+        if todo and self.compute == "no-bash":
+            fix = "install bash (on Windows, run this inside WSL2), then run the command again"
+            raise Failed("bash_missing", "New audio is needed, and GPU voices need bash. On Windows, that means WSL2.", fix)
         if todo and not local:
             chosen_worker()
         if todo and local and not whisper_available():
@@ -187,12 +192,7 @@ class Narration:
         return todo
 
     def reachable_worker(self):
-        try:
-            return worker_kind()
-        except Failed as error:
-            if error.reason == "bash_missing":
-                return "no-bash"
-            raise
+        return "no-bash" if ON_WINDOWS or not find("bash") else worker_kind()
 
     def make(self, items):
         count, self.generated = len(items), True

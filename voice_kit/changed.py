@@ -15,13 +15,13 @@ OLD_VERSION = 3
 OFF = "the GPU machine is off"
 NO_ANSWER = "the GPU machine couldn't answer"
 NO_WORKER = "no GPU machine is set up"
-NO_BASH = "GPU work needs bash, and it isn't installed"
+NO_BASH = "GPU voices need bash, which isn't available here"
 MISSING = "a file is missing"
 WHAT_TO_DO = {
     OFF: "turn the machine on",
     NO_ANSWER: "fix the problem shown above",
     NO_WORKER: "set one up",
-    NO_BASH: "install it",
+    NO_BASH: "install it (on Windows, use WSL2)",
     MISSING: "put the file back",
 }
 TRAINED = "the trained voice"
