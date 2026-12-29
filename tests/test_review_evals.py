@@ -1030,7 +1030,7 @@ def test_nothing_changed_since_the_reviewer_last_passed():
     recorded, now = json.loads((EVALS / "passed.json").read_text())["fingerprint"], module.fingerprint()
     changed = sorted(part for part in now if now[part] != recorded.get(part))
     assert set(recorded) == set(now) and not changed, (
-        f"changed since the reviewer last passed its tests: {', '.join(changed)}. Run them again (docs/TECH_NOTES.md, section 11), "
+        f"changed since the reviewer last passed its tests: {', '.join(changed)}. Run them again (docs/PR_REVIEW.md#testing-the-reviewer), "
         f"then update scripts/review/evals/passed.json. The new fingerprint is {json.dumps(now)}"
     )
 
