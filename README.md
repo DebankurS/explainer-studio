@@ -179,7 +179,7 @@ Every command has `--help`, and `--json` prints its result for a program to read
 | `explainer voice eval <version> [--checkpoints 1800 2400]` | lists the checkpoints, or scores the ones you name |
 | `explainer voice eval --voices <voice> <voice>…` | compares voices of any engine |
 
-**`make` still works, until the end of February 2027.** Each `make` command prints the `explainer` command to use instead. The [changelog](CHANGELOG.md) lists them all.
+**`make` still works, until the end of February 2027.** Each `make` command prints the `explainer` command to use instead. The [notes of v0.30.0](https://github.com/DebankurS/explainer-studio/releases/tag/v0.30.0) list them all.
 
 **Videos from version 0.7 or older,** in `videos/` and `build/`, need `bash scripts/migrate.sh` once, before the end of February 2027. It moves them into `.work/` and `output/` and skips anything that already exists there. Their narration is then made again once. For Remotion videos it installs the packages again, and moves each video's own `node_modules/` to the Trash (macOS) or deletes it (elsewhere).
 
@@ -226,6 +226,6 @@ phonemizer and eSpeak NG turn words into sounds: Kokoro uses them to speak, and 
 | [`docs/TECH_NOTES.md`](docs/TECH_NOTES.md) | how a script becomes a video, file formats, limits and their reasons, troubleshooting |
 | [`docs/PR_REVIEW.md`](docs/PR_REVIEW.md) | how the automatic pull request review works, how to test it, and how to renew its token |
 | [`CONTRIBUTING.md`](CONTRIBUTING.md) | working on this repo |
-| [`CHANGELOG.md`](CHANGELOG.md) | release history |
+| [Releases](https://github.com/DebankurS/explainer-studio/releases) | what changed in each version |
 
 Issues and pull requests are welcome.

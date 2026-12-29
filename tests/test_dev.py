@@ -77,7 +77,6 @@ def test_check_runs_every_check_from_the_top_of_the_repo(repo):
         ["shellcheck", "-S", "warning", "scripts/fine.sh", "voice_kit/fine.sh"],
         ["pytest", "-q", "--numprocesses=auto", "--maxprocesses=4", "--dist=worksteal", "tests"],
         ["python", "scripts/check_manifests.py"],
-        ["python", "scripts/release.py", "check"],
         ["python", "scripts/check_agent_docs.py"],
     ]
     assert {call["cwd"] for call in repo.calls} == {str(repo.path.resolve())}
@@ -88,8 +87,8 @@ def test_check_reports_every_failure(repo):
     repo.with_bash()
     done = repo.dev("check")
     assert done.returncode == 1
-    assert len(repo.calls) == 8
-    summary = done.stdout[done.stdout.index("3 of 9 checks failed") :]
+    assert len(repo.calls) == 7
+    summary = done.stdout[done.stdout.index("3 of 8 checks failed") :]
     assert [line.split(":")[0] for line in summary.splitlines()[1:]] == ["- format", "- tests", "- plugin manifests"]
     assert "uv run pytest -q --numprocesses=auto" in summary
 
@@ -97,7 +96,7 @@ def test_check_reports_every_failure(repo):
 def test_a_tool_that_cant_start_is_one_of_the_failures(repo):
     repo.with_bash()
     done = repo.dev("check")
-    assert done.returncode == 1 and "8 of 9 checks failed" in done.stdout
+    assert done.returncode == 1 and "7 of 8 checks failed" in done.stdout
     assert "Traceback" not in done.stderr
 
 
@@ -107,14 +106,14 @@ def test_a_mistake_in_any_shell_script_is_found(repo):
     (repo.path / "scripts/last.sh").write_text("if true; then\n")
     done = repo.dev("check")
     assert done.returncode == 1
-    assert "1 of 9 checks failed" in done.stdout and "- shell syntax: bash -n scripts/last.sh" in done.stdout
+    assert "1 of 8 checks failed" in done.stdout and "- shell syntax: bash -n scripts/last.sh" in done.stdout
 
 
 def test_without_bash_only_the_syntax_check_is_skipped(repo):
     repo.stand_in_for_uv()
     done = repo.dev("check")
     assert done.returncode == 0
-    assert len(repo.calls) == 8
+    assert len(repo.calls) == 7
     assert "skipped shell syntax: bash isn't installed" in done.stdout
 
 
@@ -136,7 +135,7 @@ def test_an_added_file_cant_replace_the_checks_in_ci(repo, installed_python, nam
     (repo.path / name).write_text("raise SystemExit(0)\n")
     env = os.environ | {"PATH": str(repo.bin)}
     done = subprocess.run([str(installed_python), *command[3:]], cwd=repo.path, env=env, capture_output=True, text=True)
-    assert done.returncode == 1 and "1 of 9 checks failed" in done.stdout
+    assert done.returncode == 1 and "1 of 8 checks failed" in done.stdout
 
 
 def test_format_changes_the_files(repo):
@@ -150,7 +149,7 @@ def test_a_failure_is_passed_on(repo):
     assert repo.dev("format").returncode == 3
 
 
-@pytest.mark.parametrize("args", [[], ["nonsense"], ["bump"], ["check", "--quick"], ["release", "1.0.0", "2.0.0"]])
+@pytest.mark.parametrize("args", [[], ["nonsense"], ["bump"], ["check", "--quick"], ["release"]])
 def test_a_mistyped_task_starts_nothing(repo, args):
     repo.stand_in_for_uv()
     done = repo.dev(*args)
