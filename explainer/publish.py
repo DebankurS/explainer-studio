@@ -3,7 +3,7 @@ import sys
 from difflib import SequenceMatcher
 from pathlib import Path
 
-from explainer.voice import parse_script, srt_text
+from explainer.script import parse_script, srt_text
 
 MIN_CHAPTERS = 3
 MIN_CHAPTER_SECONDS = 10
