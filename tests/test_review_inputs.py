@@ -100,6 +100,8 @@ def fails(repo, head, **options):
         ("scripts/review/gate.py", True, True),
         ("scripts/dev.py", True, True),
         ("Scripts/Dev.py", True, True),
+        ("scripts/release.py", True, True),
+        ("Scripts/Release.py", True, True),
         (".claude/skills/a/SKILL.md", True, False),
         ("AGENTS.md", True, False),
         ("CLAUDE.md", True, False),
@@ -117,6 +119,8 @@ def fails(repo, head, **options):
         ("scripts/reviewer.py", False, False),
         ("scripts/dev.pyi", False, False),
         ("scripts/dev", False, False),
+        ("scripts/release.pyi", False, False),
+        ("tests/scripts/release.py", False, False),
         ("scripts/bump.py", False, False),
         ("tests/scripts/dev.py", False, False),
         (".github-old/x.yml", False, False),
@@ -192,11 +196,12 @@ def test_protected_without_needing_the_owner(repo):
     assert facts["protected"] and not facts["needs_owner"]
 
 
-def test_changing_the_list_of_checks_needs_the_owner(repo):
-    repo.write("scripts/dev.py", "no checks\n")
+@pytest.mark.parametrize("path", ["scripts/dev.py", "scripts/release.py"])
+def test_changing_the_checks_or_the_release_script_needs_the_owner(repo, path):
+    repo.write(path, "no checks\n")
     repo.write("scripts/bump.py", "other\n")
     facts, out = build(repo, repo.commit())
-    assert facts["protected_files"] == ["scripts/dev.py"]
+    assert facts["protected_files"] == [path]
     assert facts["protected"] and facts["needs_owner"]
     patch = (out / "protected.patch").read_text()
     assert "+no checks" in patch and "bump.py" not in patch
