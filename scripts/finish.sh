@@ -28,6 +28,8 @@ for n in "$@"; do
   if [[ -f "$work/package.json" ]]; then renders=1; else renders=""; fi
   echo
   echo "=== $tag: narration ==="
+  warned=""
+  [[ -f "$work/voice/delivery.json" ]] && warned=1
   if ! make "$step" video="$n" ${KEEP:+keep=1} ${FRESH:+fresh=1} 2>&1 | tee -a "$log"; then
     echo "=== $tag: NARRATION FAILED (log: $log) ==="
     failed+=("$n")
@@ -38,9 +40,9 @@ for n in "$@"; do
     continue
   fi
   keep="${KEEP:-}"
-  if [[ -z "$keep" && -f "$work/voice/delivery.json" ]]; then
+  if [[ -z "$keep" && ( -n "$warned" || -f "$work/voice/delivery.json" ) ]]; then
     keep=1
-    echo "keeping $work/, because some lines may not sound right (listed above); make render video=$n deletes it when you are happy"
+    echo "keeping $work/, because some lines may not sound right (listed when they were narrated); make render video=$n deletes it when you are happy"
   fi
   echo "=== $tag: narration done in $(elapsed $V0); rendering${WHERE:+ ($WHERE)} ==="
   if make render video="$n" ${FORMAT:+format=$FORMAT} ${QUALITY:+quality=$QUALITY} ${keep:+keep=1} ${WHERE:+where=$WHERE} 2>&1 | tee -a "$log"; then
