@@ -8,7 +8,7 @@ import tempfile
 from pathlib import Path
 
 MAX_DIFF_BYTES = 400_000
-OWNER_PATHS = (".github", "scripts/review", "scripts/dev.py")
+OWNER_PATHS = (".github", "scripts/review", "scripts/dev.py", "scripts/release.py")
 PROTECTED_PATHS = (*OWNER_PATHS, ".claude", "agents.md", "claude.md", "contributing.md")
 WORKFLOW_FILE = re.compile(r"\.github/workflows/[^/]+\.ya?ml|(.*/)?action\.ya?ml", re.DOTALL)
 IMAGE_OR_FONT = {

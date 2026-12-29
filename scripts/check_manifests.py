@@ -1,4 +1,5 @@
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -13,6 +14,10 @@ skills = sorted(p.parent.name for p in (ROOT / "skills").glob("*/SKILL.md"))
 errors = []
 if len(set(versions.values())) > 1:
     errors.append(f"plugin versions differ: {versions}")
+newest = re.search(r"^## (.*)", (ROOT / "CHANGELOG.md").read_text(encoding="utf-8"), re.M)
+heading = newest[1] if newest else ""
+if not re.fullmatch(re.escape(versions["plugin.json"]) + r" \(\d{4}-\d\d-\d\d\)", heading):
+    errors.append(f"CHANGELOG.md: the newest heading is {heading!r}, but the plugin version is {versions['plugin.json']}")
 if names != {"explainer-studio"}:
     errors.append(f"plugin names differ: {names}")
 for name in skills:

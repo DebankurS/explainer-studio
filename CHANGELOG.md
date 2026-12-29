@@ -1,6 +1,24 @@
 # Changelog
 
-## Unreleased
+## 0.23.0 (2026-12-29)
+
+### Draft a Remotion video before narrating it
+- `make draft` and `make studio` no longer need `make voiceover` first (#163). Lines without audio get silence and an estimated length, as in Manim drafts. `make render` still refuses them.
+- A Remotion draft always follows the current `script.md`. After you edit a line, the draft shows the new text, and `make render` asks you to narrate it first.
+- `make draft` says which lines have an estimated length and which names have no pronunciation entry yet, for both styles.
+
+### Clearer `make models`
+- If one download fails, `make models` still gets the others, then lists every problem with its fix. It also says so when `curl` is missing.
+- `make check` only checks the code now. It no longer prints the compute backend and the WSL2 graphics card; `scripts/compute.sh info` shows the backend.
+
+### Dia and Orpheus use fixed model versions
+- The models of the experimental Dia and Orpheus engines, and the audio codecs they need, now come from fixed versions with checksums (#130). A file that doesn't match stops the run. Every model the project downloads is now pinned.
+- Orpheus training leaves out the held-out sentences in `voice_kit/heldout.txt`, like F5 training. It also no longer trains on clips marked `CHECK`, whose audio doesn't match their text.
+
+### `make new` can be repeated after a failure
+- If `make new` fails or is stopped partway, for example while installing the Remotion packages, it leaves nothing behind, and you can run the same command again. Before, it said that the video already existed.
+- When npm can't install the packages, `make new` shows what npm reported and what to run next.
+- It now ends with the one command to run next, instead of a list.
 
 ## 0.22.0 (2026-12-29)
 
