@@ -238,7 +238,7 @@ Two more engines, **Orpheus 3B** (LoRA fine-tuning) and **Dia 1.6B** (zero-shot 
 | `make redo video=<n> match="<phrase>"` | new take (new seed) of just the lines containing the phrase; both styles |
 | `make narrate video=<n> fresh=1` | regenerate every line |
 | `make names video=<n>` | list names in the script with no pronunciation entry, without narrating (the agent fills these in) |
-| `make voiceover video=<n> [publish=1] [keep=1]` | voice-over track, timeline with word times, subtitles, and word-level captions (a voice-over video's `.work/<n>/` is then deleted unless `keep=1`) |
+| `make voiceover video=<n> [publish=1] [keep=1]` | voice-over track, timeline with word times, subtitles, and word-level captions (a voice-over video's `.work/<n>/` is then deleted unless `keep=1` or some lines may not sound right) |
 | `make session name=<n> [packs=… talk=…]` | new recording session script: mostly free-talk prompts plus short packs |
 | `make record session=<n> take=<id>` | record one take from your mic: live meter, then a quality check that blocks takes too noisy to clean (`check=1` checks an existing file) |
 | `make voice-process` | recording sessions → training clips; unchanged sessions are skipped (`fresh=1` rebuilds them all) |
@@ -282,7 +282,7 @@ package.json        npm workspace over .work/*, so Remotion videos share one nod
 tsconfig.json       lets Remotion, run from the repo root, compile each video's remotion.config.ts
 ```
 
-Each video's working files live in `.work/<n>/` only until its final render succeeds; then that folder is deleted and only `output/` remains, so changing a finished video means making it again. `keep=1` on `make render`, `make voiceover` or `make finish` keeps them; a failed render deletes nothing.
+Each video's working files live in `.work/<n>/` only until its final render succeeds; then that folder is deleted and only `output/` remains, so changing a finished video means making it again. `keep=1` on `make render`, `make voiceover` or `make finish` keeps them, and `make voiceover` and `make finish` keep them anyway while they list lines that may not sound right; a failed render deletes nothing.
 
 Videos made with 0.7.x live in `videos/<n>/` and `build/<n>/`, and older ones kept everything (narration, `media/`, `out/`, `public/`, `node_modules/`) in `videos/<n>/`. Run `make migrate` once to move them into `.work/<n>/` and `output/`; it moves files, skips anything whose destination already exists, removes the emptied `videos/` and `build/`, and reinstalls the shared `node_modules/` for Remotion videos, moving each video's own copy to the Trash (macOS) or deleting it (elsewhere). Those versions kept no record of which lines passed the check, so the next `make narrate` or `make voiceover` generates the narration again, once.
 

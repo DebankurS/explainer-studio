@@ -291,7 +291,8 @@ class Narration:
             if self.takes:
                 save_takes(self.voice_dir, before)
             raise
-        forget_old_notes(self.voice_dir, {item["key"] for item in every_item}, accepted=not items)
+        reused = {item["key"] for item in every_item} - {item["key"] for item in items}
+        forget_old_notes(self.voice_dir, reused, accepted=not items)
         if self.fresh:
             for item in items:
                 discard_record(self.voice_dir / f"{item['key']}.wav")

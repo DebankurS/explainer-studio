@@ -48,7 +48,7 @@ for item in items:
     paused = "paused" in item["text"] or (first and ("hesitant" in item["text"] or "worsening" in item["text"]))
     half, silence = 0.1 * np.sin(2 * np.pi * 220 * np.arange(12000) / 24000), np.zeros(48000 if paused else 0)
     sf.write(out / f"{item['key']}.wav", np.concatenate([half, silence, half, np.zeros(4800)]), 24000, subtype="PCM_16")
-    wrong = "wrong" in item["text"] or ("flaky" in item["text"] and first) or ("worsening" in item["text"] and not first)
+    wrong = "wrong" in item["text"] or os.environ.get("STOP") == "wrong" or ("flaky" in item["text"] and first) or ("worsening" in item["text"] and not first)
     with open(said.parent / "spoken", "a") as f:
         f.write(f"{item['key']}|{retry_speed(item.get('speed', 1.0), attempt)}|{item.get('voice')}\\n")
     (said / item["key"]).write_text("Nothing like it." if wrong else item["text"])
@@ -694,3 +694,14 @@ def test_redo_and_a_run_that_cannot_start_keep_the_other_warnings(project):
     assert project.narrate().returncode == 1
     project.write(both[0], "The first line.")
     assert warned(project.narrate("--json")) == both[:1]
+
+
+@KOKORO
+def test_an_old_warning_never_hides_that_new_audio_has_wrong_words(project):
+    kokoro_model(project, b"old")
+    project.write("This one is paused.")
+    assert warned(project.narrate("--json")) == ["This one is paused."]
+    kokoro_model(project, b"new")
+    run = project.narrate("--json", STOP="wrong", NARRATE_RETRIES="0")
+    assert (run.returncode, result_of(run)["reason"]) == (1, "lines_failed")
+    assert warned(run) == []
