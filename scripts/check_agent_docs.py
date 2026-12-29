@@ -16,7 +16,10 @@ DOCS = [
     *sorted((ROOT / "skills").glob("*/SKILL.md")),
     *sorted((ROOT / ".claude/skills").glob("*/SKILL.md")),
 ]
-OTHER_DOCS = [ROOT / name for name in ("README.md", "CONTRIBUTING.md", "docs/STYLES.md", "docs/TECH_NOTES.md", "voice_kit/README.md")]
+OTHER_DOCS = [
+    ROOT / name
+    for name in ("README.md", "CONTRIBUTING.md", "docs/STYLES.md", "docs/TECH_NOTES.md", "docs/PR_REVIEW.md", "voice_kit/README.md")
+]
 TARGETS = set(re.findall(r"^([a-z][\w-]*):", (ROOT / "Makefile").read_text(), re.M))
 TOP_LEVEL = {p.name for p in ROOT.iterdir()}
 CLASSES = {
