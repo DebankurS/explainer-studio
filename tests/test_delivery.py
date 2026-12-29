@@ -84,6 +84,13 @@ def test_sound_after_the_last_word_is_a_problem(tmp_path):
     assert "after the last word" in problem and "1.0 s" in problem
 
 
+def test_a_number_at_the_end_may_go_on_after_its_word_time(tmp_path):
+    line = "Apollo 11 landed on the Moon in July 1969."
+    assert delivery_problems(spoken(tmp_path, line, end=0, extra=[tone(0.6), np.zeros(SR // 5)]), line) == []
+    [problem] = delivery_problems(spoken(tmp_path, line, extra=[tone(1.6), np.zeros(SR // 5)]), line)
+    assert "after the last word" in problem
+
+
 def test_silence_after_the_last_word_is_fine(tmp_path):
     assert delivery_problems(spoken(tmp_path, end=2.0), LINE) == []
 

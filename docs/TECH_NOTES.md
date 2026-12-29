@@ -87,6 +87,7 @@ The package is installed editable through `[build-system]` hatchling in `pyproje
 | `explainer/manim_style.py` | manim | `NarratedScene`, the Manim adapter: `vo()` yields a `Line` with word cues, and checks the layout |
 | `explainer/words.py` | numpy, soundfile, whisper-cli (no Manim) | word timing: Whisper DTW token times (`-dtw large.v3.turbo -nfa -nf`) grouped into words, aligned to the script's words with difflib; caches the raw transcript as `voice/<key>.whisper.json` and the timings as `voice/<key>.words.json` |
 | `explainer/line_match.py` | phonemizer, espeakng-loader | the word-by-word comparison of a script line and its transcript, for `verify.py` and `process.py` (section 5, `verify.py`) |
+| `explainer/delivery.py` | numpy, soundfile | the delivery check for `verify.py` (pauses, pace, endings), and which take is kept when a line doesn't pass it (section 5, `verify.py`) |
 | `explainer/checks.py` | words | the record that a line passed the check, moving passed lines into `voice/`, and what a final render says about lines without one |
 | `explainer/render_check.py` | checks | stops a Remotion render when a line in `public/timeline.json` has no valid check record |
 | `explainer/formats.py` | ffprobe | output sizes, flags, file names and safe areas |
@@ -215,6 +216,13 @@ It says that `voice/<key>.wav` passed the check, and which version of the check:
 - **A line without a valid record is never treated as finished.** `tts()` queues it again, and `explainer assemble` and the final `make render` stop and name it. For Remotion, `python -m explainer.render_check .work/<n>` checks the lines in `public/timeline.json` before the render; for Manim, see `NarratedScene`.
 - **It holds no hash of the wav,** because levelling changes the wav after the check. Levelling writes to a hidden file beside the wav and then replaces it, so a stop can't leave half a file with a valid record.
 - **Older `voice/` folders** have no records, or records with version 1 (the check that compared letters, not words), so their lines are generated again once. Take numbers stay.
+
+### `delivery.json` (lines that may not sound right)
+
+Two short-lived files with this name, both separate from the check records, so audio without a delivery result stays valid:
+
+- **In the batch's checked folder,** `verify.py` writes `{key: [what was measured]}` for the lines with the right words but a delivery problem, and `{}` when there are none. If the file is missing, the GPU worker runs older code: narration goes on and says to run `make deploy-gpu`.
+- **In `voice/`,** only while `narrate.sh` runs, `accept.py` keeps `{line: {take, engine, problems}}`: the latest take of each such line that has the right words. The retakes, the fallback and the report at the end use it.
 
 ### `pending.json` (narration batch)
 
@@ -396,7 +404,30 @@ Two of the three accepted are a removed "dollars" where Whisper wrote "$12 milli
 - The held-out sets were not unseen in the end: each lost 4 of 100 lines when first measured, and four general rules (metre and meter, weak forms, an added "$", capitals that are read as a word) came from them. The last row is the fairest estimate, though it repeats their sentences. Number forms from the recording scripts ("$19.99", "3:1") were added after it, without changing any count. It misses the target of 1 in 100 on the first try and meets it after the retries.
 - Nobody listened to the audio, so a rejected line may be a real mispronunciation. In "LoRA" heard as "Low R-ray" and "query's" heard as "querish" that is likely. The "query's" line was in the attention example and has been reworded.
 - What is left is mostly words that run together ("Bees see" heard as "BC", "top-p set" as "top piece set").
-- F5 and Chatterbox lines need a GPU and are not measured yet.
+- F5 and Chatterbox: @WORDS@
+
+**Delivery.** A line with the right words is also measured by `explainer/delivery.py`, from the audio and Whisper's word times, with no extra model. The level is taken every 10 ms, relative to the line's own speech (its 95th percentile), because the engines differ in loudness by up to 10 dB and lines aren't levelled yet. Anything more than 40 dB below speech is silence.
+
+| Check | Warns when | Starter Kokoro voice | F5 fine-tune | Chatterbox clone |
+|---|---|---|---|---|
+| lines measured (right words) | | 276 | 249 | @CBN@ |
+| pause inside a sentence | over 1.2 s | up to 0.48 s | up to 1.10 s | @CBI@ |
+| pause after `.` `?` `!` `:` `;` `…` | over 2.5 s | up to 0.66 s | up to 1.99 s | @CBB@ |
+| pace, for lines of 8 words or more | under 1.2 or over 5.5 words per second | 1.50–4.47 | 1.95–3.96 | @CBP@ |
+| sound after the last word | over 0.45 s; 1.5 s when that word has a digit | words up to 0.29 s, numbers up to 0.38 s | up to 0.22 s | @CBT@ |
+| last word cut off: level of the last 10 ms | above -20 dB | -57 dB | -26 dB | @CBC@ |
+| lines warned about | | 0 | 0 | @CBF@ |
+
+@OTHER@
+
+- **Which word a pause follows:** the last word whose end lies before the end of the silence. Whisper gives a full stop its own time, often 0.7 s into the pause, so comparing with the start or the middle of the silence picks the word before.
+- **Pace** counts at most 1.2 s of each silence, so one long pause isn't reported twice. The slowest real lines are full of numbers ("GPT-3 has 175 billion parameters and 96 layers").
+- **Sound after the last word** has a looser limit for numbers, because Whisper ends them early: by up to 0.53 s for "1969" in another Kokoro voice, against 0.32 s for any other word. Noise after a number is therefore often missed.
+- **An F5 file often ends within 10 ms of its last sound,** already faded, so the distance to the end of the file says nothing. The level at the very end does.
+
+@DEFECTS@
+
+**What a warning does.** `verify.py` prints a `WARN` line with the measured values and still records the line as checked. With F5 and Chatterbox, `narrate.sh` gives it a new take together with the lines that failed, within `NARRATE_RETRIES`. After the last try the latest take with the right words is kept, even if a later take had wrong words. The same happens when a run stops early, for example because the GPU can't be reached. With Kokoro nothing is retried. The lines still warned about are listed at the end of the run, and the run succeeds. Lines that were already in `voice/` aren't measured again.
 
 ## 6. Fine-tuning
 

@@ -15,6 +15,7 @@ PAUSE_BETWEEN_SENTENCES = 2.5
 PACE = (1.2, 5.5)
 PACE_WORDS = 8
 TAIL = 0.45
+TAIL_AFTER_NUMBER = 1.5
 CUT_OFF_DB = -20.0
 SENTENCE_END = re.compile(r"[.?!:;…][\"'”’)\]]*$")
 
@@ -27,7 +28,7 @@ def loudness(wav):
         return np.full(count, -np.inf)
     frames = audio.mean(axis=1)[-count * size :].reshape(count, size)
     rms = np.sqrt(np.mean(frames**2, axis=1))
-    return 20 * np.log10(np.maximum(rms, 1e-9) / np.percentile(rms, 95))
+    return 20 * np.log10(np.maximum(rms, 1e-9) / max(np.percentile(rms, 95), 1e-9))
 
 
 def silences(sound):
@@ -56,8 +57,10 @@ def pace_problem(count, seconds):
 
 
 def ending_problem(last_word, last_sound, end_level):
-    if last_sound - last_word > TAIL:
-        return f"sound after the last word: it goes on for {last_sound - last_word:.1f} s (limit {TAIL} s)"
+    word, end = last_word
+    limit = TAIL_AFTER_NUMBER if any(letter.isdigit() for letter in word) else TAIL
+    if last_sound - end > limit:
+        return f"sound after the last word: it goes on for {last_sound - end:.1f} s (limit {limit} s)"
     if end_level > CUT_OFF_DB:
         return "last word cut off: the audio stops while it is still being said"
     return None
@@ -66,15 +69,15 @@ def ending_problem(last_word, last_sound, end_level):
 def delivery_problems(wav, line):
     levels, heard = loudness(wav), cached_whisper(wav)
     sound = levels > SILENCE_DB
-    ends = [end for _, end in parse_words(heard)]
-    if not sound.any() or not ends:
+    spoken = parse_words(heard)
+    if not sound.any() or not spoken:
         return []
     words = align(line, heard_words(heard, wav), sf.info(str(wav)).duration)
     gaps = silences(sound)
     pauses = [pause_problem(start, end, words) for start, end in gaps]
     speaking = sound.sum() * FRAME + sum(min(end - start, PAUSE_IN_SENTENCE) for start, end in gaps)
     last_sound = (np.nonzero(sound)[0][-1] + 1) * FRAME
-    found = [*pauses, pace_problem(len(words), speaking), ending_problem(ends[-1], last_sound, levels[-1])]
+    found = [*pauses, pace_problem(len(words), speaking), ending_problem(spoken[-1], last_sound, levels[-1])]
     return [problem for problem in found if problem]
 
 
