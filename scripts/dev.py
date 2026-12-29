@@ -7,6 +7,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = ROOT / "scripts"
+PARALLEL = ["--numprocesses=auto", "--maxprocesses=4", "--dist=worksteal"]
 
 
 def shell_scripts():
@@ -21,7 +22,7 @@ def checks():
         ("imports", [[*uv, "python", "-c", "import explainer, explainer.app, explainer.cli, explainer.manim_style"]]),
         ("shell syntax", [["bash", "-n", script] for script in shell_scripts()]),
         ("ShellCheck", [[*uv, "shellcheck", "-S", "warning", *shell_scripts()]]),
-        ("tests", [[*uv, "pytest", "-q", "tests"]]),
+        ("tests", [[*uv, "pytest", "-q", *PARALLEL, "tests"]]),
         ("plugin manifests", [[*uv, "python", "scripts/check_manifests.py"]]),
         ("change notes", [[*uv, "python", "scripts/release.py", "check"]]),
         ("agent docs", [[*uv, "python", "scripts/check_agent_docs.py"]]),
