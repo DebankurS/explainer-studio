@@ -247,7 +247,7 @@ def test_without_a_person_a_missing_style_stops_and_lists_the_styles(extra):
 
 @pytest.mark.parametrize(("answer", "source"), [("1", "topic.py"), ("remotion", "package.json"), ("3", "script.md")])
 def test_a_person_is_asked_for_the_style(repo, capsys, monkeypatch, answer, source):
-    monkeypatch.setattr(app, "person_present", lambda: True)
+    monkeypatch.setattr("explainer.command.person_present", lambda: True)
     monkeypatch.setattr("builtins.input", lambda: answer)
     assert app.main(["new", "topic"]) == 0
     out, err = capsys.readouterr()
@@ -256,7 +256,7 @@ def test_a_person_is_asked_for_the_style(repo, capsys, monkeypatch, answer, sour
 
 
 def test_a_wrong_answer_creates_nothing(repo, monkeypatch):
-    monkeypatch.setattr(app, "person_present", lambda: True)
+    monkeypatch.setattr("explainer.command.person_present", lambda: True)
     monkeypatch.setattr("builtins.input", lambda: "4")
     assert app.main(["new", "topic"]) == 2
     assert not (repo / ".work").exists()
@@ -264,7 +264,7 @@ def test_a_wrong_answer_creates_nothing(repo, monkeypatch):
 
 def test_a_person_is_not_asked_about_a_name_that_is_taken(repo, monkeypatch):
     plan(repo, script="mine")
-    monkeypatch.setattr(app, "person_present", lambda: True)
+    monkeypatch.setattr("explainer.command.person_present", lambda: True)
     monkeypatch.setattr("builtins.input", lambda: pytest.fail("asked"))
     assert app.main(["new", "topic"]) == 1
 
