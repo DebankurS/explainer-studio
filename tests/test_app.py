@@ -52,7 +52,7 @@ def test_help_starts_with_the_everyday_path(capsys):
 
 @pytest.mark.parametrize("name", app.COMMANDS)
 def test_each_command_has_its_own_help(capsys, name):
-    text = help_of(capsys, name)
+    text = help_of(capsys, *name.split())
     assert f"usage: explainer {name}" in text
     assert "--json" in text
 

@@ -115,12 +115,10 @@ make render video=attention
 **Upgrade to your own voice** (optional): you need an NVIDIA GPU on Linux—either on this same machine or over SSH (your workstation, a Windows PC running Linux in WSL2, or a rented cloud GPU). Install `uv`, `rsync`, `ffmpeg` and a C compiler (`apt install rsync ffmpeg build-essential cmake` on Ubuntu). In `config.env`, set `COMPUTE=local` to run on this machine, or set `GPU_HOST` (that selects `COMPUTE=ssh`; for a non-default port, use a `Host` alias in `~/.ssh/config`). To run GPU jobs (narration engines, F5 training, and evaluation) inside `gpu/Dockerfile` instead of installing Python GPU environments on the host, also set `GPU_RUNTIME=docker` (uses the NVIDIA Container Toolkit on Linux, or Docker Desktop's WSL2 backend on Windows—Docker Desktop is free for personal use, education, and small businesses, paid for larger companies; Docker on macOS cannot reach Metal, so Macs keep running natively). Then:
 
 ```bash
-make models training=1
 make deploy-gpu
 ```
 
-- `make models training=1` adds the denoiser used for training data.
-- `make deploy-gpu` installs the voice engines and Whisper on the GPU host and checks the GPU. Lines generated there are also checked there, so narration barely uses your machine.
+- `make deploy-gpu` installs the voice engines and Whisper on the GPU host and checks the GPU. It also says which voice clips on the host it replaces. Lines generated there are also checked there, so narration barely uses your machine.
 
 **Render on the GPU host too** (optional): `make render video=<n> where=remote` copies the video and its narration to the host, renders it there and copies the mp4 back to `output/<n>.mp4`, so your laptop stays free. Rendering uses the CPU, not the GPU, so it isn't always faster; it frees your machine. The host (Linux, or Linux in WSL2 on Windows) needs:
 
@@ -227,7 +225,7 @@ Two more engines, **Orpheus 3B** (LoRA fine-tuning) and **Dia 1.6B** (zero-shot 
 | Command | What it does |
 |---|---|
 | `make setup` | install dependencies, create `config.env` |
-| `make models [training=1]` | download Whisper and the Kokoro starter voice (plus the denoiser for training) |
+| `make models [training=1]` | download Whisper and the Kokoro starter voice (plus the denoiser for training, which is otherwise downloaded when a recording first needs it) |
 | `make deploy-gpu` | set up or update the compute backend (`COMPUTE` in `config.env`) |
 | `make new name=<n> style=manim\|remotion\|voiceover` | scaffold a new video (without `style=`, it asks) |
 | `make draft video=<n> [from=12 to=15] [format=vertical]` | quick preview (Manim: 480p; Remotion: quarter size), of the whole video or only those narration lines, before or after narrating |
@@ -260,6 +258,8 @@ explainer/          the Python package
   draft.py          previews for `make draft` and `make studio`
   sheet.py          contact sheets for `make sheet`
   setup.py          downloads the models for `make models`, and checks what this computer has
+  worker.py         runs scripts/compute.sh, for `make deploy-gpu`
+  voice_model.py    recording, training and scoring a voice, for `make record`, `make train` and the others
   app.py, result.py the `explainer` command that the Makefile calls, and what it returns
   cli.py            its internal steps, such as `explainer collect | assemble`
 .work/              hidden working folder per video while you make it: script, scene code, narration, drafts, logs (git-ignored)
