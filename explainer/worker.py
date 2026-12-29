@@ -7,20 +7,14 @@ import sys
 import threading
 
 from explainer import config
-from explainer.result import Result
+from explainer.result import Failed, Result, stopped
 from explainer.setup import find, worker
 
 NO_WORKER = "set GPU_HOST in config.env (or COMPUTE=local or COMPUTE=kaggle), then run the command again"
 TRAIN_NEXT = "choose a version that doesn't exist yet, then run: explainer voice train <version>"
 CLEANUP_SECONDS = 10
 BAR = 30
-TRY_AGAIN = "correct what the text above names, then run the command again"
-
-
-class Failed(Exception):
-    def __init__(self, reason, message, next_step=TRY_AGAIN, problems=()):
-        super().__init__(message)
-        self.reason, self.next_step, self.problems = reason, next_step, list(problems)
+KIT = config.ROOT / "voice_kit"
 
 
 def reported(command):
@@ -29,7 +23,7 @@ def reported(command):
             try:
                 return function(*args, **options)
             except Failed as error:
-                return Result(False, command, reason=error.reason, message=str(error), problems=error.problems, next=error.next_step)
+                return stopped(command, None, error)
 
         return run
 

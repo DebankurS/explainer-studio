@@ -4,7 +4,7 @@ Instructions for AI coding agents (Claude Code, Codex, Cursor, Gemini CLI, and o
 
 ## Setup check (do this first)
 
-If `AGENTS.local.md` exists (machine-specific notes, git-ignored), read it first and follow it; never copy it into committed files. Then run `uv run explainer setup`. It must say that this computer is ready. It also lists missing tools with the command that installs each one: Manim needs LaTeX (on Windows, TeX Live inside WSL2, not a Windows TeX install) and Remotion needs Node.js. If the style needs a missing one, tell the user rather than working around it.
+If `AGENTS.local.md` exists (machine-specific notes, git-ignored), read it first and follow it; never copy it into committed files. Then run `uv run explainer setup`. It must say that this computer is ready. It also lists missing tools with the command that installs each one: Manim needs LaTeX (on Windows, TeX Live inside WSL2, not a Windows TeX install) and Remotion needs Node.js. If the style needs a missing one, tell the user rather than working around it. On Linux, the first install compiles Manim's text library; if that fails, the user runs `sudo apt install libcairo2-dev libpango1.0-dev pkg-config build-essential`.
 
 Setup also adds a shortcut, so that `explainer` works on its own. If it isn't found, put `uv run` in front: `uv run explainer draft <topic>`. Every command explains itself with `--help`, ends by naming the next command, and prints its result as one JSON object with `--json`. It exits with 0 for success, 1 for failure and 2 for a command typed wrongly.
 
@@ -65,9 +65,9 @@ Recording, training, evaluating or deploying a voice: read [`docs/agents/voice-m
 - **Releases** happen by themselves every night. The pull request's title sets the version: start it with `feat: ` for something new, `feat!: ` for something that breaks what people use, and use a plain title for the rest. Never edit a version by hand.
 - Before anything leaves the machine (commit, push, PR, issue, comment), check it for private details and credentials by following [`.claude/skills/privacy-check/SKILL.md`](.claude/skills/privacy-check/SKILL.md) (`/privacy-check` in Claude Code).
 - **Merging:** merge a PR only when the maintainer has asked you to for that piece of work, and only one opened under the maintainer's name. Otherwise leave it open and say it's ready. Never approve a waiting review step, post a `merge-gate` status, or switch off or suggest switching off a rule to get past a finding; fix the finding, or tell the maintainer why you think it's wrong.
-- **Voices:** clone only with the owner's consent; never imitate a real person. For published or monetised videos, use the publish voice and check the licence table in `README.md`.
+- **Voices:** clone only with the owner's consent; never imitate a real person. For published or monetised videos, use the publish voice, and check that it is a Kokoro or Chatterbox voice: a `mine:` voice (F5-TTS) is for non-commercial use only.
 - **Long jobs** (`explainer setup --gpu`, `explainer finish`, training): offer the user one command to run in their own terminal (in Claude Code, `! <command>`) and wait for them to say it finished; then read its log once. Don't poll. If they'd rather you ran it, run it in the background and wait on a command that exits when the job does.
-- Keep `explainer/voice.py` and `explainer/words.py` free of Manim imports; other styles depend on them.
+- Keep `explainer/voice.py`, `explainer/script.py` and `explainer/words.py` free of Manim imports; other styles depend on them.
 - Code style: Ruff, no code comments.
 
 ## Where things are
@@ -75,6 +75,7 @@ Recording, training, evaluating or deploying a voice: read [`docs/agents/voice-m
 | Need | Look at |
 |---|---|
 | How styles work, output formats, where files go (`.work/<name>/` while you make a video, `output/` for results), adding a style | `docs/STYLES.md` |
-| Internals, formats, troubleshooting | `docs/TECH_NOTES.md` |
+| Which file does which step from script to video, internals, formats, troubleshooting | `docs/TECH_NOTES.md` |
+| The automatic pull request review and its tests | `docs/PR_REVIEW.md` |
 | Skills that wrap these playbooks | `skills/make-explainer-video/` (videos), `skills/record-voice-session/` (voice recording) |
 | Machine-specific notes, if present | `AGENTS.local.md` (for Claude Code, make `CLAUDE.local.md` a symlink to it: `ln -s AGENTS.local.md CLAUDE.local.md`) |

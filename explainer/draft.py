@@ -1,10 +1,10 @@
 from explainer.config import ROOT
 from explainer.formats import format_args, saved_format
 from explainer.ranges import DRAFT_LINES, frame_range, past_the_end
-from explainer.result import Result
+from explainer.result import Failed, Result, stopped
+from explainer.script import draft_track
 from explainer.video import open_video, remotion_project, remotion_tool, run_scene, run_tool, unlisted_names
-from explainer.voice import PRONUNCIATIONS_FILE, VOICE_MINE, VOICE_PUBLISH, draft_track, saved_voice
-from explainer.worker import Failed
+from explainer.voice import PRONUNCIATIONS_FILE, VOICE_MINE, VOICE_PUBLISH, saved_voice
 
 VOICES = (VOICE_MINE, VOICE_PUBLISH)
 
@@ -104,5 +104,5 @@ def make_draft(video, lines, fmt, live):
 def draft(video, lines=None, fmt=None, live=False):
     try:
         return make_draft(video, lines, fmt, live)
-    except Failed as stop:
-        return Result(False, "draft", video, reason=stop.reason, message=str(stop), next=stop.next_step)
+    except Failed as error:
+        return stopped("draft", video, error)
