@@ -9,7 +9,7 @@ uv run explainer setup
 uv run python scripts/dev.py check
 ```
 
-The first installs everything the project needs. The second runs lint, a format check, an import test, the unit tests in `tests/`, and shell script checks (syntax and ShellCheck); CI runs the same thing. The tests run in up to four processes at once.
+The first installs the Python packages, downloads the models and creates `config.env`. It also lists the tools you still have to install yourself, such as ffmpeg. The second runs lint, a format check, an import test, the unit tests in `tests/`, and shell script checks (syntax and ShellCheck); CI runs the same thing. The tests run in up to four processes at once.
 
 You don't need a GPU or a voice model to work on most of the project:
 - `explainer draft <name>` renders silently, at estimated line lengths (copy `examples/attention` into `.work/` for a first try).
