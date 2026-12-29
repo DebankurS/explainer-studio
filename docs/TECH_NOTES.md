@@ -130,7 +130,7 @@ A line in `config.env` is `KEY=value`. The value can be in single or double quot
 - **Finding uv:** the launcher sets `NoDefaultCurrentDirectoryInExePath` for itself and what it starts. Without it, Windows would look for `uv` and other tools in the current folder first, and could start a stranger's file.
 - **The current folder can be anyone's,** so nothing may be loaded from it. The launcher starts Python with `-P` instead of naming `explainer`, because `uv run explainer` would run a zip file of that name in the current folder. `scripts/config.sh` uses `-P` too, and setup runs `scripts/compute.sh` in the repo.
 - **Problems with the shortcut never make setup fail;** `uv run explainer` works without it.
-- **Tests:** `tests/test_launcher.py` uses the real uv with temporary tool folders. CI runs it on Linux in the `check` job, and on macOS and Windows in the `launcher` job.
+- **Tests:** `tests/test_launcher.py` uses the real uv with temporary tool folders. CI runs it on Linux in the `check` job and on Windows in the `launcher` job.
 
 ### GPU work and voices (`explainer/worker.py`, `explainer/voice_model.py`)
 
