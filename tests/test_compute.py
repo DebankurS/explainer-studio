@@ -130,13 +130,29 @@ CASES = {
     "setup, without a GPU": ("setup", {"FAIL": "nvidia-smi=9"}),
     "train, for 100 epochs": ("train", {}),
 }
+SPACED_RAW = "{root}/voice_kit/generated/two words"
+SPACED = {
+    "setup": ["setup"],
+    "run-pending": ["run-pending", BATCH, SPACED_RAW],
+    "run-pending into another folder": ["run-pending", BATCH, "{root}/work/two words"],
+    "check": ["check", BATCH, SPACED_RAW, f"{SPACED_RAW}/checked"],
+    "train": ["train", "v 2", "1 0"],
+    "status": ["status", "v 2"],
+    "eval": ["eval", "v 2", "1 0", "it's"],
+    "compare": ["compare", "a duel", "chatterbox:s 2", "$HOME;*"],
+}
+SPACED_SETTINGS = {"VK_DEVICE": "a gpu", "VK_REFS": "s 1", "GPU_IMAGE": "own image"}
+CASES |= {f"{step}, with spaces": (step, SPACED_SETTINGS) for step in SPACED}
+RUNS = [(worker, case) for case in CASES for worker in WORKERS if worker.startswith("local") or "spaces" not in case]
+
 SCRIPTS = """narrate.py refs.py device.py take_check.py export_trained.py eval_ckpts.py score_dir.py compare_voices.py voice_scale.py usage.py
 train.sh run_pending.sh check_pending.sh process.py trim_leak.py verify.py heldout.py heldout.txt downloads.py training.py f5_model.py
 made_by.py""".split()
+USER = f"{os.getuid()}:{os.getgid()}" if os.name == "posix" else ""
 SHORT = {
     "docker run --rm --gpus all --user $(id -u):$(id -g) -e HOME=/tmp"
     ' -v "$PWD:/workspace" -v explainer-hf-cache:/cache/huggingface -w /workspace': "[docker run on the host]",
-    f"docker run --rm --gpus all --user {os.getuid()}:{os.getgid()} -v 'REPO/voice_kit:/workspace'"
+    f"docker run --rm --gpus all --user {USER} -v 'REPO/voice_kit:/workspace'"
     " -v 'REPO/explainer:/workspace/explainer:ro' -v explainer-hf-cache:/cache/huggingface -w /workspace": "[docker run here]",
 }
 
@@ -193,6 +209,11 @@ def run(folder, worker, case):
     step, settings = CASES[case]
     root = folder / "my repo"
     make_repo(root)
+    if "spaces" in case:
+        for name in ("generated/two words/old.wav", "generated/two/keep.wav", "words/keep.wav", "ckpts/mine_v 2/trained_100.pt"):
+            (root / "voice_kit" / name).parent.mkdir(parents=True)
+            (root / "voice_kit" / name).touch()
+        (root / "voice_kit/train_mine_v 2.log").write_text("update=7\n")
     before = files(root)
     env = {
         "PATH": f"{root / 'bin'}:/usr/bin:/bin",
@@ -206,7 +227,7 @@ def run(folder, worker, case):
         **settings,
     }
     (folder / "log").touch()
-    words = [word.format(root=root) for word in STEPS[step]] + (["100"] if "100 epochs" in case else [])
+    words = [word.format(root=root) for word in (SPACED if "spaces" in case else STEPS)[step]] + (["100"] if "100 epochs" in case else [])
     done = subprocess.run(
         [env["REAL_BASH"], str(root / "scripts/compute.sh"), *words],
         cwd=folder,
@@ -258,8 +279,7 @@ def reference():
     return found
 
 
-@pytest.mark.parametrize("case", CASES)
-@pytest.mark.parametrize("worker", WORKERS)
+@pytest.mark.parametrize(("worker", "case"), RUNS)
 def test_every_step_sends_the_recorded_commands(tmp_path, worker, case):
     recorded, lines = reference(), run(tmp_path.resolve(), worker, case)
     if "FAIL" in CASES[case][1]:

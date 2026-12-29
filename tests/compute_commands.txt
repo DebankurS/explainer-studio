@@ -600,3 +600,101 @@ $ VK_COMMIT=c0ff1e voice_kit/train.sh v2 100
 $ [docker run here] -d --name explainer_train_mine_v2 explainer-gpu:latest
 $ HOME=/tmp VK_COMMIT=c0ff1e VK_TRAIN_FG=1 voice_kit/train.sh v2 100
 > training mine_v2 in container explainer_train_mine_v2 (docker logs -f explainer_train_mine_v2; docker stop explainer_train_mine_v2 to cancel)
+
+== setup, with spaces [local]
+$ nvidia-smi -L
+$ bash -s -- 'REPO/voice_kit'
+  < a script that ends with: uv run python device.py
++ voice_kit/engines/chatterbox/chatterbox_gen.py -> ../chatterbox_gen.py
++ voice_kit/engines/chatterbox/pyproject.toml
++ voice_kit/engines/chatterbox/uv.lock
++ voice_kit/engines/dia/dia_gen.py -> ../dia_gen.py
++ voice_kit/engines/dia/pyproject.toml
++ voice_kit/engines/dia/uv.lock
++ voice_kit/explainer -> REPO/explainer
++ voice_kit/models/
++ voice_kit/pyproject.toml
++ voice_kit/train_data/Emilia_ZH_EN_pinyin/
++ voice_kit/uv.lock
+
+== setup, with spaces [local-docker]
+$ nvidia-smi -L
+$ bash -s -- 'REPO/voice_kit' 'own image' 'REPO/gpu'
+  < a script that ends with: run python device.py
++ voice_kit/engines/chatterbox/chatterbox_gen.py -> ../chatterbox_gen.py
++ voice_kit/engines/dia/dia_gen.py -> ../dia_gen.py
++ voice_kit/models/
++ voice_kit/train_data/Emilia_ZH_EN_pinyin/
+
+== run-pending, with spaces [local]
+$ VK_DEVICE=a gpu VK_REFS=s 1 voice_kit/run_pending.sh 'REPO/work/batch.json' 'REPO/voice_kit/generated/two words'
+> generating locally
+>   generate  ██████████████████████████████ 1/1
+stages: generate 1
++ voice_kit/generated/two words/from_run_pending.sh.wav
+
+== run-pending, with spaces [local-docker]
+$ [docker run here] 'own image'
+$ HOME=/tmp VK_DEVICE=a gpu VK_REFS=s 1 voice_kit/run_pending.sh 'generated/two words.pending.json' 'generated/two words'
+> generating locally
+>   generate  ██████████████████████████████ 1/1
+stages: generate 1
++ voice_kit/generated/two words/from_run_pending.sh.wav
+
+== run-pending into another folder, with spaces [local]
+$ VK_DEVICE=a gpu VK_REFS=s 1 voice_kit/run_pending.sh 'REPO/work/batch.json' 'REPO/work/two words'
+> generating locally
+>   generate  ██████████████████████████████ 1/1
+stages: generate 1
++ work/two words/from_run_pending.sh.wav
+
+== run-pending into another folder, with spaces [local-docker]
+$ [docker run here] 'own image'
+$ HOME=/tmp VK_DEVICE=a gpu VK_REFS=s 1 voice_kit/run_pending.sh 'generated/two words.pending.json' 'generated/two words'
+> generating locally
+>   generate  ██████████████████████████████ 1/1
+stages: generate 1
++ work/two words/from_run_pending.sh.wav
+- voice_kit/generated/two words/old.wav
+
+== check, with spaces [local]
+$ VK_DEVICE=a gpu VK_REFS=s 1 voice_kit/check_pending.sh 'REPO/work/batch.json' 'REPO/voice_kit/generated/two words' 'REPO/voice_kit/generated/two words_checked'
+stages: check 1
++ voice_kit/generated/two words/checked/from_check_pending.sh.wav
+
+== check, with spaces [local-docker]
+$ [docker run here] 'own image'
+$ HOME=/tmp VK_DEVICE=a gpu VK_REFS=s 1 voice_kit/check_pending.sh 'generated/two words.pending.json' 'generated/two words' 'generated/two words_checked'
+stages: check 1
++ voice_kit/generated/two words.pending.json
++ voice_kit/generated/two words/checked/from_check_pending.sh.wav
+
+== train, with spaces [local]
+$ VK_COMMIT=c0ff1e VK_DEVICE=a gpu VK_REFS=s 1 voice_kit/train.sh 'v 2' '1 0'
+
+== train, with spaces [local-docker]
+$ [docker run here] -d --name 'explainer_train_mine_v 2' 'own image'
+$ HOME=/tmp VK_COMMIT=c0ff1e VK_DEVICE=a gpu VK_REFS=s 1 VK_TRAIN_FG=1 voice_kit/train.sh 'v 2' '1 0'
+> training mine_v 2 in container explainer_train_mine_v 2 (docker logs -f explainer_train_mine_v 2; docker stop explainer_train_mine_v 2 to cancel)
+
+== status, with spaces [local local-docker]
+$ nvidia-smi --query-gpu=utilization.gpu,memory.used,memory.total --format=csv,noheader
+> 7 %, 100 MiB, 16000 MiB
+> update=7
+> trained_100.pt
+
+== eval, with spaces [local]
+$ VK_DATASET=mine_v 2 VK_DEVICE=a gpu VK_REFS=s 1 (in voice_kit) uv run python export_trained.py '1 0' 'it'"'"'s'
+$ VK_DATASET=mine_v 2 VK_DEVICE=a gpu VK_REFS=s 1 (in voice_kit) uv run python eval_ckpts.py 'trained_1 0' 'trained_it'"'"'s'
+
+== eval, with spaces [local-docker]
+$ [docker run here] 'own image'
+$ HOME=/tmp VK_DATASET=mine_v 2 VK_DEVICE=a gpu VK_REFS=s 1 (in voice_kit) python export_trained.py '1 0' 'it'"'"'s'
+$ HOME=/tmp VK_DATASET=mine_v 2 VK_DEVICE=a gpu VK_REFS=s 1 (in voice_kit) python eval_ckpts.py 'trained_1 0' 'trained_it'"'"'s'
+
+== compare, with spaces [local]
+$ VK_DEVICE=a gpu VK_REFS=s 1 (in voice_kit) uv run python compare_voices.py 'a duel' 'chatterbox:s 2' '$HOME;*'
+
+== compare, with spaces [local-docker]
+$ [docker run here] 'own image'
+$ HOME=/tmp VK_DEVICE=a gpu VK_REFS=s 1 (in voice_kit) python compare_voices.py 'a duel' 'chatterbox:s 2' '$HOME;*'

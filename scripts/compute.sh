@@ -65,10 +65,18 @@ in_worker_folder() {
   on_worker "cd $WORKER_DIR && $1"
 }
 
+as_words() {
+  if over_ssh; then
+    printf '%s\n' "$*"
+  elif [[ $# -gt 0 ]]; then
+    printf '%q ' "$@" | sed 's/ $//'
+  fi
+}
+
 docker_run() {
   local code=""
-  over_ssh || code=" -v $(printf %q "$REPO/explainer"):/workspace/explainer:ro"
-  echo "docker run --rm --gpus all --user \$(id -u):\$(id -g) -e HOME=/tmp -v \"\$PWD:/workspace\"$code -v explainer-hf-cache:/cache/huggingface -w /workspace${VK_DEVICE:+ -e VK_DEVICE=$VK_DEVICE}${VK_REFS:+ -e VK_REFS=$VK_REFS}${*:+ $*} $GPU_IMAGE"
+  over_ssh || code=" -v $(as_words "$REPO/explainer:/workspace/explainer:ro")"
+  echo "docker run --rm --gpus all --user \$(id -u):\$(id -g) -e HOME=/tmp -v \"\$PWD:/workspace\"$code -v explainer-hf-cache:/cache/huggingface -w /workspace${VK_DEVICE:+ -e $(as_words "VK_DEVICE=$VK_DEVICE")}${VK_REFS:+ -e $(as_words "VK_REFS=$VK_REFS")}${*:+ $(as_words "$@")} $(as_words "$GPU_IMAGE")"
 }
 
 python_on_worker() {
@@ -189,10 +197,10 @@ worker_setup() {
     copy_to_worker
   else
     link_into_voice_kit
-    image_files="$(printf %q "$REPO/gpu")"
+    image_files="$REPO/gpu"
   fi
   if in_docker; then
-    docker_setup_script | on_worker "bash -s -- $WORKER_DIR $GPU_IMAGE $image_files"
+    docker_setup_script | on_worker "bash -s -- $WORKER_DIR $(as_words "$GPU_IMAGE" "$image_files")"
   else
     setup_worker_script | on_worker "bash -s -- $WORKER_DIR"
   fi
@@ -202,8 +210,8 @@ send_batch() {
   local pending="$1" name t folder="$WORKER_DIR/generated"
   name="$(basename "$2")"
   in_docker && folder=generated
-  BATCH="$folder/$name.pending.json"
-  RAW="$folder/$name"
+  BATCH="$folder/$(as_words "$name.pending.json")"
+  RAW="$folder/$(as_words "$name")"
   if over_ssh; then
     t=$(now)
     rsync -a "$pending" "$GPU_HOST:$GPU_DIR/generated/$name.pending.json"
@@ -211,8 +219,8 @@ send_batch() {
   elif in_docker; then
     cp "$pending" "$VK/generated/$name.pending.json"
   else
-    BATCH="$(printf %q "$pending")"
-    RAW="$(printf %q "$2")"
+    BATCH="$(as_words "$pending")"
+    RAW="$(as_words "$2")"
   fi
 }
 
@@ -279,7 +287,8 @@ worker_check() {
 }
 
 worker_train() {
-  local train="./train.sh $1 ${2:-300}" container="explainer_train_mine_$1" where="" logs="docker logs"
+  local train container="explainer_train_mine_$1" where="" logs="docker logs"
+  train="./train.sh $(as_words "$1" "${2:-300}")"
   if ! in_docker; then
     in_worker_folder "VK_COMMIT=$(repo_commit) $train"
     return
@@ -296,8 +305,8 @@ worker_status() {
   local errors=""
   over_ssh || errors=" 2>/dev/null"
   in_worker_folder "PATH=\"\$PATH:/usr/lib/wsl/lib\" nvidia-smi --query-gpu=utilization.gpu,memory.used,memory.total --format=csv,noheader$errors; \
-    tail -c 3000 train_mine_$1.log 2>/dev/null | tr \"\r\" \"\n\" | grep -a \"update=\" | tail -1; \
-    ls ckpts/mine_$1 2>/dev/null || echo \"no checkpoints yet\""
+    tail -c 3000 $(as_words "train_mine_$1.log") 2>/dev/null | tr \"\r\" \"\n\" | grep -a \"update=\" | tail -1; \
+    ls $(as_words "ckpts/mine_$1") 2>/dev/null || echo \"no checkpoints yet\""
 }
 
 versions_script() {
@@ -314,14 +323,17 @@ worker_versions() {
 }
 
 worker_eval() {
-  local version="$1" refs="${VK_REFS:-s02+s05}" settings python
+  local version="$1" settings python script
   shift
+  settings=("VK_DATASET=mine_$version" "VK_REFS=${VK_REFS:-s02+s05}")
   if in_docker; then
     python=/opt/vk/venv/bin/python
-    in_worker_folder "$(docker_run -e "VK_DATASET=mine_$version" -e "VK_REFS=$refs") bash -c '$python export_trained.py $* && $python eval_ckpts.py ${*/#/trained_}'"
+    script="$python export_trained.py $(as_words "$@") && $python eval_ckpts.py $(as_words "${@/#/trained_}")"
+    over_ssh && script="'$script'"
+    in_worker_folder "$(docker_run -e "${settings[0]}" -e "${settings[1]}") bash -c $(as_words "$script")"
   else
-    settings="VK_DATASET=mine_$version VK_REFS=$refs"
-    in_worker_folder "$settings uv run python export_trained.py $* && $settings uv run python eval_ckpts.py ${*/#/trained_}"
+    python="$(as_words "${settings[@]}") uv run python"
+    in_worker_folder "$python export_trained.py $(as_words "$@") && $python eval_ckpts.py $(as_words "${@/#/trained_}")"
   fi
 }
 
@@ -339,7 +351,7 @@ worker_compare() {
   if over_ssh; then
     rsync -a "$REPO/explainer/pronunciations.json" "$GPU_HOST:$GPU_DIR/explainer/"
   fi
-  in_worker_folder "$(python_on_worker) compare_voices.py $*"
+  in_worker_folder "$(python_on_worker) compare_voices.py $(as_words "$@")"
   fetch_scores "$1"
 }
 
