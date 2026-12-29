@@ -8,8 +8,33 @@ What someone changing the code needs and can't see in the code itself: file form
 
 `<n>` stands for a video's name, and `<key>` for the id of one narration line.
 
+## From script to video
+
+`explainer finish` does all of this in one go: steps 3 to 9 are `explainer narrate`, and 10 to 13 are `explainer render`. Files without a folder are in `explainer/`.
+
+| | Step | File |
+|---|---|---|
+| 1 | Read the command line and run the command | `app.py`, `video_commands.py`; `finish.py` for `finish` |
+| 2 | `explainer new`: make `.work/<n>/` from a template. Then you write the script or the scene | `new.py`, `templates/` |
+| 3 | Collect the lines: from `script.md`, or from a dry run of the Manim scene | `narrate.py`, with `script.py`, or `video.py` and `manim_style.py` |
+| 4 | Check the voice and the names, and turn names into their spoken form | `narrate.py`, `voice.py`, `pronunciations.json` |
+| 5 | Find the lines that need audio: new ones, and those whose voice changed | `voice.py` (`tts()`), `voice_kit/changed.py`, `voice_kit/made_by.py` |
+| 6 | Speak them, on this computer or on the GPU worker | `voice_kit/engines/kokoro_gen.py`; or `worker.py`, `scripts/compute.sh`, `voice_kit/run_pending.sh` and the engine it picks in `voice_kit/engines/`, or `voice_kit/narrate.py` for F5 |
+| 7 | Transcribe, cut off a leaked reference, compare with the script, measure pauses and pace | `voice_kit/transcribe.py`, `voice_kit/trim_leak.py` and `voice_kit/verify.py` (on the worker through `voice_kit/check_pending.sh`), with `words.py`, `line_match.py`, `delivery.py` |
+| 8 | Keep the lines that passed, and try the others again | `voice_kit/accept.py`, `checks.py`, `narrate.py` |
+| 9 | Level the sound, time the words, and build the track for Remotion or a voice-over | `loudness.py`, `words.py`, `script.py` |
+| 10 | Stop if a line has no checked audio, and build the track again from the script | `render.py`, `checks.py`, `script.py`; `manim_style.py` for a scene |
+| 11 | Render the pictures, here or on the worker. A voice-over has none | `render.py`, with Manim (`video.py`, `manim_style.py`), Remotion (the video's `src/`), or `scripts/compute.sh` |
+| 12 | Check the mp4's size, and write chapters, transcript and subtitles | `formats.py`, `publish.py` |
+| 13 | Move the result to `output/`, then delete `.work/<n>/` | `render.py` |
+
+- **Previews:** `draft.py` makes drafts, for Remotion with the track from `script.py`, and `sheet.py` makes the pictures of a draft or render.
+- **Used by most steps:** `config.py` (settings and paths), `video.py` (a video's folder and style), `result.py` (what a command returns), `timings.py`.
+- **Not part of this path:** `setup.py` and `shortcut.py` prepare the computer, and [your own voice](#your-own-voice) has its own files.
+
 ## Commands
 
+- **To add a command,** add it to `EVERYDAY` or `OTHERS` in `explainer/video_commands.py`, or to `VOICE` in `explainer/voice_commands.py`. What both need, such as asking for a missing option, is in `explainer/command.py`.
 - **Settings:** a line in `config.env` is `KEY=value`. The value can be in quotes, and ` # a comment` can follow it. Nothing is expanded, and the last line for a key wins. A variable in the environment wins over the file, unless it is empty. Python and the shell scripts read the file through the same code, `explainer/config.py`.
 - **Results:** every public command returns a `Result`. An expected failure has `ok=False`, a stable `reason`, and a `next` step. The exit code is 0 for success, 1 for failure and 2 for wrong usage.
 - **`--json`** prints the result as one object on standard output, and everything else goes to standard error. A tool that a command starts must therefore not inherit standard output.
@@ -57,7 +82,7 @@ One run does these steps in order: collect the lines, check the voice and the na
 |---|---|
 | `kokoro:af_heart`, `kokoro:af_heart:1.1` | Kokoro voice, and its speed. Names that start with `a` are US English, with `b` UK English |
 | `mine:s05` | the original F5 model with a reference clip |
-| `mine:ft3000:s02+s05:tuned` | F5 checkpoint 3000 of the first voice, two reference clips joined, and a sampling preset |
+| `mine:ft3000:s02+s05:tuned` | F5 checkpoint 3000 of the first voice, two reference clips joined, and a sampling preset (`tuned` is 64 steps with a guidance of 1.5; `default` is F5's own) |
 | `mine:ftv2-2400:s02+s05:tuned` | the same for checkpoint 2400 of version `v2` |
 | `chatterbox:s02+s05` | Chatterbox with a reference |
 
@@ -111,7 +136,7 @@ A warning doesn't fail the line. GPU voices try new takes within the same retrie
 
 ### Loudness and word times
 
-- **Levelling** brings each line to -16 LUFS with a true peak under -1.5 dBFS and keeps its length. Lines within 1 LU of the target are left alone, so running again doesn't process audio twice. It writes to a hidden file and then replaces the wav, so a stop can't leave half a file with a valid record.
+- **Levelling** brings each line to -16 LUFS with a true peak under -1.5 dBFS and keeps its length. A line is left alone only if it is within 1 LU of the target and its peak is under that ceiling, so running again doesn't process audio twice. It writes to a hidden file and then replaces the wav, so a stop can't leave half a file with a valid record.
 - **Word times** come from Whisper's token times (`-dtw large.v3.turbo -nfa`), because its normal timestamps lag by about one word. A word starts where the one before it ends, and the first where the audio rises above -50 dBFS. Words that Whisper wrote differently get times spread over the gap by their length. Without Whisper, all times are estimated.
 - **Each line is transcribed once.** `<key>.whisper.json` keeps Whisper's raw answer for trimming, checking and timing. Only a trimmed line is transcribed again. New audio must replace this file and delete `<key>.words.json`, or old word times stay.
 - **One `whisper-cli` call takes the whole batch,** so the model loads once. It gets no `-of`: after an input that fails, whisper.cpp 1.9.6 would put the other transcripts under the wrong names. The progress bar reads the line `output_json: saving output to`, so if whisper.cpp changes that text, the bar only jumps to the end.
@@ -248,6 +273,18 @@ Kokoro reports `generate`, `transcribe`, `trim` and `verify`. A GPU worker repor
 
 ## Your own voice
 
+`explainer/voice_model.py` runs the steps of `explainer voice`. The files below are in `voice_kit/`; training and scoring go through `scripts/compute.sh` to the GPU worker.
+
+| Command | Files |
+|---|---|
+| `explainer voice new` | `new_session.py`, with the packs in `scripts/` |
+| `explainer voice record` | `record.py`, `take_check.py` |
+| `explainer voice process` | `process.py`, with `take_check.py`, `explainer/words.py` and `explainer/line_match.py` |
+| `explainer voice train` | `train.sh`, `training.py`, `heldout.py`; `kaggle_job.py` for Kaggle |
+| `explainer voice eval` | `export_trained.py`, `eval_ckpts.py`; with `--voices`, `explainer/voice_comparison.py`, `compare_voices.py` and `voice_scale.py` |
+
+Shared: `downloads.py` (pinned models), `refs.py` (joins reference clips), `f5_model.py`, `device.py`, `usage.py`. `score_dir.py` scores any folder of audio by hand.
+
 ### Recording
 
 The recorder writes the raw sound to disk while you speak, so a crash still leaves a valid file. Cleaning happens once, during processing. [`voice_kit/README.md`](../voice_kit/README.md#1-record-a-new-session) lists the results of the check. The reasons behind its limits, which are at the top of `voice_kit/take_check.py`:
@@ -267,7 +304,7 @@ The recorder writes the raw sound to disk while you speak, so a crash still leav
 
 **When clips are made again.** `cleaned/<session>/rows.json` holds a session's results with a key: its script, the names in it with their spoken forms, its recordings, the Whisper model, and a hash of the code that finds, cuts and checks clips. Any difference makes the clips of the session again, so a change to that code does it for every session. The versions of `whisper-cli`, `ffmpeg` and `deep-filter` aren't in the key.
 
-- **A cleaned recording** is used again only while `<stem>.source.json` beside it matches the size and time of both files. If the recording changes while it is being denoised, it is denoised again, up to three times.
+- **A cleaned recording** is used again only while `<stem>.source.json` beside it matches the size and time of both files. If the recording changes while it is being denoised, it is denoised again, up to three times. To denoise an unchanged recording again, delete its file from `cleaned/<session>/`.
 - **Clips that a session no longer makes** move to `cleaned/<session>/retired/`, but only if they are still the files that this session wrote.
 - **`manifest.csv`** is also written when a run stops partway, with the new rows of finished sessions and the earlier rows of the rest. Training reads only this file, so a stopped run must not hide finished clips. Rows leave it before their clips are replaced.
 
