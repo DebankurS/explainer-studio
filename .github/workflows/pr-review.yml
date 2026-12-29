@@ -53,6 +53,9 @@ jobs:
       needs_owner: ${{ steps.facts.outputs.needs_owner }}
       first_time: ${{ steps.facts.outputs.first_time }}
     steps:
+      - name: Note that a bot opened this pull request
+        if: github.event.pull_request.user.type == 'Bot'
+        run: echo "Pull requests from bots get no review, so this run doesn't count towards the daily limit."
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: main
@@ -61,6 +64,7 @@ jobs:
       - name: Count the last day's reviews of other people's changes
         id: limit
         env:
+          BOT_STEP: Note that a bot opened this pull request
           GH_TOKEN: ${{ github.token }}
           OUTSIDE: ${{ !(github.event.pull_request.user.login == github.repository_owner && github.event.sender.login == github.repository_owner) }}
         run: |
@@ -69,10 +73,23 @@ jobs:
             since=$(jq -rn 'now - 86400 | todate')
             runs=$(gh api --method GET --paginate "repos/$GITHUB_REPOSITORY/actions/workflows/pr-review.yml/runs" \
               -f created=">=$since" -f per_page=100 \
-              --jq ".workflow_runs[] | select(.actor.login != \"$GITHUB_REPOSITORY_OWNER\") | .id")
-            count=$(wc -w <<< "$runs")
+              --jq '.workflow_runs[] | "\(.id) \(.actor.login != env.GITHUB_REPOSITORY_OWNER and .conclusion != "skipped")"')
+            if [ "$(wc -l <<< "$runs")" -ge 1000 ]; then
+              echo "GitHub lists at most 1000 runs, so some may be missing from the count"
+              held=true
+            fi
+            ids=$(sed -n 's/ true$//p' <<< "$runs")
+            count=0
+            for id in $ids; do
+              bot=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id/jobs" \
+                --jq 'any(.jobs[] | select(.name == "prepare") | .steps[]?; .name == env.BOT_STEP and .conclusion == "success")')
+              if [ "$bot" != true ]; then count=$((count + 1)); fi
+              if [ "$count" -gt "$OUTSIDE_LIMIT" ]; then
+                held=true
+                break
+              fi
+            done
             echo "$count of $OUTSIDE_LIMIT reviews in the last 24 hours, with this one"
-            if [ "$count" -gt "$OUTSIDE_LIMIT" ]; then held=true; fi
           fi
           echo "held=$held" >> "$GITHUB_OUTPUT"
       - name: Turn the pull request into data files

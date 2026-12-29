@@ -180,27 +180,126 @@ def limit_step():
     return step
 
 
-@pytest.mark.parametrize(
-    ("outside", "others", "held"),
-    [("true", 10, "true\n"), ("true", 9, "false\n"), ("false", 50, "false\n"), ("true", None, None), ("", 50, "true\n")],
-)
-def test_other_peoples_reviews_are_counted(tmp_path, outside, others, held):
-    runs = [{"id": i, "actor": {"login": "owner" if i % 2 else f"someone{i}"}} for i in range(2 * (others or 0) + 2)]
-    (tmp_path / "runs.json").write_text(json.dumps({"workflow_runs": runs}))
-    (tmp_path / "gh").write_text(
-        '#!/bin/bash\n[ -n "$BROKEN" ] && exit 1\n'
-        'while [ $# -gt 1 ]; do [ "$1" = --jq ] && jq -r "$2" "$HERE/runs.json"; shift; done\nexit 0\n'
-    )
+BOT_STEP = "Note that a bot opened this pull request"
+FAKE_GH = """#!/bin/bash
+for word in "$@"; do
+  case "$word" in
+    *pr-review.yml/runs) file=runs ;;
+    */actions/runs/*/jobs) file=${word%/jobs}; file=jobs-${file##*/} ;;
+  esac
+done
+echo "$file" >> "$HERE/calls"
+[ -f "$HERE/$file.json" ] || exit 1
+while [ $# -gt 1 ]; do [ "$1" = --jq ] && { jq -r "$2" "$HERE/$file.json" || exit 1; }; shift; done
+exit 0
+"""
+
+
+def a_run(login="someone", conclusion="success", marker="skipped"):
+    named = [{"name": "Set up job", "conclusion": "success"}, {"name": BOT_STEP, "conclusion": marker}]
+    jobs = [{"name": "mark", "steps": []}, {"name": "prepare", "steps": named}, {"name": "review", "steps": None}]
+    return {"actor": {"login": login}, "conclusion": conclusion}, {"jobs": jobs}
+
+
+REAL = a_run()
+RUNNING = a_run(conclusion=None, marker=None)
+DRAFT = (a_run(conclusion="skipped")[0], {"jobs": [{"name": "prepare", "conclusion": "skipped", "steps": []}]})
+BOT = a_run("helper[bot]", marker="success")
+BOT_PUSH = a_run("helper[bot]")
+PERSON_ON_BOT = a_run(marker="success")
+OWNER = a_run("owner")
+QUEUED = (a_run(conclusion=None)[0], {"jobs": []})
+
+
+def count_reviews(tmp_path, runs, outside="true"):
+    listed = [run | {"id": number} for number, (run, _) in enumerate(runs, 1)]
+    (tmp_path / "runs.json").write_text(json.dumps({"workflow_runs": listed}))
+    for number, (_, jobs) in enumerate(runs, 1):
+        if jobs is not None:
+            (tmp_path / f"jobs-{number}.json").write_text(json.dumps(jobs))
+    return run_limit(tmp_path, outside)
+
+
+def run_limit(tmp_path, outside="true"):
+    (tmp_path / "gh").write_text(FAKE_GH)
     (tmp_path / "gh").chmod(0o755)
-    env = {"PATH": f"{tmp_path}:{os.environ['PATH']}", "HERE": str(tmp_path), "OUTSIDE": outside, "OUTSIDE_LIMIT": "10"}
+    env = {
+        "PATH": f"{tmp_path}:{os.environ['PATH']}",
+        "HERE": str(tmp_path),
+        "OUTSIDE": outside,
+        "OUTSIDE_LIMIT": "10",
+        "BOT_STEP": BOT_STEP,
+    }
     env |= {"GITHUB_REPOSITORY": "owner/repo", "GITHUB_REPOSITORY_OWNER": "owner", "GITHUB_OUTPUT": str(tmp_path / "out")}
-    env |= {"BROKEN": "" if others is not None else "1"}
     done = subprocess.run(["bash", "-eo", "pipefail", "-c", limit_step()["run"]], env=env, capture_output=True, text=True)
-    if held is None:
-        assert done.returncode and not (tmp_path / "out").exists()
-        return
+    return done, (tmp_path / "out").read_text() if (tmp_path / "out").exists() else None
+
+
+@pytest.mark.parametrize(
+    ("runs", "outside", "held"),
+    [
+        ([REAL] * 11 + [OWNER] * 11, "true", "true"),
+        ([REAL] * 10 + [OWNER] * 11, "true", "false"),
+        ([REAL] * 50, "false", "false"),
+        ([REAL] * 50, "", "true"),
+        ([], "true", "false"),
+    ],
+)
+def test_other_peoples_reviews_are_counted(tmp_path, runs, outside, held):
+    done, output = count_reviews(tmp_path, runs, outside)
     assert done.returncode == 0, done.stderr
-    assert (tmp_path / "out").read_text() == f"held={held}"
+    assert output == f"held={held}\n"
+
+
+@pytest.mark.parametrize("free", [DRAFT, BOT, PERSON_ON_BOT], ids=["draft", "bot", "person-on-bot"])
+def test_drafts_and_bots_dont_use_up_the_limit(tmp_path, free):
+    done, output = count_reviews(tmp_path, [free] * 20 + [REAL] * 10)
+    assert done.returncode == 0, done.stderr
+    assert output == "held=false\n" and "10 of 10 reviews" in done.stdout
+
+
+@pytest.mark.parametrize("free", [DRAFT, BOT, PERSON_ON_BOT], ids=["draft", "bot", "person-on-bot"])
+def test_reviews_among_drafts_and_bots_still_count(tmp_path, free):
+    done, output = count_reviews(tmp_path, [free, REAL] * 11)
+    assert done.returncode == 0 and output == "held=true\n"
+
+
+@pytest.mark.parametrize("run", [RUNNING, QUEUED, BOT_PUSH, a_run(conclusion="cancelled"), a_run(conclusion="failure")])
+def test_a_run_that_could_start_a_review_counts(tmp_path, run):
+    assert count_reviews(tmp_path, [run] * 11)[1] == "held=true\n"
+
+
+def test_too_many_runs_to_list_holds_the_review(tmp_path):
+    assert count_reviews(tmp_path, [DRAFT] * 999)[1] == "held=false\n"
+    (tmp_path / "out").unlink()
+    assert count_reviews(tmp_path, [DRAFT] * 1000)[1] == "held=true\n"
+
+
+def test_counting_stops_once_the_limit_is_passed(tmp_path):
+    assert count_reviews(tmp_path, [REAL] * 40)[1] == "held=true\n"
+    assert len((tmp_path / "calls").read_text().splitlines()) == 12
+
+
+@pytest.mark.parametrize("answer", [None, "{}", "not json"])
+@pytest.mark.parametrize("broken", ["runs", "jobs-2"])
+def test_a_failed_count_never_starts_a_review(tmp_path, broken, answer):
+    count_reviews(tmp_path, [REAL] * 3)
+    (tmp_path / "out").unlink()
+    (tmp_path / f"{broken}.json").unlink()
+    if answer is not None:
+        (tmp_path / f"{broken}.json").write_text(answer)
+    done, output = run_limit(tmp_path)
+    assert done.returncode and output is None
+    assert "continue-on-error" not in json.dumps(JOBS["prepare"])
+    for job in CLAUDE_JOBS:
+        assert "prepare" in JOBS[job]["needs"] and "needs.prepare.result == 'success'" in JOBS[job]["if"]
+
+
+def test_only_pull_requests_that_get_no_review_are_marked_as_a_bots():
+    first = steps("prepare")[0]
+    assert first["name"] == BOT_STEP and first["if"] == "github.event.pull_request.user.type == 'Bot'"
+    assert set(first) == {"name", "if", "run"} and limit_step()["env"]["BOT_STEP"] == BOT_STEP
+    assert all("github.event.pull_request.user.type != 'Bot'" in JOBS[job]["if"] for job in CLAUDE_JOBS)
 
 
 def test_the_limit_knows_who_the_maintainer_is():
