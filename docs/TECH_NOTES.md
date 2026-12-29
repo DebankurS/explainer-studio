@@ -121,6 +121,7 @@ A line in `config.env` is `KEY=value`. The value can be in single or double quot
 - **Missing options:** `ask()` asks only when a person is at the keyboard and `--json` is absent. Otherwise it stops with `missing_option`.
 - **Hidden options:** options that only the `Makefile` passes, such as `--every` and `--file` of `sheet`, are accepted but left out of the help.
 - **The `Makefile`** is kept until the end of February 2027. Each target calls the `explainer` command that replaces it, and first prints that command on standard error. `USE` holds it for each target. `tests/test_make_notices.py` checks that every target has such a notice, that the command in it exists, and that no doc or message still names a `make` command.
+- **The `Makefile`** is kept until the end of February 2027. Each target calls the `explainer` command that replaces it, and first prints that command on standard error. `USE` holds it for each target. `tests/test_make_notices.py` checks that every target has such a notice, that the command in it exists, and that no doc or message still names a `make` command.
 
 ### The shortcut (`explainer/shortcut.py`, `launcher/`)
 
