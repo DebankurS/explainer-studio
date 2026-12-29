@@ -1,0 +1,5 @@
+### Narration notices when the voice changed
+- `make narrate` and `make voiceover` kept old audio after the voice itself changed: a model retrained under the same version, a rebuilt reference clip, or an updated engine or Kokoro model (#129). Those lines are now generated again, and the run says how many and why, for example "12 lines again: the reference clip s02 changed". Takes you chose with `make redo` keep their number.
+- If the GPU machine is off, finished lines are still used, with a note that the trained voice couldn't be checked. The run stops only when a line needs new audio.
+- If a reference clip or voice engine changed on this computer but not yet on the GPU machine, the run stops and asks for `make deploy-gpu`.
+- **After updating:** run `make deploy-gpu` once if you narrate on a GPU machine; until then, narration there stops. Lines narrated before this update don't say what made them, so videos still in `.work/` are generated again once, the next time you narrate them. Nothing is deleted beforehand: the old audio stays until a new take has passed the check.

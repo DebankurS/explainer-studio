@@ -1,5 +1,6 @@
 import hashlib
 import json
+import os
 import re
 import wave
 from pathlib import Path
@@ -18,6 +19,7 @@ WORDS_PER_SECOND = 2.6
 SILENT_RATE = 24000
 PAUSE = re.compile(r"^\[pause\s+([0-9.]+)\s*s?\]$", re.IGNORECASE)
 CHAPTER = re.compile(r"^##\s+(.+?)(?:\s+#+)?$")
+QUEUE_ALL = "EXPLAINER_QUEUE_ALL"
 PRONUNCIATIONS_FILE = Path(__file__).resolve().with_name("pronunciations.json")
 
 
@@ -139,9 +141,16 @@ def tts(text, voice, voice_dir):
     key = line_key(spoken, voice, take)
     record_key(voice_dir, key, text)
     path = voice_dir / f"{key}.wav"
-    if is_checked(path):
-        with wave.open(str(path)) as w:
-            return str(path), w.getnframes() / w.getframerate()
+    checked = is_checked(path)
+    if not checked or os.environ.get(QUEUE_ALL):
+        queue(voice_dir, key, text, spoken, voice, take)
+    if not checked:
+        return None, estimated_seconds(text)
+    with wave.open(str(path)) as w:
+        return str(path), w.getnframes() / w.getframerate()
+
+
+def queue(voice_dir, key, text, spoken, voice, take):
     pending = voice_dir / "pending.json"
     items = json.loads(pending.read_text()) if pending.exists() else []
     if all(item["key"] != key for item in items):
@@ -154,7 +163,6 @@ def tts(text, voice, voice_dir):
             item["seed"] = DEFAULT_SEED + take
         items.append(item)
         pending.write_text(json.dumps(items, indent=1))
-    return None, estimated_seconds(text)
 
 
 def retake(voice_dir, match, lines):

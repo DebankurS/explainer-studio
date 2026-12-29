@@ -1,34 +1,24 @@
 import json
-import re
 import sys
 from pathlib import Path
 
 import soundfile as sf
 from f5_model import load
+from made_by import trained_files
 from refs import build_ref
 
-ROOT = Path(__file__).resolve().parent
 PRESETS = {
     "default": {},
     "tuned": {"nfe_step": 64, "cfg_strength": 1.5},
 }
 
 
-def finetuned(name):
-    m = re.fullmatch(r"ft(?:(v\d+)-)?(\d+)", name)
-    if not m:
-        return None
-    dataset = f"mine_{m.group(1)}" if m.group(1) else "mine"
-    return dataset, int(m.group(2))
-
-
 def load_model(name):
     if name == "base":
         return load()
-    spec = finetuned(name)
-    if spec:
-        dataset, update = spec
-        return load(ROOT / "ckpts" / dataset / f"trained_{update}.pt", ROOT / "train_data" / f"{dataset}_pinyin" / "vocab.txt")
+    trained = trained_files(name)
+    if trained:
+        return load(*trained)
     raise ValueError(f"unknown model {name}; use base, ftN, or ftvK-N")
 
 
