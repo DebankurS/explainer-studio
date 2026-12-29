@@ -147,7 +147,7 @@ def test_without_a_person_a_missing_name_stops_the_command(extra):
 
 def test_a_person_is_asked_for_the_missing_name(capsys, monkeypatch, sheet):
     sheet(GOOD)
-    monkeypatch.setattr(app, "person_present", lambda: True)
+    monkeypatch.setattr("explainer.command.person_present", lambda: True)
     monkeypatch.setattr("builtins.input", lambda: "topic")
     code, out, err = run(capsys, "sheet")
     assert code == 0
@@ -161,13 +161,13 @@ def test_no_answer_is_a_missing_name(capsys, monkeypatch, answer):
             raise answer
         return ""
 
-    monkeypatch.setattr(app, "person_present", lambda: True)
+    monkeypatch.setattr("explainer.command.person_present", lambda: True)
     monkeypatch.setattr("builtins.input", reply)
     assert run(capsys, "sheet")[0] == 2
 
 
 def test_json_never_asks(capsys, monkeypatch):
-    monkeypatch.setattr(app, "person_present", lambda: True)
+    monkeypatch.setattr("explainer.command.person_present", lambda: True)
     monkeypatch.setattr("builtins.input", lambda: pytest.fail("asked"))
     assert run(capsys, "sheet", "--json")[0] == 2
 

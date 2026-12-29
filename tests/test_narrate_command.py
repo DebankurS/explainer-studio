@@ -22,7 +22,7 @@ def test_the_options(monkeypatch, capsys, argv, wanted):
     seen = []
     for name in ("narrate", "names_only", "redo"):
         monkeypatch.setattr(narrate, name, lambda *args, name=name: seen.append((name, *args)) or app.Result(True, name, message="Done."))
-    monkeypatch.setattr(app, "use_settings", lambda: None)
+    monkeypatch.setattr("explainer.video_commands.use_settings", lambda: None)
     assert app.main(argv) == 0
     assert seen == [wanted]
 
