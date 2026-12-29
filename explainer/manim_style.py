@@ -28,7 +28,8 @@ from manim.utils.exceptions import EndSceneEarlyException
 from explainer.checks import FINAL_RENDER, unchecked_text
 from explainer.formats import SAFE_AREAS, format_of, frame_size
 from explainer.ranges import LINES_REPORT, drafted_lines, past_the_end
-from explainer.voice import VIDEO_VOICE, VOICE_MINE, saved_voice, timeline_entry, tts, voice_dir_of
+from explainer.script import timeline_entry
+from explainer.voice import VIDEO_VOICE, VOICE_MINE, saved_voice, tts, voice_dir_of
 from explainer.words import estimate_words, load_words, norm
 
 FONTS_DIR = Path(__file__).resolve().parent / "fonts"
