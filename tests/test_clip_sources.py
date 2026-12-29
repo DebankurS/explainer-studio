@@ -51,7 +51,7 @@ def test_sources_name_every_file_that_decides_the_clips():
 
 
 def copied_to_the_worker():
-    setup = re.search(r"^ssh_setup\(\) \{.*?^\}", (ROOT / "scripts/compute.sh").read_text(encoding="utf-8"), re.S | re.M)[0]
+    setup = re.search(r"^copy_to_worker\(\) \{.*?^\}", (ROOT / "scripts/compute.sh").read_text(encoding="utf-8"), re.S | re.M)[0]
     listed = re.search(r'"\$VK"/\{([^}]+)\}', setup)[1].split(",")
     return [KIT / name for name in listed]
 

@@ -1,0 +1,700 @@
+What scripts/compute.sh sent and showed for each step before its SSH and local versions were merged
+(version 0.30.0). tests/test_compute.py checks that this stays the same. Change it only together with a step.
+
+$  a command            <  its input            >  what was shown            + and -  files added and removed
+
+[docker run on the host] = docker run --rm --gpus all --user $(id -u):$(id -g) -e HOME=/tmp -v "$PWD:/workspace" -v explainer-hf-cache:/cache/huggingface -w /workspace
+[docker run here] = docker run --rm --gpus all --user <your id>:<your group> -v 'REPO/voice_kit:/workspace' -v 'REPO/explainer:/workspace/explainer:ro' -v explainer-hf-cache:/cache/huggingface -w /workspace
+[the scripts] = the files of voice_kit/ that setup copies
+
+== info [ssh]
+> compute: ssh (gpu:voice_kit); device picked there at run time (cuda, mps, then cpu)
+
+== info [ssh-docker]
+> compute: ssh (gpu:voice_kit); device picked there at run time (cuda, mps, then cpu); runtime: docker (explainer-gpu:latest)
+
+== info [local]
+> compute: local (REPO/voice_kit; device picked at run time: cuda, mps, then cpu)
+
+== info [local-docker]
+> compute: local (REPO/voice_kit; device picked at run time: cuda, mps, then cpu; runtime: docker (explainer-gpu:latest))
+
+== setup [ssh]
+$ ssh gpu mkdir -p voice_kit/clips voice_kit/ckpts voice_kit/generated voice_kit/models voice_kit/train_data/Emilia_ZH_EN_pinyin voice_kit/engines/chatterbox voice_kit/engines/dia 
+$ rsync -a [the scripts] REPO/gpu/pyproject.toml REPO/gpu/uv.lock gpu:voice_kit/
+$ rsync -a --delete --exclude __pycache__ 'REPO/explainer/' gpu:voice_kit/explainer/
+$ rsync -a 'REPO/voice_kit/engines/kokoro_gen.py' gpu:voice_kit/engines/
+$ rsync -a 'REPO/voice_kit/engines/chatterbox_gen.py' 'REPO/gpu/engines/chatterbox/pyproject.toml' 'REPO/gpu/engines/chatterbox/uv.lock' gpu:voice_kit/engines/chatterbox/
+$ rsync -a 'REPO/voice_kit/engines/dia_gen.py' 'REPO/gpu/engines/dia/pyproject.toml' 'REPO/gpu/engines/dia/uv.lock' gpu:voice_kit/engines/dia/
+$ rsync -a --delete 'REPO/voice_kit/clips/' gpu:voice_kit/clips/
+$ ssh gpu export PATH=$HOME/.local/bin:$PATH; bash -s -- voice_kit
+  < a script that ends with: uv run python device.py
+
+== setup [ssh-docker]
+$ ssh gpu mkdir -p voice_kit/clips voice_kit/ckpts voice_kit/generated voice_kit/models voice_kit/train_data/Emilia_ZH_EN_pinyin voice_kit/engines/chatterbox voice_kit/engines/dia 
+$ rsync -a [the scripts] REPO/gpu/pyproject.toml REPO/gpu/uv.lock gpu:voice_kit/
+$ rsync -a --delete --exclude __pycache__ 'REPO/explainer/' gpu:voice_kit/explainer/
+$ rsync -a 'REPO/voice_kit/engines/kokoro_gen.py' gpu:voice_kit/engines/
+$ rsync -a 'REPO/voice_kit/engines/chatterbox_gen.py' 'REPO/gpu/engines/chatterbox/pyproject.toml' 'REPO/gpu/engines/chatterbox/uv.lock' gpu:voice_kit/engines/chatterbox/
+$ rsync -a 'REPO/voice_kit/engines/dia_gen.py' 'REPO/gpu/engines/dia/pyproject.toml' 'REPO/gpu/engines/dia/uv.lock' gpu:voice_kit/engines/dia/
+$ rsync -a --delete 'REPO/voice_kit/clips/' gpu:voice_kit/clips/
+$ rsync -a --delete --exclude .venv --exclude __pycache__ 'REPO/gpu/' gpu:voice_kit/gpu/
+$ ssh gpu export PATH=$HOME/.local/bin:$PATH; bash -s -- voice_kit explainer-gpu:latest gpu
+  < a script that ends with: run python device.py
+
+== setup [local]
+$ nvidia-smi -L
+$ bash -s -- 'REPO/voice_kit'
+  < a script that ends with: uv run python device.py
++ voice_kit/engines/chatterbox/chatterbox_gen.py -> ../chatterbox_gen.py
++ voice_kit/engines/chatterbox/pyproject.toml
++ voice_kit/engines/chatterbox/uv.lock
++ voice_kit/engines/dia/dia_gen.py -> ../dia_gen.py
++ voice_kit/engines/dia/pyproject.toml
++ voice_kit/engines/dia/uv.lock
++ voice_kit/explainer -> REPO/explainer
++ voice_kit/models/
++ voice_kit/pyproject.toml
++ voice_kit/train_data/Emilia_ZH_EN_pinyin/
++ voice_kit/uv.lock
+
+== setup [local-docker]
+$ nvidia-smi -L
+$ bash -s -- 'REPO/voice_kit' explainer-gpu:latest 'REPO/gpu'
+  < a script that ends with: run python device.py
++ voice_kit/engines/chatterbox/chatterbox_gen.py -> ../chatterbox_gen.py
++ voice_kit/engines/dia/dia_gen.py -> ../dia_gen.py
++ voice_kit/models/
++ voice_kit/train_data/Emilia_ZH_EN_pinyin/
+
+== run-pending [ssh]
+$ rsync -a 'REPO/work/batch.json' gpu:voice_kit/generated/raw.pending.json
+$ ssh gpu export PATH=$HOME/.local/bin:$PATH; rm -rf voice_kit/generated/raw && voice_kit/run_pending.sh voice_kit/generated/raw.pending.json voice_kit/generated/raw
+$ rsync -a gpu:voice_kit/generated/raw/ 'REPO/voice_kit/generated/raw/'
+> generating on gpu
+stages: transfer, generate 1, transfer
+
+== run-pending [ssh-docker]
+$ rsync -a 'REPO/work/batch.json' gpu:voice_kit/generated/raw.pending.json
+$ ssh gpu export PATH=$HOME/.local/bin:$PATH; cd voice_kit && rm -rf generated/raw && [docker run on the host] explainer-gpu:latest ./run_pending.sh generated/raw.pending.json generated/raw
+$ rsync -a gpu:voice_kit/generated/raw/ 'REPO/voice_kit/generated/raw/'
+> generating on gpu
+stages: transfer, generate 1, transfer
+
+== run-pending [local]
+$ voice_kit/run_pending.sh 'REPO/work/batch.json' 'REPO/voice_kit/generated/raw'
+> generating locally
+>   generate  ██████████████████████████████ 1/1
+stages: generate 1
++ voice_kit/generated/raw/from_run_pending.sh.wav
+
+== run-pending [local-docker]
+$ [docker run here] explainer-gpu:latest
+$ HOME=/tmp voice_kit/run_pending.sh generated/raw.pending.json generated/raw
+> generating locally
+>   generate  ██████████████████████████████ 1/1
+stages: generate 1
++ voice_kit/generated/raw/from_run_pending.sh.wav
+
+== run-pending into another folder [ssh]
+$ rsync -a 'REPO/work/batch.json' gpu:voice_kit/generated/raw.pending.json
+$ ssh gpu export PATH=$HOME/.local/bin:$PATH; rm -rf voice_kit/generated/raw && voice_kit/run_pending.sh voice_kit/generated/raw.pending.json voice_kit/generated/raw
+$ rsync -a gpu:voice_kit/generated/raw/ 'REPO/work/raw/'
+> generating on gpu
+stages: transfer, generate 1, transfer
++ work/raw/
+
+== run-pending into another folder [ssh-docker]
+$ rsync -a 'REPO/work/batch.json' gpu:voice_kit/generated/raw.pending.json
+$ ssh gpu export PATH=$HOME/.local/bin:$PATH; cd voice_kit && rm -rf generated/raw && [docker run on the host] explainer-gpu:latest ./run_pending.sh generated/raw.pending.json generated/raw
+$ rsync -a gpu:voice_kit/generated/raw/ 'REPO/work/raw/'
+> generating on gpu
+stages: transfer, generate 1, transfer
++ work/raw/
+
+== run-pending into another folder [local]
+$ voice_kit/run_pending.sh 'REPO/work/batch.json' 'REPO/work/raw'
+> generating locally
+>   generate  ██████████████████████████████ 1/1
+stages: generate 1
++ work/raw/from_run_pending.sh.wav
+
+== run-pending into another folder [local-docker]
+$ [docker run here] explainer-gpu:latest
+$ HOME=/tmp voice_kit/run_pending.sh generated/raw.pending.json generated/raw
+> generating locally
+>   generate  ██████████████████████████████ 1/1
+stages: generate 1
++ voice_kit/generated/
++ work/raw/from_run_pending.sh.wav
+- voice_kit/generated/raw/old.wav
+
+== made-by [ssh]
+$ ssh -o ConnectTimeout=10 gpu export PATH=$HOME/.local/bin:$PATH; cd voice_kit || exit 3; [ -f made_by.py ] || exit 3; uv run python made_by.py
+  < [{"key": "a"}]
+
+== made-by [ssh-docker]
+$ ssh -o ConnectTimeout=10 gpu export PATH=$HOME/.local/bin:$PATH; cd voice_kit || exit 3; [ -f made_by.py ] || exit 3; [docker run on the host] -i explainer-gpu:latest python made_by.py
+  < [{"key": "a"}]
+
+== made-by [local]
+$ (in voice_kit) uv run python made_by.py
+  < [{"key": "a"}]
+
+== made-by [local-docker]
+$ [docker run here] -i explainer-gpu:latest
+$ HOME=/tmp (in voice_kit) python made_by.py
+  < [{"key": "a"}]
+
+== check [ssh]
+$ rsync -a 'REPO/work/batch.json' gpu:voice_kit/generated/raw.pending.json
+$ ssh gpu export PATH=$HOME/.local/bin:$PATH; voice_kit/check_pending.sh voice_kit/generated/raw.pending.json voice_kit/generated/raw voice_kit/generated/raw_checked
+$ rsync -a gpu:voice_kit/generated/raw_checked/ 'REPO/voice_kit/generated/raw/checked/'
+$ ssh gpu rm -rf voice_kit/generated/raw voice_kit/generated/raw_checked voice_kit/generated/raw.pending.json
+stages: transfer, check 1, transfer
+
+== check [ssh-docker]
+$ rsync -a 'REPO/work/batch.json' gpu:voice_kit/generated/raw.pending.json
+$ ssh gpu export PATH=$HOME/.local/bin:$PATH; cd voice_kit && [docker run on the host] explainer-gpu:latest ./check_pending.sh generated/raw.pending.json generated/raw generated/raw_checked
+$ rsync -a gpu:voice_kit/generated/raw_checked/ 'REPO/voice_kit/generated/raw/checked/'
+$ ssh gpu rm -rf voice_kit/generated/raw voice_kit/generated/raw_checked voice_kit/generated/raw.pending.json
+stages: transfer, check 1, transfer
+
+== check [local]
+$ voice_kit/check_pending.sh 'REPO/work/batch.json' 'REPO/voice_kit/generated/raw' 'REPO/voice_kit/generated/raw_checked'
+stages: check 1
++ voice_kit/generated/raw/checked/from_check_pending.sh.wav
+
+== check [local-docker]
+$ [docker run here] explainer-gpu:latest
+$ HOME=/tmp voice_kit/check_pending.sh generated/raw.pending.json generated/raw generated/raw_checked
+stages: check 1
++ voice_kit/generated/raw.pending.json
++ voice_kit/generated/raw/checked/from_check_pending.sh.wav
+
+== train [ssh]
+$ ssh gpu export PATH=$HOME/.local/bin:$PATH; cd voice_kit && VK_COMMIT=c0ff1e ./train.sh v2 300
+
+== train [ssh-docker]
+$ ssh gpu export PATH=$HOME/.local/bin:$PATH; cd voice_kit && [docker run on the host] -d --name explainer_train_mine_v2 -e VK_TRAIN_FG=1 -e VK_COMMIT=c0ff1e explainer-gpu:latest ./train.sh v2 300
+> training mine_v2 in container explainer_train_mine_v2 on gpu (ssh gpu docker logs -f explainer_train_mine_v2; docker stop explainer_train_mine_v2 to cancel)
+
+== train [local]
+$ VK_COMMIT=c0ff1e voice_kit/train.sh v2 300
+
+== train [local-docker]
+$ [docker run here] -d --name explainer_train_mine_v2 explainer-gpu:latest
+$ HOME=/tmp VK_COMMIT=c0ff1e VK_TRAIN_FG=1 voice_kit/train.sh v2 300
+> training mine_v2 in container explainer_train_mine_v2 (docker logs -f explainer_train_mine_v2; docker stop explainer_train_mine_v2 to cancel)
+
+== status [ssh ssh-docker]
+$ ssh gpu export PATH=$HOME/.local/bin:$PATH; cd voice_kit && PATH="$PATH:/usr/lib/wsl/lib" nvidia-smi --query-gpu=utilization.gpu,memory.used,memory.total --format=csv,noheader;     tail -c 3000 train_mine_v2.log 2>/dev/null | tr "\r" "\n" | grep -a "update=" | tail -1;     ls ckpts/mine_v2 2>/dev/null || echo "no checkpoints yet"
+
+== status [local local-docker]
+$ nvidia-smi --query-gpu=utilization.gpu,memory.used,memory.total --format=csv,noheader
+> 7 %, 100 MiB, 16000 MiB
+> update=100
+> trained_100.pt
+
+== versions [ssh ssh-docker]
+$ ssh gpu export PATH=$HOME/.local/bin:$PATH; cd voice_kit && {
+    ls -t | sed -n 's/^train_mine_\(.*\)\.log$/\1/p' | while read -r v; do [ ! -d "ckpts/mine_$v" ] || echo "$v"; done
+    ls -t ckpts | sed -n 's/^mine_//p'
+  } 2> /dev/null
+
+== versions [local local-docker]
+> v2
+> v2
+
+== eval [ssh]
+$ ssh gpu export PATH=$HOME/.local/bin:$PATH; cd voice_kit && VK_DATASET=mine_v2 VK_REFS=s02+s05 uv run python export_trained.py 100 200 && VK_DATASET=mine_v2 VK_REFS=s02+s05 uv run python eval_ckpts.py trained_100 trained_200
+
+== eval [ssh-docker]
+$ ssh gpu export PATH=$HOME/.local/bin:$PATH; cd voice_kit && [docker run on the host] -e VK_DATASET=mine_v2 -e VK_REFS=s02+s05 explainer-gpu:latest bash -c '/opt/vk/venv/bin/python export_trained.py 100 200 && /opt/vk/venv/bin/python eval_ckpts.py trained_100 trained_200'
+
+== eval [local]
+$ VK_DATASET=mine_v2 VK_REFS=s02+s05 (in voice_kit) uv run python export_trained.py 100 200
+$ VK_DATASET=mine_v2 VK_REFS=s02+s05 (in voice_kit) uv run python eval_ckpts.py trained_100 trained_200
+
+== eval [local-docker]
+$ [docker run here] explainer-gpu:latest
+$ HOME=/tmp VK_DATASET=mine_v2 VK_REFS=s02+s05 (in voice_kit) python export_trained.py 100 200
+$ HOME=/tmp VK_DATASET=mine_v2 VK_REFS=s02+s05 (in voice_kit) python eval_ckpts.py trained_100 trained_200
+
+== fetch [ssh ssh-docker]
+$ rsync -a gpu:voice_kit/generated/eval/mine_v2/ 'REPO/voice_kit/generated/eval/mine_v2/'
++ voice_kit/generated/eval/mine_v2/
+
+== fetch [local local-docker]
+
+
+== compare [ssh]
+$ rsync -a 'REPO/explainer/pronunciations.json' gpu:voice_kit/explainer/
+$ ssh gpu export PATH=$HOME/.local/bin:$PATH; cd voice_kit && uv run python compare_voices.py duel chatterbox:s02+s05 kokoro:af_heart
+$ rsync -a gpu:voice_kit/generated/eval/duel/ 'REPO/voice_kit/generated/eval/duel/'
++ voice_kit/generated/eval/duel/
+
+== compare [ssh-docker]
+$ rsync -a 'REPO/explainer/pronunciations.json' gpu:voice_kit/explainer/
+$ ssh gpu export PATH=$HOME/.local/bin:$PATH; cd voice_kit && [docker run on the host] explainer-gpu:latest python compare_voices.py duel chatterbox:s02+s05 kokoro:af_heart
+$ rsync -a gpu:voice_kit/generated/eval/duel/ 'REPO/voice_kit/generated/eval/duel/'
++ voice_kit/generated/eval/duel/
+
+== compare [local]
+$ (in voice_kit) uv run python compare_voices.py duel chatterbox:s02+s05 kokoro:af_heart
+
+== compare [local-docker]
+$ [docker run here] explainer-gpu:latest
+$ HOME=/tmp (in voice_kit) python compare_voices.py duel chatterbox:s02+s05 kokoro:af_heart
+
+== render [ssh ssh-docker]
+$ (in .) uv run explainer format-args scene --format vertical --quality 1080
+$ ssh gpu mkdir -p explainer-render/scene-TIME/.work/scene explainer-render/scene-TIME/output
+$ rsync -a 'REPO/pyproject.toml' 'REPO/uv.lock' 'REPO/README.md' gpu:explainer-render/scene-TIME/
+$ rsync -a --exclude __pycache__ 'REPO/explainer/' gpu:explainer-render/scene-TIME/explainer/
+$ rsync -a --exclude /node_modules --exclude /out --exclude /media --exclude /sheets --exclude /draft.mp4 --exclude /wrong-size.mp4 --exclude '/rendered-*' --exclude '/*.log' --exclude __pycache__ --exclude pending.json 'REPO/.work/scene/' gpu:explainer-render/scene-TIME/.work/scene/
+$ ssh gpu cat > explainer-render/scene-TIME/render.sh
+  < a script that ends with: mv "media/videos/$2/$7/$3.mp4" "../../output/$4.mp4"
+$ ssh gpu export PATH=$HOME/.local/bin:$PATH; bash explainer-render/scene-TIME/render.sh explainer-render/scene-TIME scene Scene demo.vertical 1080,1920 30 1920p30
+$ rsync -a gpu:explainer-render/scene-TIME/output/demo.vertical.mp4 'REPO/output/'
+$ ssh gpu [ ! -s explainer-render/scene-TIME/group ] || kill -- -$(cat explainer-render/scene-TIME/group) 2> /dev/null; rm -rf explainer-render/scene-TIME
+> rendering on gpu in a fresh folder, explainer-render/scene-TIME (removed afterwards)
+stages: upload, render, download
+
+== render [local local-docker]
+> COMPUTE=local already renders locally; run: explainer render scene
+exit code 1
+
+== info, with settings [ssh]
+> compute: ssh (gpu:~/kit); device picked there at run time (cuda, mps, then cpu)
+
+== info, with settings [ssh-docker]
+> compute: ssh (gpu:~/kit); device picked there at run time (cuda, mps, then cpu); runtime: docker (own:1)
+
+== info, with settings [local]
+> compute: local (REPO/voice_kit; device picked at run time: cuda, mps, then cpu)
+
+== info, with settings [local-docker]
+> compute: local (REPO/voice_kit; device picked at run time: cuda, mps, then cpu; runtime: docker (own:1))
+
+== setup, with settings [ssh]
+$ ssh gpu mkdir -p ~/kit/clips ~/kit/ckpts ~/kit/generated ~/kit/models ~/kit/train_data/Emilia_ZH_EN_pinyin ~/kit/engines/chatterbox ~/kit/engines/dia 
+$ rsync -a [the scripts] REPO/gpu/pyproject.toml REPO/gpu/uv.lock gpu:~/kit/
+$ rsync -a --delete --exclude __pycache__ 'REPO/explainer/' 'gpu:~/kit/explainer/'
+$ rsync -a 'REPO/voice_kit/engines/kokoro_gen.py' 'gpu:~/kit/engines/'
+$ rsync -a 'REPO/voice_kit/engines/chatterbox_gen.py' 'REPO/gpu/engines/chatterbox/pyproject.toml' 'REPO/gpu/engines/chatterbox/uv.lock' 'gpu:~/kit/engines/chatterbox/'
+$ rsync -a 'REPO/voice_kit/engines/dia_gen.py' 'REPO/gpu/engines/dia/pyproject.toml' 'REPO/gpu/engines/dia/uv.lock' 'gpu:~/kit/engines/dia/'
+$ rsync -a --delete 'REPO/voice_kit/clips/' 'gpu:~/kit/clips/'
+$ ssh gpu export PATH=$HOME/.local/bin:$PATH VK_DEVICE=cuda; bash -s -- ~/kit
+  < a script that ends with: uv run python device.py
+
+== setup, with settings [ssh-docker]
+$ ssh gpu mkdir -p ~/kit/clips ~/kit/ckpts ~/kit/generated ~/kit/models ~/kit/train_data/Emilia_ZH_EN_pinyin ~/kit/engines/chatterbox ~/kit/engines/dia 
+$ rsync -a [the scripts] REPO/gpu/pyproject.toml REPO/gpu/uv.lock gpu:~/kit/
+$ rsync -a --delete --exclude __pycache__ 'REPO/explainer/' 'gpu:~/kit/explainer/'
+$ rsync -a 'REPO/voice_kit/engines/kokoro_gen.py' 'gpu:~/kit/engines/'
+$ rsync -a 'REPO/voice_kit/engines/chatterbox_gen.py' 'REPO/gpu/engines/chatterbox/pyproject.toml' 'REPO/gpu/engines/chatterbox/uv.lock' 'gpu:~/kit/engines/chatterbox/'
+$ rsync -a 'REPO/voice_kit/engines/dia_gen.py' 'REPO/gpu/engines/dia/pyproject.toml' 'REPO/gpu/engines/dia/uv.lock' 'gpu:~/kit/engines/dia/'
+$ rsync -a --delete 'REPO/voice_kit/clips/' 'gpu:~/kit/clips/'
+$ rsync -a --delete --exclude .venv --exclude __pycache__ 'REPO/gpu/' 'gpu:~/kit/gpu/'
+$ ssh gpu export PATH=$HOME/.local/bin:$PATH VK_DEVICE=cuda; bash -s -- ~/kit own:1 gpu
+  < a script that ends with: run python device.py
+
+== setup, with settings [local]
+$ nvidia-smi -L
+$ bash -s -- 'REPO/voice_kit'
+  < a script that ends with: uv run python device.py
++ voice_kit/engines/chatterbox/chatterbox_gen.py -> ../chatterbox_gen.py
++ voice_kit/engines/chatterbox/pyproject.toml
++ voice_kit/engines/chatterbox/uv.lock
++ voice_kit/engines/dia/dia_gen.py -> ../dia_gen.py
++ voice_kit/engines/dia/pyproject.toml
++ voice_kit/engines/dia/uv.lock
++ voice_kit/explainer -> REPO/explainer
++ voice_kit/models/
++ voice_kit/pyproject.toml
++ voice_kit/train_data/Emilia_ZH_EN_pinyin/
++ voice_kit/uv.lock
+
+== setup, with settings [local-docker]
+$ nvidia-smi -L
+$ bash -s -- 'REPO/voice_kit' own:1 'REPO/gpu'
+  < a script that ends with: run python device.py
++ voice_kit/engines/chatterbox/chatterbox_gen.py -> ../chatterbox_gen.py
++ voice_kit/engines/dia/dia_gen.py -> ../dia_gen.py
++ voice_kit/models/
++ voice_kit/train_data/Emilia_ZH_EN_pinyin/
+
+== run-pending, with settings [ssh]
+$ rsync -a 'REPO/work/batch.json' 'gpu:~/kit/generated/raw.pending.json'
+$ ssh gpu export PATH=$HOME/.local/bin:$PATH VK_DEVICE=cuda; rm -rf ~/kit/generated/raw && ~/kit/run_pending.sh ~/kit/generated/raw.pending.json ~/kit/generated/raw
+$ rsync -a 'gpu:~/kit/generated/raw/' 'REPO/voice_kit/generated/raw/'
+> generating on gpu
+stages: transfer, generate 1, transfer
+
+== run-pending, with settings [ssh-docker]
+$ rsync -a 'REPO/work/batch.json' 'gpu:~/kit/generated/raw.pending.json'
+$ ssh gpu export PATH=$HOME/.local/bin:$PATH VK_DEVICE=cuda; cd ~/kit && rm -rf generated/raw && [docker run on the host] -e VK_DEVICE=cuda -e VK_REFS=s01 own:1 ./run_pending.sh generated/raw.pending.json generated/raw
+$ rsync -a 'gpu:~/kit/generated/raw/' 'REPO/voice_kit/generated/raw/'
+> generating on gpu
+stages: transfer, generate 1, transfer
+
+== run-pending, with settings [local]
+$ VK_DEVICE=cuda VK_REFS=s01 voice_kit/run_pending.sh 'REPO/work/batch.json' 'REPO/voice_kit/generated/raw'
+> generating locally
+>   generate  ██████████████████████████████ 1/1
+stages: generate 1
++ voice_kit/generated/raw/from_run_pending.sh.wav
+
+== run-pending, with settings [local-docker]
+$ [docker run here] own:1
+$ HOME=/tmp VK_DEVICE=cuda VK_REFS=s01 voice_kit/run_pending.sh generated/raw.pending.json generated/raw
+> generating locally
+>   generate  ██████████████████████████████ 1/1
+stages: generate 1
++ voice_kit/generated/raw/from_run_pending.sh.wav
+
+== made-by, with settings [ssh]
+$ ssh -o ConnectTimeout=10 gpu export PATH=$HOME/.local/bin:$PATH VK_DEVICE=cuda; cd ~/kit || exit 3; [ -f made_by.py ] || exit 3; uv run python made_by.py
+  < [{"key": "a"}]
+
+== made-by, with settings [ssh-docker]
+$ ssh -o ConnectTimeout=10 gpu export PATH=$HOME/.local/bin:$PATH VK_DEVICE=cuda; cd ~/kit || exit 3; [ -f made_by.py ] || exit 3; [docker run on the host] -e VK_DEVICE=cuda -e VK_REFS=s01 -i own:1 python made_by.py
+  < [{"key": "a"}]
+
+== made-by, with settings [local]
+$ VK_DEVICE=cuda VK_REFS=s01 (in voice_kit) uv run python made_by.py
+  < [{"key": "a"}]
+
+== made-by, with settings [local-docker]
+$ [docker run here] -i own:1
+$ HOME=/tmp VK_DEVICE=cuda VK_REFS=s01 (in voice_kit) python made_by.py
+  < [{"key": "a"}]
+
+== check, with settings [ssh]
+$ rsync -a 'REPO/work/batch.json' 'gpu:~/kit/generated/raw.pending.json'
+$ ssh gpu export PATH=$HOME/.local/bin:$PATH VK_DEVICE=cuda; ~/kit/check_pending.sh ~/kit/generated/raw.pending.json ~/kit/generated/raw ~/kit/generated/raw_checked
+$ rsync -a 'gpu:~/kit/generated/raw_checked/' 'REPO/voice_kit/generated/raw/checked/'
+$ ssh gpu rm -rf ~/kit/generated/raw ~/kit/generated/raw_checked ~/kit/generated/raw.pending.json
+stages: transfer, check 1, transfer
+
+== check, with settings [ssh-docker]
+$ rsync -a 'REPO/work/batch.json' 'gpu:~/kit/generated/raw.pending.json'
+$ ssh gpu export PATH=$HOME/.local/bin:$PATH VK_DEVICE=cuda; cd ~/kit && [docker run on the host] -e VK_DEVICE=cuda -e VK_REFS=s01 own:1 ./check_pending.sh generated/raw.pending.json generated/raw generated/raw_checked
+$ rsync -a 'gpu:~/kit/generated/raw_checked/' 'REPO/voice_kit/generated/raw/checked/'
+$ ssh gpu rm -rf ~/kit/generated/raw ~/kit/generated/raw_checked ~/kit/generated/raw.pending.json
+stages: transfer, check 1, transfer
+
+== check, with settings [local]
+$ VK_DEVICE=cuda VK_REFS=s01 voice_kit/check_pending.sh 'REPO/work/batch.json' 'REPO/voice_kit/generated/raw' 'REPO/voice_kit/generated/raw_checked'
+stages: check 1
++ voice_kit/generated/raw/checked/from_check_pending.sh.wav
+
+== check, with settings [local-docker]
+$ [docker run here] own:1
+$ HOME=/tmp VK_DEVICE=cuda VK_REFS=s01 voice_kit/check_pending.sh generated/raw.pending.json generated/raw generated/raw_checked
+stages: check 1
++ voice_kit/generated/raw.pending.json
++ voice_kit/generated/raw/checked/from_check_pending.sh.wav
+
+== train, with settings [ssh]
+$ ssh gpu export PATH=$HOME/.local/bin:$PATH VK_DEVICE=cuda; cd ~/kit && VK_COMMIT=c0ff1e ./train.sh v2 300
+
+== train, with settings [ssh-docker]
+$ ssh gpu export PATH=$HOME/.local/bin:$PATH VK_DEVICE=cuda; cd ~/kit && [docker run on the host] -e VK_DEVICE=cuda -e VK_REFS=s01 -d --name explainer_train_mine_v2 -e VK_TRAIN_FG=1 -e VK_COMMIT=c0ff1e own:1 ./train.sh v2 300
+> training mine_v2 in container explainer_train_mine_v2 on gpu (ssh gpu docker logs -f explainer_train_mine_v2; docker stop explainer_train_mine_v2 to cancel)
+
+== train, with settings [local]
+$ VK_COMMIT=c0ff1e VK_DEVICE=cuda VK_REFS=s01 voice_kit/train.sh v2 300
+
+== train, with settings [local-docker]
+$ [docker run here] -d --name explainer_train_mine_v2 own:1
+$ HOME=/tmp VK_COMMIT=c0ff1e VK_DEVICE=cuda VK_REFS=s01 VK_TRAIN_FG=1 voice_kit/train.sh v2 300
+> training mine_v2 in container explainer_train_mine_v2 (docker logs -f explainer_train_mine_v2; docker stop explainer_train_mine_v2 to cancel)
+
+== eval, with settings [ssh]
+$ ssh gpu export PATH=$HOME/.local/bin:$PATH VK_DEVICE=cuda; cd ~/kit && VK_DATASET=mine_v2 VK_REFS=s01 uv run python export_trained.py 100 200 && VK_DATASET=mine_v2 VK_REFS=s01 uv run python eval_ckpts.py trained_100 trained_200
+
+== eval, with settings [ssh-docker]
+$ ssh gpu export PATH=$HOME/.local/bin:$PATH VK_DEVICE=cuda; cd ~/kit && [docker run on the host] -e VK_DEVICE=cuda -e VK_REFS=s01 -e VK_DATASET=mine_v2 -e VK_REFS=s01 own:1 bash -c '/opt/vk/venv/bin/python export_trained.py 100 200 && /opt/vk/venv/bin/python eval_ckpts.py trained_100 trained_200'
+
+== eval, with settings [local]
+$ VK_DATASET=mine_v2 VK_DEVICE=cuda VK_REFS=s01 (in voice_kit) uv run python export_trained.py 100 200
+$ VK_DATASET=mine_v2 VK_DEVICE=cuda VK_REFS=s01 (in voice_kit) uv run python eval_ckpts.py trained_100 trained_200
+
+== eval, with settings [local-docker]
+$ [docker run here] own:1
+$ HOME=/tmp VK_DATASET=mine_v2 VK_DEVICE=cuda VK_REFS=s01 (in voice_kit) python export_trained.py 100 200
+$ HOME=/tmp VK_DATASET=mine_v2 VK_DEVICE=cuda VK_REFS=s01 (in voice_kit) python eval_ckpts.py trained_100 trained_200
+
+== compare, with settings [ssh]
+$ rsync -a 'REPO/explainer/pronunciations.json' 'gpu:~/kit/explainer/'
+$ ssh gpu export PATH=$HOME/.local/bin:$PATH VK_DEVICE=cuda; cd ~/kit && uv run python compare_voices.py duel chatterbox:s02+s05 kokoro:af_heart
+$ rsync -a 'gpu:~/kit/generated/eval/duel/' 'REPO/voice_kit/generated/eval/duel/'
++ voice_kit/generated/eval/duel/
+
+== compare, with settings [ssh-docker]
+$ rsync -a 'REPO/explainer/pronunciations.json' 'gpu:~/kit/explainer/'
+$ ssh gpu export PATH=$HOME/.local/bin:$PATH VK_DEVICE=cuda; cd ~/kit && [docker run on the host] -e VK_DEVICE=cuda -e VK_REFS=s01 own:1 python compare_voices.py duel chatterbox:s02+s05 kokoro:af_heart
+$ rsync -a 'gpu:~/kit/generated/eval/duel/' 'REPO/voice_kit/generated/eval/duel/'
++ voice_kit/generated/eval/duel/
+
+== compare, with settings [local]
+$ VK_DEVICE=cuda VK_REFS=s01 (in voice_kit) uv run python compare_voices.py duel chatterbox:s02+s05 kokoro:af_heart
+
+== compare, with settings [local-docker]
+$ [docker run here] own:1
+$ HOME=/tmp VK_DEVICE=cuda VK_REFS=s01 (in voice_kit) python compare_voices.py duel chatterbox:s02+s05 kokoro:af_heart
+
+== setup, failing [ssh]
+sent before it stopped: 8
+> warning: about to stop
+exit code 6
+
+== setup, failing [ssh-docker]
+sent before it stopped: 9
+> warning: about to stop
+exit code 6
+
+== setup, failing [local]
+sent before it stopped: 2
+> warning: about to stop
++ voice_kit/engines/chatterbox/chatterbox_gen.py -> ../chatterbox_gen.py
++ voice_kit/engines/chatterbox/pyproject.toml
++ voice_kit/engines/chatterbox/uv.lock
++ voice_kit/engines/dia/dia_gen.py -> ../dia_gen.py
++ voice_kit/engines/dia/pyproject.toml
++ voice_kit/engines/dia/uv.lock
++ voice_kit/explainer -> REPO/explainer
++ voice_kit/models/
++ voice_kit/pyproject.toml
++ voice_kit/train_data/Emilia_ZH_EN_pinyin/
++ voice_kit/uv.lock
+exit code 6
+
+== setup, failing [local-docker]
+sent before it stopped: 2
+> warning: about to stop
++ voice_kit/engines/chatterbox/chatterbox_gen.py -> ../chatterbox_gen.py
++ voice_kit/engines/dia/dia_gen.py -> ../dia_gen.py
++ voice_kit/models/
++ voice_kit/train_data/Emilia_ZH_EN_pinyin/
+exit code 6
+
+== run-pending, failing [ssh ssh-docker]
+sent before it stopped: 2
+> generating on gpu
+> warning: about to stop
+> the narration engine failed (exit 7); its last output:
+> warning: about to stop
+stages: transfer
+exit code 7
+
+== run-pending, failing [local]
+sent before it stopped: 1
+> generating locally
+> warning: about to stop
+> the narration engine failed (exit 7); its last output:
+> warning: about to stop
+exit code 7
+
+== run-pending, failing [local-docker]
+sent before it stopped: 2
+> generating locally
+> warning: about to stop
+> the narration engine failed (exit 7); its last output:
+> warning: about to stop
++ voice_kit/generated/raw.pending.json
+exit code 7
+
+== made-by, failing [ssh ssh-docker local]
+sent before it stopped: 1
+> warning: about to stop
+exit code 3
+
+== made-by, failing [local-docker]
+sent before it stopped: 2
+> warning: about to stop
+exit code 3
+
+== check, failing [ssh ssh-docker]
+sent before it stopped: 2
+> warning: about to stop
+stages: transfer
+exit code 8
+
+== check, failing [local]
+sent before it stopped: 1
+> warning: about to stop
+exit code 8
+
+== check, failing [local-docker]
+sent before it stopped: 2
+> warning: about to stop
++ voice_kit/generated/raw.pending.json
+exit code 8
+
+== train, failing [ssh ssh-docker local]
+sent before it stopped: 1
+> warning: about to stop
+exit code 9
+
+== train, failing [local-docker]
+sent before it stopped: 2
+> warning: about to stop
+exit code 9
+
+== status, failing [ssh ssh-docker]
+sent before it stopped: 1
+> warning: about to stop
+exit code 9
+
+== status, failing [local local-docker]
+sent before it stopped: 1
+> warning: about to stop
+> update=100
+> trained_100.pt
+
+== eval, failing [ssh ssh-docker local]
+sent before it stopped: 1
+> warning: about to stop
+exit code 5
+
+== eval, failing [local-docker]
+sent before it stopped: 2
+> warning: about to stop
+exit code 5
+
+== compare, failing [ssh ssh-docker local-docker]
+sent before it stopped: 2
+> warning: about to stop
+exit code 4
+
+== compare, failing [local]
+sent before it stopped: 1
+> warning: about to stop
+exit code 4
+
+== setup, without a GPU [ssh]
+sent before it stopped: 8
+
+== setup, without a GPU [ssh-docker]
+sent before it stopped: 9
+
+== setup, without a GPU [local local-docker]
+sent before it stopped: 1
+> COMPUTE=local found no NVIDIA GPU (nvidia-smi failed); install the NVIDIA driver, or use COMPUTE=ssh with GPU_HOST
+exit code 1
+
+== train, for 100 epochs [ssh]
+$ ssh gpu export PATH=$HOME/.local/bin:$PATH; cd voice_kit && VK_COMMIT=c0ff1e ./train.sh v2 100
+
+== train, for 100 epochs [ssh-docker]
+$ ssh gpu export PATH=$HOME/.local/bin:$PATH; cd voice_kit && [docker run on the host] -d --name explainer_train_mine_v2 -e VK_TRAIN_FG=1 -e VK_COMMIT=c0ff1e explainer-gpu:latest ./train.sh v2 100
+> training mine_v2 in container explainer_train_mine_v2 on gpu (ssh gpu docker logs -f explainer_train_mine_v2; docker stop explainer_train_mine_v2 to cancel)
+
+== train, for 100 epochs [local]
+$ VK_COMMIT=c0ff1e voice_kit/train.sh v2 100
+
+== train, for 100 epochs [local-docker]
+$ [docker run here] -d --name explainer_train_mine_v2 explainer-gpu:latest
+$ HOME=/tmp VK_COMMIT=c0ff1e VK_TRAIN_FG=1 voice_kit/train.sh v2 100
+> training mine_v2 in container explainer_train_mine_v2 (docker logs -f explainer_train_mine_v2; docker stop explainer_train_mine_v2 to cancel)
+
+== setup, with spaces [local]
+$ nvidia-smi -L
+$ bash -s -- 'REPO/voice_kit'
+  < a script that ends with: uv run python device.py
++ voice_kit/engines/chatterbox/chatterbox_gen.py -> ../chatterbox_gen.py
++ voice_kit/engines/chatterbox/pyproject.toml
++ voice_kit/engines/chatterbox/uv.lock
++ voice_kit/engines/dia/dia_gen.py -> ../dia_gen.py
++ voice_kit/engines/dia/pyproject.toml
++ voice_kit/engines/dia/uv.lock
++ voice_kit/explainer -> REPO/explainer
++ voice_kit/models/
++ voice_kit/pyproject.toml
++ voice_kit/train_data/Emilia_ZH_EN_pinyin/
++ voice_kit/uv.lock
+
+== setup, with spaces [local-docker]
+$ nvidia-smi -L
+$ bash -s -- 'REPO/voice_kit' 'own image' 'REPO/gpu'
+  < a script that ends with: run python device.py
++ voice_kit/engines/chatterbox/chatterbox_gen.py -> ../chatterbox_gen.py
++ voice_kit/engines/dia/dia_gen.py -> ../dia_gen.py
++ voice_kit/models/
++ voice_kit/train_data/Emilia_ZH_EN_pinyin/
+
+== run-pending, with spaces [local]
+$ VK_DEVICE=a gpu VK_REFS=s 1 voice_kit/run_pending.sh 'REPO/work/batch.json' 'REPO/voice_kit/generated/two words'
+> generating locally
+>   generate  ██████████████████████████████ 1/1
+stages: generate 1
++ voice_kit/generated/two words/from_run_pending.sh.wav
+
+== run-pending, with spaces [local-docker]
+$ [docker run here] 'own image'
+$ HOME=/tmp VK_DEVICE=a gpu VK_REFS=s 1 voice_kit/run_pending.sh 'generated/two words.pending.json' 'generated/two words'
+> generating locally
+>   generate  ██████████████████████████████ 1/1
+stages: generate 1
++ voice_kit/generated/two words/from_run_pending.sh.wav
+
+== run-pending into another folder, with spaces [local]
+$ VK_DEVICE=a gpu VK_REFS=s 1 voice_kit/run_pending.sh 'REPO/work/batch.json' 'REPO/work/two words'
+> generating locally
+>   generate  ██████████████████████████████ 1/1
+stages: generate 1
++ work/two words/from_run_pending.sh.wav
+
+== run-pending into another folder, with spaces [local-docker]
+$ [docker run here] 'own image'
+$ HOME=/tmp VK_DEVICE=a gpu VK_REFS=s 1 voice_kit/run_pending.sh 'generated/two words.pending.json' 'generated/two words'
+> generating locally
+>   generate  ██████████████████████████████ 1/1
+stages: generate 1
++ work/two words/from_run_pending.sh.wav
+- voice_kit/generated/two words/old.wav
+
+== check, with spaces [local]
+$ VK_DEVICE=a gpu VK_REFS=s 1 voice_kit/check_pending.sh 'REPO/work/batch.json' 'REPO/voice_kit/generated/two words' 'REPO/voice_kit/generated/two words_checked'
+stages: check 1
++ voice_kit/generated/two words/checked/from_check_pending.sh.wav
+
+== check, with spaces [local-docker]
+$ [docker run here] 'own image'
+$ HOME=/tmp VK_DEVICE=a gpu VK_REFS=s 1 voice_kit/check_pending.sh 'generated/two words.pending.json' 'generated/two words' 'generated/two words_checked'
+stages: check 1
++ voice_kit/generated/two words.pending.json
++ voice_kit/generated/two words/checked/from_check_pending.sh.wav
+
+== train, with spaces [local]
+$ VK_COMMIT=c0ff1e VK_DEVICE=a gpu VK_REFS=s 1 voice_kit/train.sh 'v 2' '1 0'
+
+== train, with spaces [local-docker]
+$ [docker run here] -d --name 'explainer_train_mine_v 2' 'own image'
+$ HOME=/tmp VK_COMMIT=c0ff1e VK_DEVICE=a gpu VK_REFS=s 1 VK_TRAIN_FG=1 voice_kit/train.sh 'v 2' '1 0'
+> training mine_v 2 in container explainer_train_mine_v 2 (docker logs -f explainer_train_mine_v 2; docker stop explainer_train_mine_v 2 to cancel)
+
+== status, with spaces [local local-docker]
+$ nvidia-smi --query-gpu=utilization.gpu,memory.used,memory.total --format=csv,noheader
+> 7 %, 100 MiB, 16000 MiB
+> update=7
+> trained_100.pt
+
+== eval, with spaces [local]
+$ VK_DATASET=mine_v 2 VK_DEVICE=a gpu VK_REFS=s 1 (in voice_kit) uv run python export_trained.py '1 0' 'it'"'"'s'
+$ VK_DATASET=mine_v 2 VK_DEVICE=a gpu VK_REFS=s 1 (in voice_kit) uv run python eval_ckpts.py 'trained_1 0' 'trained_it'"'"'s'
+
+== eval, with spaces [local-docker]
+$ [docker run here] 'own image'
+$ HOME=/tmp VK_DATASET=mine_v 2 VK_DEVICE=a gpu VK_REFS=s 1 (in voice_kit) python export_trained.py '1 0' 'it'"'"'s'
+$ HOME=/tmp VK_DATASET=mine_v 2 VK_DEVICE=a gpu VK_REFS=s 1 (in voice_kit) python eval_ckpts.py 'trained_1 0' 'trained_it'"'"'s'
+
+== compare, with spaces [local]
+$ VK_DEVICE=a gpu VK_REFS=s 1 (in voice_kit) uv run python compare_voices.py 'a duel' 'chatterbox:s 2' '$HOME;*'
+
+== compare, with spaces [local-docker]
+$ [docker run here] 'own image'
+$ HOME=/tmp VK_DEVICE=a gpu VK_REFS=s 1 (in voice_kit) python compare_voices.py 'a duel' 'chatterbox:s 2' '$HOME;*'

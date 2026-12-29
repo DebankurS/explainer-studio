@@ -25,29 +25,66 @@ USAGE
   exit 1
 }
 
-ssh_info() {
-  local extra=""
-  [[ "$GPU_RUNTIME" == docker ]] && extra="; runtime: docker ($GPU_IMAGE)"
-  echo "compute: ssh ($GPU_HOST:$GPU_DIR); device picked there at run time (cuda, mps, then cpu)$extra"
+over_ssh() {
+  [[ "$COMPUTE" == ssh ]]
+}
+
+in_docker() {
+  [[ "$GPU_RUNTIME" == docker ]]
+}
+
+worker_info() {
+  local runtime=""
+  in_docker && runtime="; runtime: docker ($GPU_IMAGE)"
+  if over_ssh; then
+    echo "compute: ssh ($GPU_HOST:$GPU_DIR); device picked there at run time (cuda, mps, then cpu)$runtime"
+  else
+    echo "compute: local ($VK; device picked at run time: cuda, mps, then cpu$runtime)"
+  fi
 }
 
 repo_commit() {
   git -C "$REPO" describe --always --dirty --abbrev=40 --exclude '*' 2> /dev/null || echo unknown
 }
 
-local_docker() {
-  docker run --rm --gpus all --user "$(id -u):$(id -g)" -e HOME=/tmp \
-    -v "$VK:/workspace" \
-    -v "$REPO/explainer:/workspace/explainer:ro" \
-    -v explainer-hf-cache:/cache/huggingface \
-    -w /workspace \
-    ${VK_DEVICE:+-e VK_DEVICE="$VK_DEVICE"} \
-    ${VK_REFS:+-e VK_REFS="$VK_REFS"} \
-    "$@"
+ssh_env() {
+  echo "export PATH=\$HOME/.local/bin:\$PATH${VK_DEVICE:+ VK_DEVICE=$VK_DEVICE};"
 }
 
-ssh_docker() {
-  echo "docker run --rm --gpus all --user \$(id -u):\$(id -g) -e HOME=/tmp -v \"\$PWD:/workspace\" -v explainer-hf-cache:/cache/huggingface -w /workspace${VK_DEVICE:+ -e VK_DEVICE=$VK_DEVICE}${VK_REFS:+ -e VK_REFS=$VK_REFS}"
+on_worker() {
+  local commands="$1"
+  shift
+  if over_ssh; then
+    ssh "$@" "$GPU_HOST" "$(ssh_env) $commands"
+  else
+    bash -c "$commands"
+  fi
+}
+
+in_worker_folder() {
+  on_worker "cd $WORKER_DIR && $1"
+}
+
+as_words() {
+  if over_ssh; then
+    printf '%s\n' "$*"
+  elif [[ $# -gt 0 ]]; then
+    printf '%q ' "$@" | sed 's/ $//'
+  fi
+}
+
+docker_run() {
+  local code=""
+  over_ssh || code=" -v $(as_words "$REPO/explainer:/workspace/explainer:ro")"
+  echo "docker run --rm --gpus all --user \$(id -u):\$(id -g) -e HOME=/tmp -v \"\$PWD:/workspace\"$code -v explainer-hf-cache:/cache/huggingface -w /workspace${VK_DEVICE:+ -e $(as_words "VK_DEVICE=$VK_DEVICE")}${VK_REFS:+ -e $(as_words "VK_REFS=$VK_REFS")}${*:+ $(as_words "$@")} $(as_words "$GPU_IMAGE")"
+}
+
+python_on_worker() {
+  if in_docker; then
+    echo "$(docker_run "$@") python"
+  else
+    echo "uv run python"
+  fi
 }
 
 docker_setup_script() {
@@ -75,14 +112,6 @@ run_engine() {
     exit "$rc"
   fi
   rm -f "$log"
-}
-
-ssh_env() {
-  echo "export PATH=\$HOME/.local/bin:\$PATH${VK_DEVICE:+ VK_DEVICE=$VK_DEVICE};"
-}
-
-ssh_remote() {
-  ssh "$GPU_HOST" "$(ssh_env) cd $GPU_DIR && $1"
 }
 
 setup_worker_script() {
@@ -121,7 +150,7 @@ uv run python device.py
 SETUP
 }
 
-ssh_setup() {
+copy_to_worker() {
   local engines=()
   for d in "$REPO"/gpu/engines/*/; do engines+=("$(basename "$d")"); done
   ssh "$GPU_HOST" "mkdir -p $GPU_DIR/clips $GPU_DIR/ckpts $GPU_DIR/generated $GPU_DIR/models $GPU_DIR/train_data/Emilia_ZH_EN_pinyin $(printf "$GPU_DIR/engines/%s " "${engines[@]}")"
@@ -134,74 +163,150 @@ ssh_setup() {
   if [[ -f "$VK/clips/manifest.csv" ]]; then
     rsync -a --delete "$VK/clips/" "$GPU_HOST:$GPU_DIR/clips/"
   fi
-  if [[ "$GPU_RUNTIME" == docker ]]; then
+  if in_docker; then
     rsync -a --delete --exclude .venv --exclude __pycache__ "$REPO/gpu/" "$GPU_HOST:$GPU_DIR/gpu/"
-    docker_setup_script | ssh "$GPU_HOST" "$(ssh_env) bash -s -- $GPU_DIR $GPU_IMAGE gpu"
+  fi
+}
+
+link_into_voice_kit() {
+  local e f
+  PATH="$PATH:/usr/lib/wsl/lib" nvidia-smi -L > /dev/null 2>&1 || { echo "COMPUTE=local found no NVIDIA GPU (nvidia-smi failed); install the NVIDIA driver, or use COMPUTE=ssh with GPU_HOST" >&2; exit 1; }
+  mkdir -p "$VK/clips" "$VK/ckpts" "$VK/generated" "$VK/models" "$VK/train_data/Emilia_ZH_EN_pinyin"
+  for d in "$REPO"/gpu/engines/*/; do
+    e="$(basename "$d")"
+    mkdir -p "$VK/engines/$e"
+    for f in "$VK"/engines/"$e"*.py; do
+      [[ -f "$f" ]] && ln -sfn "../$(basename "$f")" "$VK/engines/$e/$(basename "$f")"
+    done
+  done
+  if in_docker; then
+    [[ ! -L "$VK/explainer" ]] || rm "$VK/explainer"
     return
   fi
-  setup_worker_script | ssh "$GPU_HOST" "$(ssh_env) bash -s -- $GPU_DIR"
+  cp "$REPO"/gpu/{pyproject.toml,uv.lock} "$VK/"
+  ln -sfn "$REPO/explainer" "$VK/explainer"
+  for d in "$REPO"/gpu/engines/*/; do
+    e="$(basename "$d")"
+    cp "$REPO"/gpu/engines/"$e"/{pyproject.toml,uv.lock} "$VK/engines/$e/"
+  done
 }
 
-ssh_run_pending() {
-  local pending="$1" out="$2" name
-  name="$(basename "$out")"
-  echo "generating on $GPU_HOST"
-  mkdir -p "$out"
-  local t
-  t=$(now)
-  rsync -a "$pending" "$GPU_HOST:$GPU_DIR/generated/${name}.pending.json"
-  stage_done transfer "$t"
-  t=$(now)
-  if [[ "$GPU_RUNTIME" == docker ]]; then
-    run_engine ssh_remote "rm -rf generated/${name} && $(ssh_docker) $GPU_IMAGE ./run_pending.sh generated/${name}.pending.json generated/${name}"
+worker_setup() {
+  local image_files=gpu
+  if over_ssh; then
+    copy_to_worker
   else
-    run_engine ssh "$GPU_HOST" "$(ssh_env) rm -rf $GPU_DIR/generated/${name} && $GPU_DIR/run_pending.sh $GPU_DIR/generated/${name}.pending.json $GPU_DIR/generated/${name}"
+    link_into_voice_kit
+    image_files="$REPO/gpu"
   fi
-  stage_done generate "$t" "${TIMINGS_LINES:-}"
-  t=$(now)
-  rsync -a "$GPU_HOST:$GPU_DIR/generated/${name}/" "$out/"
-  stage_done transfer "$t"
+  if in_docker; then
+    docker_setup_script | on_worker "bash -s -- $WORKER_DIR $(as_words "$GPU_IMAGE" "$image_files")"
+  else
+    setup_worker_script | on_worker "bash -s -- $WORKER_DIR"
+  fi
 }
 
-ssh_made_by() {
-  local run="uv run python"
-  [[ "$GPU_RUNTIME" == docker ]] && run="$(ssh_docker) -i $GPU_IMAGE python"
-  ssh -o ConnectTimeout=10 "$GPU_HOST" "$(ssh_env) cd $GPU_DIR || exit 3; [ -f made_by.py ] || exit 3; $run made_by.py" < "$1"
-}
-
-ssh_check() {
-  local pending="$1" name out="$3"
+send_batch() {
+  local pending="$1" name t folder="$WORKER_DIR/generated"
   name="$(basename "$2")"
-  local t
-  t=$(now)
-  rsync -a "$pending" "$GPU_HOST:$GPU_DIR/generated/${name}.pending.json"
-  stage_done transfer "$t"
-  t=$(now)
-  if [[ "$GPU_RUNTIME" == docker ]]; then
-    ssh_remote "$(ssh_docker) $GPU_IMAGE ./check_pending.sh generated/${name}.pending.json generated/${name} generated/${name}_checked" | progress_bars
+  in_docker && folder=generated
+  BATCH="$folder/$(as_words "$name.pending.json")"
+  RAW="$folder/$(as_words "$name")"
+  if over_ssh; then
+    t=$(now)
+    rsync -a "$pending" "$GPU_HOST:$GPU_DIR/generated/$name.pending.json"
+    stage_done transfer "$t"
+  elif in_docker; then
+    cp "$pending" "$VK/generated/$name.pending.json"
   else
-    ssh "$GPU_HOST" "$(ssh_env) $GPU_DIR/check_pending.sh $GPU_DIR/generated/${name}.pending.json $GPU_DIR/generated/${name} $GPU_DIR/generated/${name}_checked" | progress_bars
+    BATCH="$(as_words "$pending")"
+    RAW="$(as_words "$2")"
   fi
+}
+
+run_batch_script() {
+  local before="$1" script="$2"
+  if in_docker; then
+    in_worker_folder "$before$(docker_run) ./$script"
+  else
+    on_worker "$before$WORKER_DIR/$script"
+  fi
+}
+
+writes_directly_to() {
+  ! over_ssh && { ! in_docker || [[ "$(realpath -m "$1")" == "$(realpath -m "$VK/generated/$(basename "$1")")" ]]; }
+}
+
+move_results() {
+  mkdir -p "$2"
+  cp -a "$1/." "$2"/
+  rm -rf "$1"
+}
+
+worker_run_pending() {
+  local out="$2" name clear="" t
+  name="$(basename "$out")"
+  if over_ssh; then echo "generating on $GPU_HOST"; else echo "generating locally"; fi
+  mkdir -p "$out"
+  send_batch "$1" "$out"
+  writes_directly_to "$out" || clear="rm -rf $RAW && "
+  t=$(now)
+  run_engine run_batch_script "$clear" "run_pending.sh $BATCH $RAW"
+  stage_done generate "$t" "${TIMINGS_LINES:-}"
+  if over_ssh; then
+    t=$(now)
+    rsync -a "$GPU_HOST:$GPU_DIR/generated/$name/" "$out/"
+    stage_done transfer "$t"
+  elif in_docker; then
+    rm -f "$VK/generated/$name.pending.json"
+    writes_directly_to "$out" || move_results "$VK/generated/$name" "$out"
+  fi
+}
+
+worker_made_by() {
+  on_worker "cd $WORKER_DIR || exit 3; [ -f made_by.py ] || exit 3; $(python_on_worker -i) made_by.py" -o ConnectTimeout=10 < "$1"
+}
+
+worker_check() {
+  local raw="$2" out="$3" name t
+  name="$(basename "$raw")"
+  send_batch "$1" "$raw"
+  t=$(now)
+  run_batch_script "" "check_pending.sh $BATCH $RAW ${RAW}_checked" | progress_bars
   stage_done check "$t" "${TIMINGS_LINES:-}"
-  t=$(now)
-  rsync -a "$GPU_HOST:$GPU_DIR/generated/${name}_checked/" "$out/"
-  ssh "$GPU_HOST" "rm -rf $GPU_DIR/generated/${name} $GPU_DIR/generated/${name}_checked $GPU_DIR/generated/${name}.pending.json"
-  stage_done transfer "$t"
-}
-
-ssh_train() {
-  if [[ "$GPU_RUNTIME" == docker ]]; then
-    ssh_remote "$(ssh_docker) -d --name explainer_train_mine_$1 -e VK_TRAIN_FG=1 -e VK_COMMIT=$(repo_commit) $GPU_IMAGE ./train.sh $1 ${2:-300}"
-    echo "training mine_$1 in container explainer_train_mine_$1 on $GPU_HOST (ssh $GPU_HOST docker logs -f explainer_train_mine_$1; docker stop explainer_train_mine_$1 to cancel)"
+  if over_ssh; then
+    t=$(now)
+    rsync -a "$GPU_HOST:$GPU_DIR/generated/${name}_checked/" "$out/"
+    ssh "$GPU_HOST" "rm -rf $GPU_DIR/generated/${name} $GPU_DIR/generated/${name}_checked $GPU_DIR/generated/${name}.pending.json"
+    stage_done transfer "$t"
+  elif in_docker; then
+    move_results "$VK/generated/${name}_checked" "$out"
   else
-    ssh_remote "VK_COMMIT=$(repo_commit) ./train.sh $1 ${2:-300}"
+    move_results "${raw}_checked" "$out"
   fi
 }
 
-ssh_status() {
-  ssh_remote "PATH=\"\$PATH:/usr/lib/wsl/lib\" nvidia-smi --query-gpu=utilization.gpu,memory.used,memory.total --format=csv,noheader; \
-    tail -c 3000 train_mine_$1.log 2>/dev/null | tr \"\r\" \"\n\" | grep -a \"update=\" | tail -1; \
-    ls ckpts/mine_$1 2>/dev/null || echo \"no checkpoints yet\""
+worker_train() {
+  local train container="explainer_train_mine_$1" where="" logs="docker logs"
+  train="./train.sh $(as_words "$1" "${2:-300}")"
+  if ! in_docker; then
+    in_worker_folder "VK_COMMIT=$(repo_commit) $train"
+    return
+  fi
+  in_worker_folder "$(docker_run -d --name "$container" -e VK_TRAIN_FG=1 -e "VK_COMMIT=$(repo_commit)") $train"
+  if over_ssh; then
+    where=" on $GPU_HOST"
+    logs="ssh $GPU_HOST docker logs"
+  fi
+  echo "training mine_$1 in container $container$where ($logs -f $container; docker stop $container to cancel)"
+}
+
+worker_status() {
+  local errors=""
+  over_ssh || errors=" 2>/dev/null"
+  in_worker_folder "PATH=\"\$PATH:/usr/lib/wsl/lib\" nvidia-smi --query-gpu=utilization.gpu,memory.used,memory.total --format=csv,noheader$errors; \
+    tail -c 3000 $(as_words "train_mine_$1.log") 2>/dev/null | tr \"\r\" \"\n\" | grep -a \"update=\" | tail -1; \
+    ls $(as_words "ckpts/mine_$1") 2>/dev/null || echo \"no checkpoints yet\""
 }
 
 versions_script() {
@@ -213,37 +318,45 @@ versions_script() {
 VERSIONS
 }
 
-ssh_versions() {
-  ssh_remote "$(versions_script)"
+worker_versions() {
+  in_worker_folder "$(versions_script)"
 }
 
-ssh_eval() {
-  local version="$1"
+worker_eval() {
+  local version="$1" settings python script
   shift
-  if [[ "$GPU_RUNTIME" == docker ]]; then
-    ssh_remote "$(ssh_docker) -e VK_DATASET=mine_$version -e VK_REFS=${VK_REFS:-s02+s05} $GPU_IMAGE bash -c '/opt/vk/venv/bin/python export_trained.py $* && /opt/vk/venv/bin/python eval_ckpts.py ${*/#/trained_}'"
+  settings=("VK_DATASET=mine_$version" "VK_REFS=${VK_REFS:-s02+s05}")
+  if in_docker; then
+    python=/opt/vk/venv/bin/python
+    script="$python export_trained.py $(as_words "$@") && $python eval_ckpts.py $(as_words "${@/#/trained_}")"
+    over_ssh && script="'$script'"
+    in_worker_folder "$(docker_run -e "${settings[0]}" -e "${settings[1]}") bash -c $(as_words "$script")"
   else
-    ssh_remote "VK_DATASET=mine_$version VK_REFS=${VK_REFS:-s02+s05} uv run python export_trained.py $* && VK_DATASET=mine_$version VK_REFS=${VK_REFS:-s02+s05} uv run python eval_ckpts.py ${*/#/trained_}"
+    python="$(as_words "${settings[@]}") uv run python"
+    in_worker_folder "$python export_trained.py $(as_words "$@") && $python eval_ckpts.py $(as_words "${@/#/trained_}")"
   fi
 }
 
-ssh_fetch() {
-  mkdir -p "$VK/generated/eval/mine_$1"
-  rsync -a "$GPU_HOST:$GPU_DIR/generated/eval/mine_$1/" "$VK/generated/eval/mine_$1/"
-}
-
-ssh_compare() {
-  rsync -a "$REPO/explainer/pronunciations.json" "$GPU_HOST:$GPU_DIR/explainer/"
-  if [[ "$GPU_RUNTIME" == docker ]]; then
-    ssh_remote "$(ssh_docker) $GPU_IMAGE python compare_voices.py $*"
-  else
-    ssh_remote "uv run python compare_voices.py $*"
-  fi
+fetch_scores() {
+  over_ssh || return 0
   mkdir -p "$VK/generated/eval/$1"
   rsync -a "$GPU_HOST:$GPU_DIR/generated/eval/$1/" "$VK/generated/eval/$1/"
 }
 
-ssh_render() {
+worker_fetch() {
+  fetch_scores "mine_$1"
+}
+
+worker_compare() {
+  if over_ssh; then
+    rsync -a "$REPO/explainer/pronunciations.json" "$GPU_HOST:$GPU_DIR/explainer/"
+  fi
+  in_worker_folder "$(python_on_worker) compare_voices.py $(as_words "$@")"
+  fetch_scores "$1"
+}
+
+worker_render() {
+  over_ssh || { echo "COMPUTE=local already renders locally; run: explainer render $1" >&2; exit 1; }
   local video="$1" scene="${2:-}" src="$REPO/.work/$1" dir args word name size fps media scale
   [[ -d "$src" ]] || { echo "no such video: .work/$video" >&2; exit 1; }
   args="$(cd "$REPO" && uv run explainer format-args "$video" --format "${3:-landscape}" --quality "${4:-1080}")" || exit 1
@@ -315,130 +428,6 @@ REMOTE
     rsync -a "$GPU_HOST:$dir/output/$name.mp4" "$out/"
     stage_done download "$t"
   fi
-}
-
-local_info() {
-  local extra=""
-  [[ "$GPU_RUNTIME" == docker ]] && extra="; runtime: docker ($GPU_IMAGE)"
-  echo "compute: local ($VK; device picked at run time: cuda, mps, then cpu$extra)"
-}
-
-local_setup() {
-  local e f
-  PATH="$PATH:/usr/lib/wsl/lib" nvidia-smi -L > /dev/null 2>&1 || { echo "COMPUTE=local found no NVIDIA GPU (nvidia-smi failed); install the NVIDIA driver, or use COMPUTE=ssh with GPU_HOST" >&2; exit 1; }
-  mkdir -p "$VK/clips" "$VK/ckpts" "$VK/generated" "$VK/models" "$VK/train_data/Emilia_ZH_EN_pinyin"
-  for d in "$REPO"/gpu/engines/*/; do
-    e="$(basename "$d")"
-    mkdir -p "$VK/engines/$e"
-    for f in "$VK"/engines/"$e"*.py; do
-      [[ -f "$f" ]] && ln -sfn "../$(basename "$f")" "$VK/engines/$e/$(basename "$f")"
-    done
-  done
-  if [[ "$GPU_RUNTIME" == docker ]]; then
-    [[ -L "$VK/explainer" ]] && rm "$VK/explainer"
-    docker_setup_script | bash -s -- "$VK" "$GPU_IMAGE" "$REPO/gpu"
-    return
-  fi
-  cp "$REPO"/gpu/{pyproject.toml,uv.lock} "$VK/"
-  ln -sfn "$REPO/explainer" "$VK/explainer"
-  for d in "$REPO"/gpu/engines/*/; do
-    e="$(basename "$d")"
-    cp "$REPO"/gpu/engines/"$e"/{pyproject.toml,uv.lock} "$VK/engines/$e/"
-  done
-  setup_worker_script | bash -s -- "$VK"
-}
-
-local_run_pending() {
-  local pending="$1" out="$2" name
-  name="$(basename "$out")"
-  echo "generating locally"
-  mkdir -p "$out"
-  local t
-  t=$(now)
-  if [[ "$GPU_RUNTIME" == docker ]]; then
-    cp "$pending" "$VK/generated/${name}.pending.json"
-    [[ "$(realpath -m "$out")" == "$(realpath -m "$VK/generated/${name}")" ]] || rm -rf "$VK/generated/${name}"
-    run_engine local_docker "$GPU_IMAGE" ./run_pending.sh "generated/${name}.pending.json" "generated/${name}"
-    rm -f "$VK/generated/${name}.pending.json"
-    [[ "$(realpath -m "$out")" == "$(realpath -m "$VK/generated/${name}")" ]] || { cp -a "$VK/generated/${name}/." "$out"/ && rm -rf "$VK/generated/${name}"; }
-  else
-    run_engine "$VK/run_pending.sh" "$pending" "$out"
-  fi
-  stage_done generate "$t" "${TIMINGS_LINES:-}"
-}
-
-local_made_by() {
-  if [[ "$GPU_RUNTIME" == docker ]]; then
-    local_docker -i "$GPU_IMAGE" python made_by.py < "$1"
-  else
-    (cd "$VK" && uv run python made_by.py < "$1")
-  fi
-}
-
-local_check() {
-  local pending="$1" raw="$2" out="$3" name checked="${2}_checked"
-  name="$(basename "$raw")"
-  local t
-  t=$(now)
-  if [[ "$GPU_RUNTIME" == docker ]]; then
-    cp "$pending" "$VK/generated/${name}.pending.json"
-    local_docker "$GPU_IMAGE" ./check_pending.sh "generated/${name}.pending.json" "generated/${name}" "generated/${name}_checked" | progress_bars
-    mkdir -p "$out"
-    cp -a "$VK/generated/${name}_checked/." "$out"/
-    rm -rf "$VK/generated/${name}_checked"
-  else
-    "$VK/check_pending.sh" "$pending" "$raw" "$checked" | progress_bars
-    mkdir -p "$out"
-    cp -a "$checked"/. "$out"/
-    rm -rf "$checked"
-  fi
-  stage_done check "$t" "${TIMINGS_LINES:-}"
-}
-
-local_train() {
-  if [[ "$GPU_RUNTIME" == docker ]]; then
-    local_docker -d --name "explainer_train_mine_$1" -e VK_TRAIN_FG=1 -e VK_COMMIT="$(repo_commit)" "$GPU_IMAGE" ./train.sh "$1" "${2:-300}"
-    echo "training mine_$1 in container explainer_train_mine_$1 (docker logs -f explainer_train_mine_$1; docker stop explainer_train_mine_$1 to cancel)"
-    return
-  fi
-  VK_COMMIT="$(repo_commit)" "$VK/train.sh" "$1" "${2:-300}"
-}
-
-local_status() {
-  PATH="$PATH:/usr/lib/wsl/lib" nvidia-smi --query-gpu=utilization.gpu,memory.used,memory.total --format=csv,noheader 2>/dev/null || true
-  tail -c 3000 "$VK/train_mine_$1.log" 2>/dev/null | tr "\r" "\n" | grep -a "update=" | tail -1 || true
-  ls "$VK/ckpts/mine_$1" 2>/dev/null || echo "no checkpoints yet"
-}
-
-local_versions() {
-  (cd "$VK" && bash -c "$(versions_script)")
-}
-
-local_eval() {
-  local version="$1"
-  shift
-  if [[ "$GPU_RUNTIME" == docker ]]; then
-    local_docker "$GPU_IMAGE" bash -c 'v="$1"; shift; VK_DATASET="mine_$v" VK_REFS="${VK_REFS:-s02+s05}" /opt/vk/venv/bin/python export_trained.py "$@" && VK_DATASET="mine_$v" VK_REFS="${VK_REFS:-s02+s05}" /opt/vk/venv/bin/python eval_ckpts.py "${@/#/trained_}"' _ "$version" "$@"
-    return
-  fi
-  (cd "$VK" && VK_DATASET="mine_$version" VK_REFS="${VK_REFS:-s02+s05}" uv run python export_trained.py "$@" && VK_DATASET="mine_$version" VK_REFS="${VK_REFS:-s02+s05}" uv run python eval_ckpts.py "${@/#/trained_}")
-}
-
-local_fetch() {
-  :
-}
-
-local_compare() {
-  if [[ "$GPU_RUNTIME" == docker ]]; then
-    local_docker "$GPU_IMAGE" python compare_voices.py "$@"
-  else
-    (cd "$VK" && uv run python compare_voices.py "$@")
-  fi
-}
-
-local_render() {
-  echo "COMPUTE=local already renders locally; run: explainer render $1" >&2
-  exit 1
 }
 
 KAGGLE_CLI_VERSION=2.2.5
@@ -602,8 +591,10 @@ esac
 
 case "$COMPUTE" in
   ssh)
+    WORKER_DIR="$GPU_DIR"
     [[ -n "${GPU_HOST:-}" ]] || { echo "COMPUTE=ssh needs GPU_HOST in config.env (any SSH-reachable Linux machine with an NVIDIA GPU)" >&2; exit 1; } ;;
   local)
+    WORKER_DIR="$(printf %q "$VK")"
     if [[ "$VERB" != info && "$(uname -s)" != Linux ]]; then
       echo "COMPUTE=local needs Linux with an NVIDIA GPU (this is $(uname -s)); use COMPUTE=ssh with GPU_HOST instead" >&2
       exit 1
@@ -617,7 +608,10 @@ case "$COMPUTE" in
     exit 1 ;;
 esac
 
-FN="${COMPUTE}_${VERB//-/_}"
+case "$COMPUTE" in
+  ssh | local) FN="worker_${VERB//-/_}" ;;
+  *) FN="${COMPUTE}_${VERB//-/_}" ;;
+esac
 if ! declare -F "$FN" > /dev/null; then
   if [[ "$COMPUTE" == none ]]; then
     hint=""
