@@ -132,6 +132,18 @@ def estimated_seconds(text):
     return max(1.0, len(text.split()) / WORDS_PER_SECOND)
 
 
+def batch_item(key, text, voice, seed=None):
+    spoken = spoken_text(text, voice)
+    item = {"key": key, "text": spoken, **voice_item(voice)}
+    if spoken != text:
+        item["line"] = text
+    if names := names_in(text, voice):
+        item["names"] = names
+    if seed is not None:
+        item["seed"] = seed
+    return item
+
+
 def tts(text, voice, voice_dir):
     voice_dir = Path(voice_dir)
     voice_dir.mkdir(parents=True, exist_ok=True)
@@ -143,25 +155,18 @@ def tts(text, voice, voice_dir):
     path = voice_dir / f"{key}.wav"
     checked = is_checked(path)
     if not checked or os.environ.get(QUEUE_ALL):
-        queue(voice_dir, key, text, spoken, voice, take)
+        queue(voice_dir, key, text, voice, take)
     if not checked:
         return None, estimated_seconds(text)
     with wave.open(str(path)) as w:
         return str(path), w.getnframes() / w.getframerate()
 
 
-def queue(voice_dir, key, text, spoken, voice, take):
+def queue(voice_dir, key, text, voice, take):
     pending = voice_dir / "pending.json"
     items = json.loads(pending.read_text()) if pending.exists() else []
     if all(item["key"] != key for item in items):
-        item = {"key": key, "text": spoken, **voice_item(voice)}
-        if spoken != text:
-            item["line"] = text
-        if names := names_in(text, voice):
-            item["names"] = names
-        if take:
-            item["seed"] = DEFAULT_SEED + take
-        items.append(item)
+        items.append(batch_item(key, text, voice, DEFAULT_SEED + take if take else None))
         pending.write_text(json.dumps(items, indent=1))
 
 

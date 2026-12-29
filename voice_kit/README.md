@@ -48,6 +48,8 @@ voice_kit/
   f5_model.py         loads F5 with the pinned base model and vocoder (GPU host)
   export_trained.py   makes an F5 checkpoint usable for inference (GPU host)
   eval_ckpts.py       compares checkpoints with zero-shot F5; score_dir.py scores any folder (GPU host)
+  compare_voices.py   compares voices of any engine on one scale; voice_scale.py holds the maths (GPU host)
+  usage.py            records how long an engine took and its peak GPU memory (GPU host)
   narrate.py          F5-TTS batch narration (GPU host)
   refs.py             builds reference audio from clip ids (GPU host)
   device.py           picks cuda, mps or cpu (GPU host)
@@ -55,7 +57,7 @@ voice_kit/
   engines/            per-engine generation scripts (GPU host)
 ```
 
-`scripts/compute.sh` runs GPU jobs on the backend set by `COMPUTE` in `config.env` (`ssh`, `local` or `kaggle`; it defaults to `ssh` when `GPU_HOST` is set). Its verbs are `setup`, `run-pending`, `train`, `status`, `versions` (trained versions, the newest first), `eval`, `fetch`, `made-by` (what the voices of a batch are made of there), `check` (transcribe, trim, time and verify a generated batch on the host) and `render` (`make render video=<n> where=remote`; see `docs/TECH_NOTES.md`). With `COMPUTE=ssh`, `setup` copies the GPU-host files and `clips/` to `$GPU_HOST:$GPU_DIR`; with `COMPUTE=local`, jobs run directly in `voice_kit/` on a Linux machine with an NVIDIA GPU without SSH; with `COMPUTE=kaggle`, `setup` uploads `clips/` as a private Kaggle dataset, for **training only** (narration stays local or on `ssh`). Set `GPU_RUNTIME=docker` in `config.env` to run those GPU worker jobs (narration engines, F5 training, and evaluation; not Manim, Remotion, or recording) inside the `gpu/Dockerfile` container via `docker run --gpus all`—supported on Linux (NVIDIA Container Toolkit) and Windows (Docker Desktop's WSL2 backend; free for personal use, education, and small businesses, paid for larger companies). Docker on macOS cannot reach Metal, so Macs keep running natively. The containers run as your user, so everything they write to `voice_kit/` (`generated/`, `ckpts/`, `train_data/`, logs) stays yours, and the Hugging Face cache lives in the `explainer-hf-cache` volume. Training runs detached in a container named `explainer_train_mine_<version>`: follow it with `docker logs -f explainer_train_mine_<version>` (or `make train-status`), and stop it with `docker stop`. `GPU_RUNTIME=native` (the default) uses uv environments on the host instead. Engines pick their device with `device.py`: CUDA, then MPS, then CPU, and `setup` prints the one it found. A CPU fallback prints a warning; training refuses to run on the CPU. Set `VK_DEVICE` (`cuda`, `mps` or `cpu`) in `config.env` to override; `compute.sh` passes it to the worker.
+`scripts/compute.sh` runs GPU jobs on the backend set by `COMPUTE` in `config.env` (`ssh`, `local` or `kaggle`; it defaults to `ssh` when `GPU_HOST` is set). Its verbs are `setup`, `run-pending`, `train`, `status`, `versions` (trained versions, the newest first), `eval`, `fetch`, `compare` (score voices on one scale), `made-by` (what the voices of a batch are made of there), `check` (transcribe, trim, time and verify a generated batch on the host) and `render` (`make render video=<n> where=remote`; see `docs/TECH_NOTES.md`). With `COMPUTE=ssh`, `setup` copies the GPU-host files and `clips/` to `$GPU_HOST:$GPU_DIR`; with `COMPUTE=local`, jobs run directly in `voice_kit/` on a Linux machine with an NVIDIA GPU without SSH; with `COMPUTE=kaggle`, `setup` uploads `clips/` as a private Kaggle dataset, for **training only** (narration stays local or on `ssh`). Set `GPU_RUNTIME=docker` in `config.env` to run those GPU worker jobs (narration engines, F5 training, and evaluation; not Manim, Remotion, or recording) inside the `gpu/Dockerfile` container via `docker run --gpus all`—supported on Linux (NVIDIA Container Toolkit) and Windows (Docker Desktop's WSL2 backend; free for personal use, education, and small businesses, paid for larger companies). Docker on macOS cannot reach Metal, so Macs keep running natively. The containers run as your user, so everything they write to `voice_kit/` (`generated/`, `ckpts/`, `train_data/`, logs) stays yours, and the Hugging Face cache lives in the `explainer-hf-cache` volume. Training runs detached in a container named `explainer_train_mine_<version>`: follow it with `docker logs -f explainer_train_mine_<version>` (or `make train-status`), and stop it with `docker stop`. `GPU_RUNTIME=native` (the default) uses uv environments on the host instead. Engines pick their device with `device.py`: CUDA, then MPS, then CPU, and `setup` prints the one it found. A CPU fallback prints a warning; training refuses to run on the CPU. Set `VK_DEVICE` (`cuda`, `mps` or `cpu`) in `config.env` to override; `compute.sh` passes it to the worker.
 
 ---
 
@@ -204,6 +206,25 @@ Every voice reads each held-out sentence you have a verified recording of, with 
 `results.json`, next to the samples, has every sample's scores and the run records. A checkpoint trained before held-out sentences existed has no run record, so a warning says it may have been trained on them. Similarity from before version 0.22.0 used other sentences and another reference, so don't compare it with newer scores.
 
 Then listen. The numbers only shortlist; your ear decides.
+
+**Compare voices of different engines** with the same command:
+
+```bash
+uv run explainer voice eval --voices mine:ftv2-2400:02_s02+02_s05:tuned chatterbox:02_s02+02_s05 kokoro:af_heart
+```
+
+It takes any voice strings that `EXPLAINER_VOICE` takes, needs `COMPUTE=ssh` or `local`, and changes no settings. After updating from an older version, run `make deploy-gpu` once first. A `mine` checkpoint has to be exported, which `make train-eval` does. Every voice reads the same held-out sentences, three times each (Kokoro once, because it always sounds the same), and you get one table:
+
+| Column | Measures |
+|---|---|
+| similarity | the speaker similarity above, from 0 (the average of eight other speakers) to 100 (your own recordings of the same sentences), then its lowest and highest take, and the raw value |
+| mel match | how close the sound is to your recording of the same words, moment by moment, on the same kind of scale, then the raw distance in dB (lower is better). 100 is the recording itself, so even you wouldn't reach it by reading the sentence again: compare voices with each other, not with their similarity |
+| pitch, tone | pitch spread and tone, as above |
+| words | takes that pass the check for narration at the first try |
+| speed | seconds of audio per second of generation, without loading the model |
+| GPU memory | the most the engine needed at once |
+
+Below the table are the **ties**: voices whose scores differ by no more than one of them varies between takes, so the scores can't separate them. The shortlist holds the best voice on each measure and every voice that ties with it. It doesn't choose for you. The samples and `results.json` are in `voice_kit/generated/eval/compare-<time>/`, which git ignores.
 
 ### 5. Switch to the new voice
 

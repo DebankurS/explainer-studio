@@ -1,9 +1,11 @@
 import csv
+import json
 import sys
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
+import numpy as np
 import pytest
 
 KIT = Path(__file__).resolve().parents[1] / "voice_kit"
@@ -34,7 +36,7 @@ def engine(monkeypatch):
     transformers = SimpleNamespace(DiaProcessor=MagicMock(), **{name: loader(name) for name in LOADERS})
     stubs = dict(
         librosa=MagicMock(),
-        torch=MagicMock(),
+        torch=MagicMock(**{"cuda.is_available.return_value": False}),
         peft=MagicMock(),
         snac=SimpleNamespace(SNAC=loader("SNAC")),
         transformers=transformers,
@@ -98,3 +100,12 @@ def test_no_engine_names_a_model_to_download_itself():
         source = path.read_text()
         for repo in downloads.HUB.values():
             assert repo.repo not in source, path.name
+
+
+def test_orpheus_records_how_long_each_line_took(engine, tmp_path, monkeypatch):
+    orpheus = engine.load("orpheus")
+    monkeypatch.setattr(orpheus, "load", lambda adapter: (None, None, None))
+    monkeypatch.setattr(orpheus, "speak", lambda *_: np.zeros(240))
+    (tmp_path / "items.json").write_text(json.dumps([{"key": "a", "text": "Hello."}]))
+    orpheus.generate(tmp_path / "items.json", tmp_path / "out", None)
+    assert list(json.loads((tmp_path / "out/usage.json").read_text())["seconds"]) == ["a"]

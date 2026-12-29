@@ -11,6 +11,7 @@ sys.path.insert(0, str(next(p for p in Path(__file__).resolve().parents if (p / 
 from device import pick_device
 from downloads import hub
 from refs import build_ref
+from usage import save_usage
 
 EXAGGERATION = 0.5
 CFG_WEIGHT = 0.5
@@ -21,7 +22,7 @@ def main(items_path, out_dir):
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     model = ChatterboxTTS.from_local(hub("chatterbox"), pick_device())
-    prepared = None
+    prepared, seconds = None, {}
     for i, item in enumerate(items, 1):
         target = out / f"{item['key']}.wav"
         if target.exists():
@@ -33,8 +34,11 @@ def main(items_path, out_dir):
         torch.manual_seed(item.get("seed", 42))
         start = time.time()
         wav = model.generate(item["text"], exaggeration=EXAGGERATION, cfg_weight=CFG_WEIGHT)
-        sf.write(target, wav.squeeze(0).cpu().numpy(), model.sr, subtype="PCM_16")
-        print(f"[{i}/{len(items)}] {time.time() - start:.1f}s {item['text'][:70]}", flush=True)
+        audio = wav.squeeze(0).cpu().numpy()
+        seconds[item["key"]] = time.time() - start
+        sf.write(target, audio, model.sr, subtype="PCM_16")
+        print(f"[{i}/{len(items)}] {seconds[item['key']]:.1f}s {item['text'][:70]}", flush=True)
+    save_usage(out, seconds)
 
 
 if __name__ == "__main__":

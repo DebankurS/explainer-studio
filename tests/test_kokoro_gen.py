@@ -38,6 +38,12 @@ def test_generate_writes_every_key_and_reports_progress(tmp_path, capsys):
     assert len(FakeKokoro.calls) == 3
 
 
+def test_generate_records_how_long_each_line_took(tmp_path):
+    kokoro_gen.generate(items(2), tmp_path, 1, make_fake)
+    usage = json.loads((tmp_path / "usage.json").read_text())
+    assert sorted(usage["seconds"]) == ["k0", "k1"] and all(spent >= 0 for spent in usage["seconds"].values())
+
+
 def test_generate_skips_existing_wavs_but_counts_them(tmp_path, capsys):
     FakeKokoro.calls = []
     (tmp_path / "k1.wav").write_bytes(b"old")

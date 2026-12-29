@@ -353,6 +353,87 @@ def test_every_pair_of_numbers_matches_its_digits(line):
     assert not matches(line.format(said(100), said(200)), line.format("200", "200"))
 
 
+RATES = {
+    "100 km/h": "a hundred kilometres per hour",
+    "100 mph": "a hundred miles per hour",
+    "100 m/s": "a hundred metres per second",
+    "100 MB/s": "a hundred megabytes per second",
+    "100 GB/s": "a hundred gigabytes per second",
+    "100 Mb/s": "a hundred megabits per second",
+    "100 GB/h": "a hundred gigabytes per hour",
+    "100 GB/min": "a hundred gigabytes per minute",
+    "100 fps": "a hundred frames per second",
+    "100 tokens/s": "a hundred tokens per second",
+    "100 GB": "a hundred gigabytes",
+    "100 km": "a hundred kilometres",
+    "100 s": "a hundred seconds",
+    "90 km/h": "ninety kilometres per hour",
+}
+
+
+@pytest.mark.parametrize("short", RATES)
+def test_a_rate_matches_only_the_same_units(short):
+    names = {"MB": "MB", "GB": "GB"}
+    for other, spoken in RATES.items():
+        same = short == other
+        assert matches(f"It moves {spoken} here.", f"It moves {short} here.", names) == same, other
+        assert matches(f"It moves {short} here.", f"It moves {spoken} here.", names) == same, other
+        assert matches(f"It moves {short} here.", f"It moves {other} here.", names) == same, other
+
+
+@pytest.mark.parametrize(
+    "script, heard",
+    [
+        ("Speed is given in megabytes per second.", "Speed is given in MB/s."),
+        ("It ran at 100 kilometers per hour.", "It ran at 100 km/h."),
+        ("It costs five dollars per month.", "It costs $5/month."),
+        ("It falls at 9.8 metres per second squared.", "It falls at 9.8 m/s²."),
+        ("The area is x squared.", "The area is x²."),
+        ("Thirty tokens per request.", "30 tokens/request."),
+        ("Count the requests per GPU.", "Count the requests/GPU."),
+        ("Pick a CPU or GPU.", "Pick a CPU/GPU."),
+        ("The max min values.", "The max/min values."),
+        ("The max and min values.", "The max/min values."),
+        ("Ten requests per minute.", "10 requests/min."),
+        ("Use one and or the other.", "Use one and/or the other."),
+        ("The input output table.", "The input/output table."),
+        ("Mbps means megabits per second, and 100 megabits per second is slow.", "Mbps means megabits per second, and 100 Mbps is slow."),
+    ],
+)
+def test_a_slash_is_read_the_way_it_is_said(script, heard):
+    assert matches(script, heard, names_in(script))
+    assert matches(heard, script, names_in(heard))
+
+
+@pytest.mark.parametrize(
+    "script, heard",
+    [
+        ("100 kilometres an hour", "100 km"),
+        ("100 kilometres per hour", "100 km h"),
+        ("100 megabytes and a second", "100 MB/s"),
+        ("100 megabytes not per second", "100 MB/s"),
+        ("It costs five dollars per month.", "It costs $5/year."),
+    ],
+)
+def test_a_rate_does_not_hide_a_changed_word(script, heard):
+    assert not matches(script, heard)
+    assert not matches(heard, script)
+
+
+@pytest.mark.parametrize("prefix, word", [("K", "kilo"), ("M", "mega"), ("G", "giga"), ("T", "tera")])
+def test_bits_and_bytes_per_second_are_told_apart(prefix, word):
+    bits, bytes_ = [f"{prefix}bps", f"{prefix}b/s", f"{word}bits per second"], [f"{prefix}Bps", f"{prefix}B/s", f"{word}bytes per second"]
+    for a in bits + bytes_:
+        for b in bits + bytes_:
+            assert matches(f"It moves 100 {a} here.", f"It moves 100 {b} here.") == ((a in bits) == (b in bits)), (a, b)
+
+
+def test_a_name_may_contain_a_slash():
+    assert matches("The CI/CD job failed.", "The CICD job failed.", {"CI/CD": "CI CD"})
+    assert matches("The CI/CD job failed.", "The CI CD job failed.", {"CI/CD": "CI CD"})
+    assert not matches("The CI/CD job failed.", "The job failed.", {"CI/CD": "CI CD"})
+
+
 COMPARISONS = {
     "=": ["equals", "is equal to"],
     "≠": ["is not equal to", "does not equal", "doesn't equal", "isn't equal to"],

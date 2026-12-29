@@ -19,7 +19,8 @@ The reference for how everything works and why. The READMEs explain how to use t
         ▼
 ┌──────── GPU host (~/voice_kit) ──────────────────────────────────────────┐
 │ run_pending.sh ── f5 ──────► narrate.py (F5-TTS + trained_N.pt)          │
-│                └─ chatterbox ► engines/chatterbox/chatterbox_gen.py      │
+│                ├─ chatterbox ► engines/chatterbox/chatterbox_gen.py      │
+│                └─ kokoro ───► engines/kokoro_gen.py (comparisons only)   │
 │ writes <key>.wav (24 kHz, 16-bit, mono)                                  │
 │ check_pending.sh (compute.sh check): transcribe ─► trim_leak.py          │
 │   ─► word timings ─► verify.py (whisper.cpp, CUDA when nvcc is found;    │
@@ -69,6 +70,7 @@ make record ─► sessions/NN/<take>.wav (+ .qc.json) ─process.py─► clips
 | F5-TTS | 1.2.0, base `F5TTS_v1_Base` (`model_1250000`) | GPU host `~/voice_kit` |
 | resemblyzer / librosa | 0.1.4 / 1.0.1 | GPU host (evaluation) |
 | Chatterbox | `chatterbox-tts` 0.1.7 | GPU host `~/voice_kit/engines/chatterbox` |
+| kokoro-onnx | 0.6.1 | both; on the GPU host only for comparing voices |
 | setuptools | 80.10.2 (pinned below 81) | GPU host, both environments |
 
 Models are pinned in `voice_kit/downloads.py`: a fixed Hugging Face commit or GitHub release for each, and the SHA-256 of every file. The Whisper model, the F5 vocabulary, Kokoro and `deep-filter` go to their folder; F5's base model, its Vocos vocoder, Chatterbox, and the models of the Orpheus and Dia experiments with their audio codecs (SNAC and DAC) come through the Hugging Face cache. Files already there are checked too. One that doesn't match stops the run and is never replaced. whisper.cpp is pinned by tag and commit in `scripts/compute.sh` and `gpu/Dockerfile`, and by tag in the install steps of `explainer/setup.py` (tests keep them equal), and F5-TTS by `gpu/uv.lock`, which `setup` installs with `--locked` and the Kaggle kernel reads its wheel and checksum from. Not pinned: a Mac's Homebrew `whisper-cli` and the rest of Kaggle's Python packages (the run record lists them).
@@ -100,6 +102,7 @@ The package is installed editable through `[build-system]` hatchling in `pyproje
 | `explainer/shortcut.py` | — | adds the `explainer` shortcut from `launcher/`, for `explainer setup` |
 | `explainer/worker.py` | config, result, setup, `scripts/compute.sh` | runs `scripts/compute.sh` and turns its exit code and output into a result, for `make deploy-gpu`; says which clips a worker's setup replaces |
 | `explainer/voice_model.py` | worker, the scripts in `voice_kit/` | recording, processing, training, status and scoring, for `make session`, `record`, `voice-process`, `train`, `train-status` and `train-eval`. It holds no training logic |
+| `explainer/voice_comparison.py` | voice_model, worker | the table of `explainer voice eval --voices`, from the `results.json` that `voice_kit/compare_voices.py` writes |
 | `explainer/cli.py` | voice core | the internal steps that the Makefile and scripts call, such as `explainer collect` and `explainer assemble` |
 | `explainer/__init__.py` | — | re-exports the voice core and `NarratedScene`, both loaded on first use, so importing `explainer` loads no large package |
 
@@ -246,6 +249,14 @@ Optional per-item fields read by `narrate.py`:
 - `seed` (default 42)
 - `clips` (reference folder, default `clips`)
 
+### `usage.json` (cost of a batch)
+
+```json
+{"seconds": {"a8959681c310": 2.114}, "peak_gpu_mib": 2900}
+```
+
+Every engine writes it beside the lines it generated: the seconds each line took, without loading the model, and the most GPU memory PyTorch had reserved, in MiB (`0` for Kokoro, which runs on the CPU, and `null` on a GPU without CUDA). Lines that already existed aren't in it. Only `compare_voices.py` reads it.
+
 ### `voice_kit/clips/manifest.csv`
 
 | Column | Meaning |
@@ -324,7 +335,7 @@ Capture is `sounddevice` (PortAudio) → a queue → a writer thread that stream
 |---|---|
 | Model | Kokoro-82M via `kokoro-onnx` (ONNX, CPU), files in `voice_kit/models/kokoro/` (`make models`) |
 | Voice string | `kokoro:<voice>[:<speed>]`, e.g. `kokoro:af_heart`. A voice prefix `a` means US English and `b` means UK English. |
-| Where it runs | locally, in the main uv project. `narrate.sh` never contacts the GPU host for Kokoro. |
+| Where it runs | locally, in the main uv project. `narrate.sh` never contacts the GPU host for Kokoro. Only a comparison of voices runs it on the worker, so that every engine is timed on the same machine. |
 | Speed | about 0.3–1 s per line on Apple Silicon |
 | Threads | each onnxruntime session uses exactly 2 intra-op threads (`THREADS`) on every machine. Kokoro's output bytes depend on the thread count, so a fixed count makes the worker count change only the speed, never the audio. Raising the thread count was slower in tests, not faster. Lines made before this setting can differ in the last bits from new ones; cached lines keep their keys and aren't regenerated. Audio can still differ between machines with different CPUs. |
 | Workers | lines are spread over a pool of worker processes, each loading its own model (about 300 MB). Default `clamp(floor(0.8 × cores) // 2, 1, 4)`, so workers × 2 threads stays within 80% of the cores: 1 on 4 cores, 3 on 8, 4 from 10 up. `KOKORO_JOBS` (environment or `config.env`) overrides the worker count; empty or invalid means automatic, `1` runs in one process. On WSL2 the core count is the VM's share. |
@@ -462,7 +473,21 @@ So the first evaluation showed no change at all (similarity 0.907–0.909 across
 - **Similarity:** Resemblyzer d-vector cosine similarity between each generated line and the centroid of the owner's verified scripted clips from `manifest.csv`, without the held-out ones (`score_dir.py` shares this helper, replacing the old `s*.wav` glob).
 - **Pitch spread:** pYIN f0 (60–400 Hz) on voiced frames; the standard deviation of `12·log2(f0/median)` in semitones. The owner's real clips: **7.62**. Lower values sound flatter (more robotic); much higher values mean odd emphasis.
 - **Tone:** low-mid (200–500 Hz) vs presence (2–8 kHz) ratio in dB and pitch-adjusted verdict (`ok` / `warn` / `block`), reported per checkpoint and per sample alongside the real clips' median, and checked on reference clips in `refs.build_ref` / `eval_ckpts.py`.
-- **Word accuracy:** checked separately with `verify.py` logic.
+- **Word accuracy:** only in a comparison of voices, below.
+
+### Comparing voices (`compare_voices.py`)
+
+`explainer voice eval --voices <voice>...` runs `scripts/compute.sh compare`, which does everything on the GPU worker and copies `generated/eval/compare-<time>/` back. It needs `COMPUTE=ssh` or `local`.
+
+- **Same path for every engine:** each voice reads the held-out lines through `run_pending.sh` and `check_pending.sh`, like narration, so F5's reference leak is trimmed before anything is scored. F5 and Chatterbox read each line with the three seeds above, Kokoro once, because it is deterministic.
+- **Refused before generating:** a reference that is a held-out clip or isn't a verified one, a checkpoint that isn't exported, and a Kokoro voice that doesn't exist. The centroid leaves the held-out clips out too, so no scored line is in it.
+- **The scale** (`voice_scale.py`) is linear: 0 is the average of eight Kokoro stock voices reading the same lines (`OTHER_SPEAKERS`: four American and four British, half of them female), 100 is the owner's held-out clips. Nothing is cut off, so a score can be below 0 or above 100. If the owner's clips don't score higher than the other speakers, the comparison stops.
+- **Similarity** is the measure above.
+- **Mel match** compares each sample with the owner's recording of the same words. Both are resampled to 24 kHz, trimmed of silence at the ends and turned into 80 mel bands (50–8000 Hz, a frame every 10.7 ms), in dB relative to the average power of the speech, with everything under -50 dB counted as -50. Dynamic time warping aligns the frames, and the distance is the average over the path of the root-mean-square difference per frame. Its 100 is 0 dB, the recording compared with itself. A second reading by the owner wouldn't reach that, so read mel match between voices, and don't compare its points with similarity points.
+- **Spread and ties:** a voice's score is the average over its takes, where each take is the average over all lines. The spread is its lowest to highest take. Two voices tie when their averages differ by no more than the larger of their two spreads. With three takes, that range is close to a 95% interval for the difference between two averages. It covers variation between takes only, not other sentences. For the two ends, the range shown is over clips and over speakers instead.
+- **Words** counts the takes that pass the check for narration (`verify.py`) at the first try.
+- **Speed** is seconds of audio, after trimming, per second of generation, one line at a time, without loading the model. **GPU memory** is the peak in `usage.json`.
+- **The shortlist** is the best voice on each of the two measures and every voice that ties with it.
 
 ### v1 results
 
