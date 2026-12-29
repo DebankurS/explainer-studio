@@ -32,7 +32,7 @@ def test_real_commands_pass(text):
     [
         ("`explainer bogus x`", "'bogus'"),
         ("`explainer collect x`", "'collect'"),
-        ("`explainer draft x`", "not ready"),
+        ("`explainer finish x`", "not ready"),
         ("`explainer sheet x --bogus`", "'--bogus'"),
         ("`explainer sheet x --every 5`", "'--every'"),
         ("`explainer sheet x --json && explainer bogus`", "'bogus'"),

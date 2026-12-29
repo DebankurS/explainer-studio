@@ -17,6 +17,10 @@ def seconds_between(duration):
     return next((step for step in STEPS if duration / step <= MAX_PICTURES), math.ceil(duration / MAX_PICTURES))
 
 
+def is_video_name(video):
+    return video not in ("", ".", "..") and not set(video) & set("/\\")
+
+
 def newest_video(video):
     renders = [OUTPUT / f"{video}.mp4", *OUTPUT.glob(f"{glob.escape(video)}.*.mp4")]
     drafts = [path for path in (WORK / video).rglob("*.mp4") if "partial_movie_files" not in path.parts]
@@ -57,7 +61,7 @@ def sheet(video, every=None, file=None):
         return Result(False, "sheet", video, reason=reason, message=message, next=next_step)
 
     work = WORK / video
-    plain = video not in ("", ".", "..") and not set(video) & set("/\\")
+    plain = is_video_name(video)
     mp4 = newest_video(video) if plain else None
     if not plain or not (work.is_dir() or mp4):
         fix = (

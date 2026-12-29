@@ -176,7 +176,7 @@ make render video=gradient_descent
 ```
 
 - `make new` scaffolds `.work/gradient_descent/gradient_descent.py`, in a hidden working folder.
-- `make draft` renders a silent 480p preview so you can check the layout.
+- `make draft` renders a small preview so you can check the layout. It works before you narrate: lines without audio are silent, and their lengths are estimated.
 - `make narrate` generates your voice for every line and verifies it.
 - `make render` produces the final 1080p video, `output/gradient_descent.mp4`, and deletes `.work/gradient_descent/` (`keep=1` keeps it for more changes).
 
@@ -230,11 +230,11 @@ Two more engines, **Orpheus 3B** (LoRA fine-tuning) and **Dia 1.6B** (zero-shot 
 | `make models [training=1]` | download Whisper and the Kokoro starter voice (plus the denoiser for training) |
 | `make deploy-gpu` | set up or update the compute backend (`COMPUTE` in `config.env`) |
 | `make new name=<n> style=manim\|remotion\|voiceover` | scaffold a new video (without `style=`, it asks) |
-| `make draft video=<n> [from=12 to=15] [format=vertical]` | quick preview (Manim: silent 480p; Remotion: quarter size), of the whole video or only those narration lines |
+| `make draft video=<n> [from=12 to=15] [format=vertical]` | quick preview (Manim: 480p; Remotion: quarter size), of the whole video or only those narration lines, before or after narrating |
 | `make narrate video=<n>` | generate and verify narration (Manim) |
 | `make render video=<n> [format=vertical] [quality=4k] [where=remote] [keep=1]` | final render (Manim or Remotion) to `output/<n>.mp4`, 1920×1080 at 30 fps unless you ask for [vertical or 4K](docs/STYLES.md#vertical-and-4k), with its chapters, transcript and subtitles next to it, here or on the GPU host; then deletes `.work/<n>/` unless `keep=1` |
 | `make finish video="<n> <n>" [format=vertical] [quality=4k] [where=remote] [fresh=1] [keep=1]` | narrate, verify and render several videos in one go, with progress, timings and a log per video (`.work/<n>/finish.log`, kept when a video fails) |
-| `make studio video=<n>` | live Remotion Studio preview |
+| `make studio video=<n>` | live Remotion Studio preview, before or after narrating |
 | `make sheet video=<n> [every=5]` | contact sheets of the newest render or draft (in `.work/<n>/sheets/`, or a temporary folder once the working files are gone), plus its duration and audio |
 | `make migrate [video=<n>]` | move videos from the older `videos/` and `build/` folders into `.work/` and `output/`; narration that has no record of being checked is made again the next time you narrate |
 | `make redo video=<n> match="<phrase>"` | new take (new seed) of just the lines containing the phrase; both styles |
@@ -247,7 +247,7 @@ Two more engines, **Orpheus 3B** (LoRA fine-tuning) and **Dia 1.6B** (zero-shot 
 | `make train version=v2 [epochs=300]` | fine-tune your voice on the GPU host (runs in the background) |
 | `make train-status version=v2` | GPU usage, progress, saved checkpoints |
 | `make train-eval version=v2 ckpts="1800 3000"` | export checkpoints, score them against zero-shot F5 on held-out sentences, then copy the samples back |
-| `make check` | every code check (lint, format, imports, shell syntax, ShellCheck, tests, plugin manifests, agent docs), with a list of the ones that failed, and the compute backend in use |
+| `make check` | every code check (lint, format, imports, shell syntax, ShellCheck, tests, plugin manifests, agent docs), with a list of the ones that failed |
 
 ## Project layout
 
@@ -257,7 +257,9 @@ explainer/          the Python package
   manim_style.py    NarratedScene for the Manim style
   config.py         reads config.env; the .work/ and output/ paths
   new.py            starts a video, for `make new`
+  draft.py          previews for `make draft` and `make studio`
   sheet.py          contact sheets for `make sheet`
+  setup.py          downloads the models for `make models`, and checks what this computer has
   app.py, result.py the `explainer` command that the Makefile calls, and what it returns
   cli.py            its internal steps, such as `explainer collect | assemble`
 .work/              hidden working folder per video while you make it: script, scene code, narration, drafts, logs (git-ignored)
