@@ -105,4 +105,4 @@ Claude reviews every pull request that isn't a draft and posts one comment, whic
 - **Pull requests from bots aren't reviewed,** so they stay blocked. A person has to make the change in their own pull request.
 - **If you think a finding is wrong,** say so in the pull request. There is no label or comment that skips the review.
 
-For the maintainer: when the review misses a serious bug, or blocks a merge over a false alarm, add it as a new test case ([`docs/TECH_NOTES.md`](docs/TECH_NOTES.md), section 11).
+For the maintainer: when the review misses a serious bug, or blocks a merge over a false alarm, add it as a new test case ([`docs/PR_REVIEW.md`](docs/PR_REVIEW.md#testing-the-reviewer)).
