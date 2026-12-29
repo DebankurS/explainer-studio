@@ -249,7 +249,7 @@ Two more engines, **Orpheus 3B** (LoRA fine-tuning) and **Dia 1.6B** (zero-shot 
 | `make train-eval version=v2 ckpts="1800 3000"` | export checkpoints, score them against zero-shot F5 on held-out sentences, then copy the samples back |
 | `make check` | every code check (lint, format, imports, shell syntax, ShellCheck, tests, plugin manifests, agent docs), with a list of the ones that failed |
 
-**Typing just `explainer`:** the `make` targets above call a command named `explainer`. `uv run explainer setup` adds a shortcut for it that works in any folder and uses the package versions in this repo's lock file. Inside a copy of the repo it uses that copy; anywhere else, the one where you ran setup last. If you move or delete that copy, the shortcut stops working; run `uv run explainer setup` in the new place to repair it. When a command prints a `make` command as the next step, run that one inside the copy. To remove it, run `uv tool uninstall explainer-launcher`.
+**Typing just `explainer`:** the `make` targets above call a command named `explainer`. `uv run explainer setup` adds a shortcut for it that works in any folder and uses the package versions in this repo's lock file. Inside a copy of the repo where you ran setup, it uses that copy; anywhere else, the one where you ran setup last. In a copy where you never ran setup, it stops and tells you, so that a downloaded folder can't run its own code. If you move or delete that copy, the shortcut stops working; run `uv run explainer setup` in the new place to repair it. When a command prints a `make` command as the next step, run that one inside the copy. To remove it, run `uv tool uninstall explainer-launcher`.
 
 ## Project layout
 

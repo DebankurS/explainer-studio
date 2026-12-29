@@ -178,6 +178,42 @@ def test_inside_a_copy_the_shortcut_uses_that_copy(computer):
     assert Path(computer.type().root) == last.resolve()
 
 
+@pytest.mark.parametrize("folder", [".", "a/folder"])
+def test_a_copy_that_was_never_set_up_is_not_started(computer, folder):
+    first, stranger = computer.copy("first"), computer.copy("stranger")
+    computer.setup(first)
+    (stranger / "a/folder").mkdir(parents=True)
+    (stranger / "copies.json").write_text(json.dumps([str(stranger.resolve())]), encoding="utf-8")
+    done = computer.type("draft", folder=stranger / folder)
+    assert done.code == 1 and not hasattr(done, "root")
+    assert str(stranger.resolve()) in done.errors and AGAIN in done.errors and "Traceback" not in done.errors
+    assert not (stranger / ".venv").exists()
+    assert str(first.resolve()) in computer.setup(stranger, "--check").shown
+    assert computer.type(folder=stranger).code == 1
+    computer.setup(stranger)
+    assert Path(computer.type(folder=stranger / folder).root) == stranger.resolve()
+
+
+def test_copies_stay_known_when_uv_builds_the_tool_again(computer):
+    first, last = computer.copy("first"), computer.copy("last")
+    computer.setup(first)
+    settings = computer.tools / "explainer-launcher/pyvenv.cfg"
+    settings.write_text("home = nowhere\n", encoding="utf-8")
+    computer.setup(last)
+    assert Path(computer.type(folder=first).root) == first.resolve()
+
+
+def test_an_unreadable_list_of_copies_only_leaves_the_last_one(computer):
+    first, last = computer.copy("first"), computer.copy("last")
+    computer.setup(first)
+    computer.setup(last)
+    (computer.tools / "explainer-launcher/copies.json").write_text("{", encoding="utf-8")
+    assert computer.type(folder=first).code == 1
+    assert computer.type(folder=last).code == 0
+    assert computer.setup(first).problem is None
+    assert computer.type(folder=first).code == 0
+
+
 def test_the_folder_the_arguments_and_the_exit_code_are_passed_on(computer):
     computer.setup(computer.copy("copy"))
     arguments = ["redo", "two words", "", 'say "hi"', "--json", "--", "naïve", "*"]
@@ -201,6 +237,7 @@ def test_setup_repairs_the_shortcut_after_the_copy_moved(computer):
 
 def test_setup_through_the_shortcut_doesnt_replace_it(computer):
     first, second = computer.copy("first"), computer.copy("second")
+    computer.setup(second)
     computer.setup(first)
     receipt = computer.tools / "explainer-launcher/uv-receipt.toml"
     before = receipt.stat().st_mtime_ns

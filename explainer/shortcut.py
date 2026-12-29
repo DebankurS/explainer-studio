@@ -1,4 +1,5 @@
 import filecmp
+import json
 import os
 import shutil
 import subprocess
@@ -32,6 +33,13 @@ def installed_from(tool):
         return None
 
 
+def known_copies(tool):
+    try:
+        return [copy for copy in json.loads((tool / "copies.json").read_text(encoding="utf-8")) if Path(copy).exists()]
+    except (OSError, ValueError, TypeError):
+        return []
+
+
 def shortcut(root, again, check=False):
     uv = os.environ.get("UV") or shutil.which("uv")
     if not uv:
@@ -51,16 +59,18 @@ def shortcut(root, again, check=False):
     keep = check or bool(os.environ.get("EXPLAINER_SHORTCUT"))
     shown = READY
     if not keep:
+        copies = known_copies(tool)
         done = run("install", "--editable", str(launcher))
         if done.returncode:
             why = (done.stderr.strip().splitlines() or ["uv gave no reason"])[-1].strip()
             return "none", (f"The shortcut couldn't be installed: {why}", f"run: {again}")
+        (tool / "copies.json").write_text(json.dumps(sorted({*copies, str(launcher.parent)})), encoding="utf-8")
     elif source is None:
         return "none yet", ("The shortcut isn't installed yet", f"run: {again}")
     elif not source.exists():
         return "not working", (f"The copy that the shortcut uses, {source.parent}, isn't there any more", f"run: {again}")
     elif source != launcher:
-        shown = f"type explainer; outside a copy it uses {source.parent}. To make it use this copy, run here: {again}"
+        shown = f"type explainer; it uses {source.parent}, except inside another copy where setup ran. To make it use this one, run here: {again}"
     if on_the_path() is None:
         return shown, (
             f"{folder} isn't on the PATH, so typing just explainer doesn't work yet",

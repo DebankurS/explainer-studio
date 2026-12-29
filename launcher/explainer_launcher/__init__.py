@@ -1,3 +1,4 @@
+import json
 import os
 import shutil
 import signal
@@ -8,11 +9,22 @@ from pathlib import Path
 HERE = Path(__file__).resolve()
 HOME = HERE.parents[2]
 MARK = HERE.relative_to(HOME)
+COPIES = Path(sys.prefix) / "copies.json"
+
+
+def set_up():
+    try:
+        return {HOME, *map(Path, json.loads(COPIES.read_text(encoding="utf-8")))}
+    except (OSError, ValueError, TypeError):
+        return {HOME}
 
 
 def copy_to_use():
-    here = Path.cwd()
-    return next((folder for folder in (here, *here.parents) if (folder / MARK).is_file()), HOME)
+    here = Path.cwd().resolve()
+    copy = next((folder for folder in (here, *here.parents) if (folder / MARK).is_file()), HOME)
+    if copy not in set_up():
+        sys.exit(f"explainer hasn't been set up in this copy yet: {copy}\nNext: if you trust it, run there: uv run explainer setup")
+    return copy
 
 
 def main():
