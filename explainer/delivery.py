@@ -98,17 +98,31 @@ def written(item):
     return item.get("line", item["text"])
 
 
-def note_delivery(items, staged, voice_dir, passed):
-    found, noted, takes = read_delivery(staged), read_delivery(voice_dir), load_takes(voice_dir)
-    for item in items:
-        if item["key"] in passed:
-            noted.pop(written(item), None)
-        if item["key"] in found:
-            noted[written(item)] = {"take": takes.get(written(item), 0), "engine": item["engine"], "problems": found[item["key"]]}
+def save_notes(voice_dir, noted):
     if noted:
         write_delivery(voice_dir, noted)
     else:
         delivery_path(voice_dir).unlink(missing_ok=True)
+
+
+def keep_current_notes(voice_dir, items):
+    keys = {item["key"] for item in items}
+    save_notes(voice_dir, {line: note for line, note in read_delivery(voice_dir).items() if note["key"] in keys})
+
+
+def note_delivery(items, staged, voice_dir, passed):
+    found, noted, takes = read_delivery(staged), read_delivery(voice_dir), load_takes(voice_dir)
+    for item in items:
+        if item["key"] in passed or noted.get(written(item), {}).get("key") == item["key"]:
+            noted.pop(written(item), None)
+        if item["key"] in found:
+            noted[written(item)] = {
+                "key": item["key"],
+                "take": takes.get(written(item), 0),
+                "engine": item["engine"],
+                "problems": found[item["key"]],
+            }
+    save_notes(voice_dir, noted)
     return [item["key"] for item in items if item["key"] in found and item["engine"] != "kokoro"]
 
 

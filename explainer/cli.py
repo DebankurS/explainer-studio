@@ -8,7 +8,7 @@ from pathlib import Path
 import soundfile as sf
 
 from explainer.config import OUTPUT, ROOT, WORK
-from explainer.delivery import delivery_report, keep_right_words
+from explainer.delivery import delivery_report, keep_current_notes, keep_right_words
 from explainer.formats import format_args, other_outputs, probe, size_problem
 from explainer.loudness import TARGET_LUFS, level_dir
 from explainer.publish import publish_video, publish_voiceover
@@ -131,6 +131,9 @@ def main(argv=None):
     p.add_argument("voice_dir", type=Path, help=".work/<name>/voice")
     p.add_argument("pending", nargs="?", type=Path, help="the batch's pending.json")
     p.add_argument("keys", nargs="?", default="[]", help="JSON list of failed line keys, as printed by verify.py")
+    p = sub.add_parser("keep-current-notes", help="forget the delivery warnings of lines that changed since a run that stopped early")
+    p.add_argument("voice_dir", type=Path, help=".work/<name>/voice")
+    p.add_argument("pending", type=Path, help="pending.json with every line of the video")
     p = sub.add_parser("delivery-report", help="list the lines whose words are right but may not sound right")
     p.add_argument("voice_dir", type=Path, help=".work/<name>/voice")
     p.add_argument("--publish", action="store_true", help="the video uses EXPLAINER_PUBLISH_VOICE")
@@ -185,6 +188,9 @@ def main(argv=None):
     if args.command == "keep-right-words":
         items = json.loads(args.pending.read_text()) if args.pending else []
         print(json.dumps(keep_right_words(args.voice_dir, items, json.loads(args.keys))))
+        return 0
+    if args.command == "keep-current-notes":
+        keep_current_notes(args.voice_dir, json.loads(args.pending.read_text()))
         return 0
     if args.command == "delivery-report":
         if report_text := delivery_report(args.voice_dir, args.voice_dir.resolve().parent.name, args.publish):

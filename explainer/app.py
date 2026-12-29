@@ -18,6 +18,7 @@ INTERNAL = (
     "redo",
     "retake-failed",
     "keep-right-words",
+    "keep-current-notes",
     "delivery-report",
     "words",
     "level",

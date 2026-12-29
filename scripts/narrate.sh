@@ -24,6 +24,7 @@ PENDING="$VOICE/pending.json"
 RAW="$REPO/voice_kit/generated/${NAME}_raw"
 STAGED="$RAW/checked"
 DELIVERY="$VOICE/delivery.json"
+UNFINISHED="$VOICE/delivery.unfinished.json"
 RETRIES="${NARRATE_RETRIES:-2}"
 PUBLISH=""
 [[ "$TARGET" == *.md && "${2:-}" == "--publish" ]] && PUBLISH="--publish"
@@ -32,6 +33,7 @@ finish() {
   if [[ -z "${NAMES_ONLY:-}" && -f "$DELIVERY" ]]; then
     uv run --project "$REPO" explainer keep-right-words "$VOICE" > /dev/null || true
     uv run --project "$REPO" explainer delivery-report "$VOICE" $PUBLISH || true
+    [[ $rc -eq 0 ]] || mv "$DELIVERY" "$UNFINISHED"
   fi
   rm -rf "$RAW" "$VOICE/made_by.json"
   local compute=""
@@ -42,7 +44,15 @@ trap finish EXIT
 timings_begin
 json() { uv run --project "$REPO" python -c "import json,sys; d=json.load(open(sys.argv[1])); print($1)" "$PENDING"; }
 
-[[ -n "${NAMES_ONLY:-}" ]] || rm -f "$DELIVERY"
+if [[ -z "${NAMES_ONLY:-}" ]]; then
+  rm -f "$DELIVERY"
+  [[ ! -f "$UNFINISHED" ]] || mv "$UNFINISHED" "$DELIVERY"
+fi
+takes_from_gpu() {
+  "$REPO/scripts/compute.sh" run-pending "$PENDING" "$RAW" &&
+    FAILED="$("$REPO/scripts/compute.sh" check "$PENDING" "$RAW" "$STAGED" | tee /dev/stderr | tail -1)"
+}
+FAILED=""
 attempt=0
 while :; do
   export TIMINGS_ATTEMPT=$attempt
@@ -67,6 +77,9 @@ while :; do
     rm -f "$PENDING"
     echo "every name has a pronunciation entry; nothing was narrated"
     exit 0
+  fi
+  if [[ $attempt -eq 0 && -f "$PENDING" && -f "$DELIVERY" ]]; then
+    uv run --project "$REPO" explainer keep-current-notes "$VOICE" "$PENDING"
   fi
   if [[ $attempt -eq 0 && -f "$PENDING" ]]; then
     t=$(now)
@@ -98,8 +111,14 @@ while :; do
     stage_done verify "$t" "$COUNT"
   else
     echo "$COUNT lines to generate with $ENGINE"
-    "$REPO/scripts/compute.sh" run-pending "$PENDING" "$RAW"
-    FAILED="$("$REPO/scripts/compute.sh" check "$PENDING" "$RAW" "$STAGED" | tee /dev/stderr | tail -1)"
+    still_wrong="$FAILED"
+    if ! takes_from_gpu; then
+      [[ "$still_wrong" == "[]" ]] || exit 1
+      echo "couldn't make the new takes, so the ones with the right words are kept" >&2
+      uv run --project "$REPO" explainer keep-right-words "$VOICE" > /dev/null
+      rm -f "$PENDING"
+      break
+    fi
   fi
   RETAKE="$(cd "$REPO/voice_kit" && uv run --project "$REPO" python accept.py "$PENDING" "$STAGED" "$VOICE" "$FAILED")"
   if [[ $attempt -ge $RETRIES ]]; then

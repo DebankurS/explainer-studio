@@ -360,7 +360,8 @@ def test_a_worker_that_does_not_check_delivery_yet_says_so_and_narration_goes_on
 def test_a_new_take_that_is_never_made_leaves_the_take_with_the_right_words(project):
     project.write("This one is hesitant.")
     run = project.narrate(STOP="retake")
-    assert run.returncode != 0 and "the GPU went away" in run.stderr
+    assert run.returncode == 0 and "the GPU went away" in run.stderr, run.stdout + run.stderr
+    assert (project.repo / "output" / "demo" / "voiceover.wav").exists()
     assert project.takes() == {"This one is hesitant.": 0}
     assert "This one is hesitant." in run.stdout.split(REPORT)[1]
     assert "all narration already cached" in project.narrate().stdout
@@ -446,3 +447,24 @@ def test_a_line_made_again_keeps_the_take_the_user_chose(project):
         write_clip(folder / "voice_kit", "s02", b"another sound")
     assert "1 line again" in project.narrate().stdout
     assert project.wavs() == before and json.loads(takes.read_text()) == {"The first line.": 3}
+
+
+@LOCAL_GPU
+def test_a_gpu_that_goes_away_still_stops_a_run_with_wrong_words(project):
+    project.write("This one is hesitant.", "This one is flaky.")
+    run = project.narrate(STOP="retake")
+    assert run.returncode != 0
+    assert project.takes() == {"This one is hesitant.": 0, "This one is flaky.": 1}
+
+
+@KOKORO
+def test_a_warning_from_a_run_that_failed_is_listed_again_until_a_run_succeeds(project):
+    project.write("This one is paused.", "Another one is paused.", "This one is wrong.")
+    assert project.narrate(NARRATE_RETRIES="0").returncode == 1
+    project.write("This one is paused.", "This one is right.")
+    run = project.narrate()
+    assert run.returncode == 0, run.stdout + run.stderr
+    report = run.stdout.split(REPORT)[1]
+    assert "This one is paused." in report and "Another one is paused." not in report
+    assert (project.voice / "delivery.json").exists()
+    assert REPORT not in project.narrate().stdout
