@@ -228,7 +228,7 @@ Below the table are the **ties**: voices whose scores differ by no more than one
 
 ### 5. Switch to the new voice
 
-Set `EXPLAINER_VOICE=mine:ftv2-<N>:s02+s05:tuned` in `config.env` (for example `mine:ftv2-2400:s02+s05:tuned`). A newer session's clips can serve as references too (for example `02_s04`). Then run `scripts/narrate.sh` for each video you want re-narrated.
+Set `EXPLAINER_VOICE=mine:ftv2-<N>:s02+s05:tuned` in `config.env` (for example `mine:ftv2-2400:s02+s05:tuned`). A newer session's clips can serve as references too (for example `02_s04`). Then run `make narrate` (or `make voiceover`) for each video you want re-narrated.
 
 Delete raw checkpoints you don't need. Each `model_N.pt` is 5.4 GB; keep the exported `trained_N.pt` you use.
 

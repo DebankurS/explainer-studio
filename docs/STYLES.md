@@ -93,7 +93,7 @@ Output (`output/my_topic/`):
 | `chapters.txt` | chapters from the `##` headings; not written when there are none |
 | `transcript.txt` | the narration as plain text, grouped by chapter |
 
-Use `make voiceover video=my_topic publish=1` to narrate with `EXPLAINER_PUBLISH_VOICE` (Kokoro by default, or Chatterbox for your own voice) for published work. See `examples/hello_voiceover/` for a working example.
+In every style, add `publish=1` to `make narrate` or `make voiceover` to narrate with `EXPLAINER_PUBLISH_VOICE` (Kokoro by default, or Chatterbox for your own voice) for published work. The voice is saved in `.work/my_topic/video.json`, so later runs, drafts and renders keep it; to go back to the default voice, take `voice` out of that file. A Manim scene that sets `VOICE` itself keeps its own voice, so there `publish=1` stops and says so. See `examples/hello_voiceover/` for a working example.
 
 ## Chapters, transcript and subtitles
 
@@ -140,6 +140,6 @@ voice_dir = voice_dir_of(".work/my_topic")
 path, seconds = tts("A line of narration.", VOICE_MINE, voice_dir)
 ```
 
-- `voice_dir_of()` returns `.work/<name>/voice/`. `path` is `None` (and the line is queued in `voice_dir/pending.json`) until `scripts/narrate.sh` has generated it and it has passed the check. If your style renders a final video, stop when `path` is `None`, as `make render` does for Manim.
+- `voice_dir_of()` returns `.work/<name>/voice/`. `path` is `None` (and the line is queued in `voice_dir/pending.json`) until narration has generated it and it has passed the check. If your style renders a final video, stop when `path` is `None`, as `make render` does for Manim.
 - Either drive your visuals from per-line durations (like the Manim style), or generate the track first and read `timeline.json` (like the voice-over style).
 - Put a template under `templates/<style>/`, add it to `STYLES` and `write_files()` in `explainer/new.py`, and document it here.

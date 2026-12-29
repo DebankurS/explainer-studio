@@ -216,7 +216,7 @@ Every new recording session can feed a new model version. The full guide is [`vo
 | `mine:ft3000:s02+s05:tuned` | F5-TTS fine-tuned on your voice | GPU host | personal and non-commercial videos in your voice |
 | `chatterbox:s02+s05` | Chatterbox zero-shot clone of your voice | GPU host | published or monetised videos in your voice |
 
-Set `EXPLAINER_VOICE` (default voice) and `EXPLAINER_PUBLISH_VOICE` (used with `publish=1` or `VOICE_PUBLISH`) in `config.env`. A one-off override also works, before or after the command: `EXPLAINER_VOICE=kokoro:bm_george make narrate video=my_topic` or `make narrate video=my_topic EXPLAINER_VOICE=kokoro:bm_george`.
+Set `EXPLAINER_VOICE` (default voice) and `EXPLAINER_PUBLISH_VOICE` (used with `publish=1`) in `config.env`. `make narrate` and `make voiceover` with `publish=1` save the publish voice with the video, so you give it once. A one-off override also works, before or after the command: `EXPLAINER_VOICE=kokoro:bm_george make narrate video=my_topic` or `make narrate video=my_topic EXPLAINER_VOICE=kokoro:bm_george`.
 
 Two more engines, **Orpheus 3B** (LoRA fine-tuning) and **Dia 1.6B** (zero-shot cloning), are installed as experiments and not yet evaluated. See [`voice_kit/engines/`](voice_kit/engines/).
 
@@ -229,7 +229,7 @@ Two more engines, **Orpheus 3B** (LoRA fine-tuning) and **Dia 1.6B** (zero-shot 
 | `make deploy-gpu` | set up or update the compute backend (`COMPUTE` in `config.env`) |
 | `make new name=<n> style=manim\|remotion\|voiceover` | scaffold a new video (without `style=`, it asks) |
 | `make draft video=<n> [from=12 to=15] [format=vertical]` | quick preview (Manim: 480p; Remotion: quarter size), of the whole video or only those narration lines, before or after narrating |
-| `make narrate video=<n>` | generate and verify narration (Manim) |
+| `make narrate video=<n> [publish=1]` | generate and verify narration (Manim) |
 | `make render video=<n> [format=vertical] [quality=4k] [where=remote] [keep=1]` | final render (Manim or Remotion) to `output/<n>.mp4`, 1920×1080 at 30 fps unless you ask for [vertical or 4K](docs/STYLES.md#vertical-and-4k), with its chapters, transcript and subtitles next to it, here or on the GPU host; then deletes `.work/<n>/` unless `keep=1` |
 | `make finish video="<n> <n>" [format=vertical] [quality=4k] [where=remote] [fresh=1] [keep=1]` | narrate, verify and render several videos in one go, with progress, timings and a log per video (`.work/<n>/finish.log`, kept when a video fails) |
 | `make studio video=<n>` | live Remotion Studio preview, before or after narrating |
@@ -258,13 +258,15 @@ explainer/          the Python package
   config.py         reads config.env; the .work/ and output/ paths
   new.py            starts a video, for `make new`
   draft.py          previews for `make draft` and `make studio`
+  narrate.py        narration for `make narrate`, `voiceover`, `names` and `redo`
+  video.py          a video's folder, style and scene, for the commands above
   sheet.py          contact sheets for `make sheet`
   setup.py          downloads the models for `make models`, and checks what this computer has
   shortcut.py       adds the `explainer` shortcut
   worker.py         runs scripts/compute.sh, for `make deploy-gpu`
   voice_model.py    recording, training and scoring a voice, for `make record`, `make train` and the others
   app.py, result.py the `explainer` command that the Makefile calls, and what it returns
-  cli.py            its internal steps, such as `explainer collect | assemble`
+  cli.py            its internal steps, such as `explainer assemble`
 launcher/           the shortcut itself: runs `explainer` inside a copy of this repo
 .work/              hidden working folder per video while you make it: script, scene code, narration, drafts, logs (git-ignored)
 output/             finished videos, <name>.mp4, and voice-over tracks, <name>/ (git-ignored)
@@ -272,7 +274,7 @@ examples/           reference sources; copy one into .work/ to build it
   attention/        transformer attention (Manim)
   hello_voiceover/  script → voice-over track
 templates/          starters used by `make new`
-scripts/            narrate.sh, compute.sh (GPU job dispatcher), cleanup.sh, migrate.sh
+scripts/            compute.sh (GPU job dispatcher), cleanup.sh, migrate.sh
 voice_kit/          recording sessions, clip processing, training and narration scripts
 gpu/                uv environments for the GPU host (F5-TTS, Chatterbox, Orpheus, Dia)
 docs/               STYLES.md, TECH_NOTES.md, assets
