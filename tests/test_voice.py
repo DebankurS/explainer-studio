@@ -167,6 +167,13 @@ def test_tts_respelled_line_keeps_original(tmp_path):
     assert item["key"] == line_key("oh lah muh is local.", KOKORO)
 
 
+def test_tts_sends_the_names_in_a_line_with_the_way_they_are_spoken(tmp_path, monkeypatch):
+    monkeypatch.setattr(voice, "PRONUNCIATIONS", {"KV": {"*": "KV", "chatterbox": "kay vee"}, "RoPE": "rope"})
+    tts("The KV cache and FooBar.", "chatterbox:s02", tmp_path)
+    [item] = pending(tmp_path)
+    assert item["names"] == {"KV": "kay vee", "FooBar": "FooBar"}
+
+
 def test_tts_take_sets_seed_and_key(tmp_path):
     retake(tmp_path, "second", ["First line.", "Second line."])
     tts("Second line.", KOKORO, tmp_path)

@@ -1,3 +1,4 @@
+import json
 import sys
 from pathlib import Path
 
@@ -50,6 +51,27 @@ def test_generate_passes_language_and_speed(tmp_path):
     FakeKokoro.calls = []
     kokoro_gen.generate([{"key": "a", "text": "hi", "voice": "bf_emma", "speed": "1.2"}], tmp_path, 1, make_fake)
     assert FakeKokoro.calls == [("hi", "bf_emma", 1.2, "en-gb")]
+
+
+@pytest.mark.parametrize(
+    "speed, tries",
+    [(1.0, [1.0, 1.03, 0.97, 1.06, 0.94]), (1.2, [1.2, 1.236, 1.164]), (2.0, [2.0, 1.94, 1.88]), (0.5, [0.5, 0.515, 0.53])],
+)
+def test_each_try_uses_another_speed_the_voice_can_do(speed, tries):
+    assert [kokoro_gen.retry_speed(speed, attempt) for attempt in range(len(tries))] == pytest.approx(tries)
+
+
+def test_a_new_try_changes_only_the_speed(tmp_path, monkeypatch):
+    FakeKokoro.calls = []
+    (tmp_path / "kokoro-v1.0.onnx").touch()
+    monkeypatch.setattr(kokoro_gen, "MODELS", tmp_path)
+    monkeypatch.setattr(kokoro_gen, "make_kokoro", make_fake)
+    pending = tmp_path / "pending.json"
+    pending.write_text(json.dumps([{"key": "a", "text": "hi", "voice": "af_heart", "speed": 1.0}]))
+    for attempt in ("0", "1", "2"):
+        kokoro_gen.main(str(pending), str(tmp_path / attempt), attempt)
+        assert (tmp_path / attempt / "a.wav").exists()
+    assert FakeKokoro.calls == [("hi", "af_heart", speed, "en-us") for speed in (1.0, 1.03, 0.97)]
 
 
 def test_generate_creates_out_dir(tmp_path):
