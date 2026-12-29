@@ -480,7 +480,7 @@ def test_finish_goes_on_after_a_failure_and_reports_it(tmp_path, tools, narrator
         narrator.bad = {"two"}
     else:
         monkeypatch.setattr(module, "run_tool", lambda *args, **options: 1)
-    monkeypatch.setattr(app, "use_settings", lambda: None)
+    monkeypatch.setattr("explainer.video_commands.use_settings", lambda: None)
     assert app.main(["finish", "one", "two", "missing", "three", "--json"]) == 1
     out, err = capsys.readouterr()
     result = json.loads(out)
@@ -623,7 +623,7 @@ def test_the_log_gets_what_programs_print_too(tmp_path):
 def test_the_options(monkeypatch, capsys, argv, wanted):
     seen = []
     monkeypatch.setattr(f"explainer.{argv[0]}.{argv[0]}", lambda *args: seen.append(args) or Result(True, argv[0], message="Done."))
-    monkeypatch.setattr(app, "use_settings", lambda: None)
+    monkeypatch.setattr("explainer.video_commands.use_settings", lambda: None)
     assert app.main(argv) == 0
     assert seen == [wanted]
 

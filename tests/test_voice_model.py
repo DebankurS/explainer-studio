@@ -538,7 +538,7 @@ KEEPS = RECORDER + "(Path(__file__).parent / 'sessions' / sys.argv[1] / f'{sys.a
 
 @pytest.fixture
 def person(monkeypatch):
-    monkeypatch.setattr(app, "person_present", lambda: True)
+    monkeypatch.setattr("explainer.voice_commands.person_present", lambda: True)
 
 
 def test_record_picks_the_first_take_not_recorded_yet(studio, person):
@@ -612,8 +612,8 @@ def test_ctrl_c_only_reaches_the_recorder(studio):
         "record.py", "import time\ntry:\n    print('ready', flush=True)\n    time.sleep(20)\nexcept KeyboardInterrupt:\n    pass\n" + KEEPS
     )
     code = (
-        "import sys\nfrom pathlib import Path\nfrom explainer import app, config\n"
-        f"config.ROOT = Path({str(studio.root)!r})\napp.person_present = lambda: True\n"
+        "import sys\nfrom pathlib import Path\nfrom explainer import app, config, voice_commands\n"
+        f"config.ROOT = Path({str(studio.root)!r})\nvoice_commands.person_present = lambda: True\n"
         "sys.exit(app.main(['voice', 'record', '02_general', '--json']))"
     )
     started = subprocess.Popen(
