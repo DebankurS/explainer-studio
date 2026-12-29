@@ -20,7 +20,7 @@ What someone changing the code needs and can't see in the code itself: file form
 | 4 | Check the voice and the names, and turn names into their spoken form | `narrate.py`, `voice.py`, `pronunciations.json` |
 | 5 | Find the lines that need audio: new ones, and those whose voice changed | `voice.py` (`tts()`), `voice_kit/changed.py`, `voice_kit/made_by.py` |
 | 6 | Speak them, on this computer or on the GPU worker | `voice_kit/engines/kokoro_gen.py`; or `worker.py`, `scripts/compute.sh`, `voice_kit/run_pending.sh` and the engine it picks in `voice_kit/engines/`, or `voice_kit/narrate.py` for F5 |
-| 7 | Transcribe, cut off a leaked reference, compare with the script, measure pauses and pace | `voice_kit/transcribe.py`, `voice_kit/trim_leak.py` and `voice_kit/verify.py` (on the worker through `voice_kit/check_pending.sh`), with `words.py`, `line_match.py`, `delivery.py` |
+| 7 | Transcribe, cut off a leaked reference, compare with the script, measure pauses and pace | `voice_kit/transcribe.py`, `voice_kit/trim_leak.py` and `voice_kit/verify.py` (on the worker through `voice_kit/check_pending.sh`), with `words.py`, `delivery.py`, and `line_match.py` (which uses `line_tokens.py`, `spoken_numbers.py` and `sounds.py`) |
 | 8 | Keep the lines that passed, and try the others again | `voice_kit/accept.py`, `checks.py`, `narrate.py` |
 | 9 | Level the sound, time the words, and build the track for Remotion or a voice-over | `loudness.py`, `words.py`, `script.py` |
 | 10 | Stop if a line has no checked audio, and build the track again from the script | `render.py`, `checks.py`, `script.py`; `manim_style.py` for a scene |
@@ -279,7 +279,7 @@ Kokoro reports `generate`, `transcribe`, `trim` and `verify`. A GPU worker repor
 |---|---|
 | `explainer voice new` | `new_session.py`, with the packs in `scripts/` |
 | `explainer voice record` | `record.py`, `take_check.py` |
-| `explainer voice process` | `process.py`, with `take_check.py`, `explainer/words.py` and `explainer/line_match.py` |
+| `explainer voice process` | `process.py`, with `denoiser.py`, `cut_clips.py` (cuts and checks), `script_text.py`, `take_check.py` and `clip_store.py` (manifest and saved results), and the [word check](#checking-the-words) in `explainer/` |
 | `explainer voice train` | `train.sh`, `training.py`, `heldout.py`; `kaggle_job.py` for Kaggle |
 | `explainer voice eval` | `export_trained.py`, `eval_ckpts.py`; with `--voices`, `explainer/voice_comparison.py`, `compare_voices.py` and `voice_scale.py` |
 
@@ -302,7 +302,7 @@ The recorder writes the raw sound to disk while you speak, so a crash still leav
 - **Cutting:** in the middle of the longest quiet stretch near the word boundary. Fixed padding would catch the next sentence after a short pause, and F5 learns such leaked words.
 - **Checking:** each clip is transcribed again and must match its sentence by the [same rules as narration](#checking-the-words). If it doesn't, the next take is tried.
 
-**When clips are made again.** `cleaned/<session>/rows.json` holds a session's results with a key: its script, the names in it with their spoken forms, its recordings, the Whisper model, and a hash of the code that finds, cuts and checks clips. Any difference makes the clips of the session again, so a change to that code does it for every session. The versions of `whisper-cli`, `ffmpeg` and `deep-filter` aren't in the key.
+**When clips are made again.** `cleaned/<session>/rows.json` holds a session's results with a key: its script, the names in it with their spoken forms, its recordings, the Whisper model, and a hash of the code that finds, cuts and checks clips. Any difference makes the clips of the session again, so a change to that code does it for every session. `SOURCES` in `process.py` lists its files, and `tests/test_clip_sources.py` fails when one is missing. The versions of `whisper-cli`, `ffmpeg` and `deep-filter` aren't in the key.
 
 - **A cleaned recording** is used again only while `<stem>.source.json` beside it matches the size and time of both files. If the recording changes while it is being denoised, it is denoised again, up to three times. To denoise an unchanged recording again, delete its file from `cleaned/<session>/`.
 - **Clips that a session no longer makes** move to `cleaned/<session>/retired/`, but only if they are still the files that this session wrote.

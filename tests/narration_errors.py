@@ -3,7 +3,9 @@ import re
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
-from explainer.line_match import DIGITS, FILLERS, ONES, TEENS, TENS_WORDS, differences, matches, number_words
+from explainer.line_match import differences, matches
+from explainer.line_tokens import FILLERS
+from explainer.spoken_numbers import DIGITS, ONES, TEENS, TENS_WORDS, number_words
 from explainer.voice import names_in
 
 TRANSCRIPTS = Path(__file__).with_name("data") / "narration_transcripts.json"

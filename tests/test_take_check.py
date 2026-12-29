@@ -87,6 +87,46 @@ def test_measure_tone_without_numpy_trapezoid(monkeypatch, rolloff):
     assert take_check.measure_tone(audio, SR) == expected
 
 
+def take(speech=0.3, noise=1e-4, seconds=8.0, quiet=2.0):
+    audio = noise * np.random.default_rng(3).standard_normal(int(seconds * SR))
+    voice = harmonic_voice(150.0, seconds - quiet)
+    audio[-len(voice) :] += speech / 0.3 * voice
+    return audio
+
+
+def test_a_clean_take_is_measured_and_passes():
+    report = take_check.analyse(take(), SR)
+    assert (report["verdict"], report["block"], report["warn"]) == ("ok", [], [])
+    assert report["seconds"] == 8.0 and report["room_tone"] and report["peak_db"] == pytest.approx(-10.5, abs=0.3)
+
+
+@pytest.mark.parametrize(
+    ("audio", "overflows", "reason"),
+    [
+        (np.zeros(8 * SR), 0, "the mic sent silence"),
+        (take(seconds=4.0), 0, "very short"),
+        (np.clip(10 * take(), -1, 1), 0, "clipping"),
+        (take(), 2, "audio dropouts (2x)"),
+        (take(speech=0.0, noise=0.01), 0, "no speech found"),
+        (take(noise=0.03), 0, "too noisy to clean"),
+    ],
+)
+def test_a_bad_take_is_blocked_with_the_reason(audio, overflows, reason):
+    report = take_check.analyse(audio, SR, overflows)
+    assert report["verdict"] == "block" and report["warn"] == []
+    assert len(report["block"]) == 1 and reason in report["block"][0]
+
+
+@pytest.mark.parametrize(("enforced", "verdict", "place"), [(False, "ok", "warn"), (True, "block", "block")])
+def test_a_boomy_take_is_blocked_only_when_the_tone_check_is_enforced(monkeypatch, enforced, verdict, place):
+    monkeypatch.setattr(take_check, "TONE_ENFORCED", enforced)
+    boomy = take(speech=0.0)
+    boomy[2 * SR :] += harmonic_voice(150.0, 6.0, rolloff=1.5)
+    report = take_check.analyse(boomy, SR)
+    assert report["verdict"] == verdict
+    assert [note.startswith("boomy tone") for note in report[place]] == [True]
+
+
 def write_manifest(path, rows):
     with open(path, "w", newline="") as f:
         writer = csv.DictWriter(f, fieldnames=["session", "file", "status", "tone"])
