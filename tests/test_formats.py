@@ -152,10 +152,11 @@ def test_a_voice_over_keeps_its_files_while_a_line_may_not_sound_right(stubbed, 
 
 @needs_make
 @pytest.mark.parametrize("warned", [False, True])
-def test_finish_keeps_the_files_while_a_line_may_not_sound_right(stubbed, warned):
+@pytest.mark.parametrize("cached", [False, True])
+def test_finish_keeps_the_files_while_a_line_may_not_sound_right(stubbed, warned, cached):
     (stubbed / ".work/x/package.json").write_text("{}")
     (stubbed / "bin").mkdir()
-    for name, code in {"uv": "exit 0", "make": 'echo "make $*"'}.items():
+    for name, code in {"uv": "exit 0", "make": 'echo "make $*"' + ("; rm -f .work/x/voice/delivery.json" if cached else "")}.items():
         (stubbed / "bin" / name).write_text(f"#!/bin/sh\n{code}\n")
         (stubbed / "bin" / name).chmod(0o755)
     if warned:

@@ -75,7 +75,7 @@ make new name=my_topic style=voiceover
 make voiceover video=my_topic
 ```
 
-`make new` scaffolds `.work/my_topic/script.md`; `make voiceover` writes everything into `output/my_topic/`, then deletes `.work/my_topic/` (`keep=1` keeps it).
+`make new` scaffolds `.work/my_topic/script.md`; `make voiceover` writes everything into `output/my_topic/`, then deletes `.work/my_topic/` (`keep=1` keeps it, and it stays while lines may not sound right).
 
 Script format (`script.md`):
 - Each paragraph is one narration line, and each line is one generated audio clip.

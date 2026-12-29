@@ -117,7 +117,7 @@ def mark_as_shown(voice_dir):
 def note_delivery(items, staged, voice_dir, passed):
     found, noted, takes = read_delivery(staged), read_delivery(voice_dir), load_takes(voice_dir)
     for item in items:
-        if item["key"] in passed:
+        if item["key"] in passed or noted.get(written(item), {}).get("key") == item["key"]:
             noted.pop(written(item), None)
         if item["key"] in found:
             noted[written(item)] = {

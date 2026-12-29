@@ -376,7 +376,8 @@ def test_a_worker_that_does_not_check_delivery_yet_says_so_and_narration_goes_on
 def test_a_new_take_that_is_never_made_leaves_the_take_with_the_right_words(project):
     project.write("This one is hesitant.")
     run = project.narrate(STOP="retake")
-    assert run.returncode != 0 and "the GPU went away" in run.shown
+    assert run.returncode == 0 and "the GPU went away" in run.shown, run.shown
+    assert (project.voice.parent / "track" / "voiceover.wav").exists()
     assert project.takes() == {"This one is hesitant.": 0}
     assert "This one is hesitant." in run.shown.split(REPORT)[1]
     assert "All narration of demo was already done" in project.narrate().shown
@@ -705,3 +706,57 @@ def test_an_old_warning_never_hides_that_new_audio_has_wrong_words(project):
     run = project.narrate("--json", STOP="wrong", NARRATE_RETRIES="0")
     assert (run.returncode, result_of(run)["reason"]) == (1, "lines_failed")
     assert warned(run) == []
+
+
+@LOCAL_GPU
+def test_a_gpu_that_goes_away_still_stops_a_run_with_wrong_words(project):
+    project.write("This one is hesitant.", "This one is flaky.")
+    run = project.narrate(STOP="retake")
+    assert run.returncode != 0
+    assert project.takes() == {"This one is hesitant.": 0, "This one is flaky.": 1}
+
+
+@KOKORO
+def test_a_warning_from_a_run_that_failed_is_listed_again_until_a_run_succeeds(project):
+    project.write("This one is paused.", "Another one is paused.", "This one is wrong.")
+    assert project.narrate(NARRATE_RETRIES="0").returncode == 1
+    project.write("This one is paused.", "This one is right.")
+    run = project.narrate()
+    assert run.returncode == 0, run.shown
+    report = run.shown.split(REPORT)[1]
+    assert "This one is paused." in report and "Another one is paused." not in report
+    assert (project.voice / "delivery.json").exists()
+    assert REPORT not in project.narrate().shown
+
+
+@LOCAL_GPU
+def test_a_redo_lists_the_other_warnings_again(project):
+    project.write("This one is paused.", "Another one is paused.")
+    assert project.narrate(NARRATE_RETRIES="0").returncode == 0
+    said = project.explainer("redo", "demo", "This one", NARRATE_RETRIES="0")
+    report = said.stdout.split(REPORT)[1]
+    assert said.returncode == 0 and "Another one is paused." in report
+    assert project.takes() == {"This one is paused.": 1}
+
+
+@LOCAL_GPU
+def test_a_redo_is_not_undone_by_a_run_that_stops_at_once(project):
+    project.write("This one is paused.", "This one is wrong.")
+    assert project.narrate(NARRATE_RETRIES="0").returncode == 1
+    assert project.explainer("redo", "demo", "paused", NARRATE_RETRIES="0").returncode == 1
+    project.write("This one is paused.", "This one names QWXZ.")
+    assert project.narrate().returncode == 1
+    assert project.takes() == {"This one is paused.": 1}
+
+
+@KOKORO
+def test_rewording_one_line_lists_the_other_warning_again(project):
+    project.write("This one is paused.", "Another one is paused.")
+    assert project.narrate().returncode == 0
+    project.write("This one is right.", "Another one is paused.")
+    run = project.narrate()
+    report = run.shown.split(REPORT)[1]
+    assert run.returncode == 0 and "Another one is paused." in report and "This one" not in report
+    assert (project.voice / "delivery.json").exists()
+    assert REPORT not in project.narrate().shown
+    assert not (project.voice / "delivery.json").exists()

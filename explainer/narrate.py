@@ -119,6 +119,7 @@ class Narration:
         self.raw = KIT / "generated" / f"{video}_raw"
         self.staged = self.raw / "checked"
         self.engine = self.compute = ""
+        self.notes_are_current = False
         self.generated, self.new, self.takes, self.numbers = False, set(), [], {}
         self.command = f"make {'narrate' if self.style == 'manim' else 'voiceover'} video={video}"
 
@@ -227,8 +228,16 @@ class Narration:
 
     def narrate_all(self, lines, items):
         retries = int(os.environ.get("NARRATE_RETRIES") or 2)
+        only_doubtful = False
         while items:
-            failed = self.make(items)
+            try:
+                failed = self.make(items)
+            except Failed:
+                if not only_doubtful:
+                    raise
+                print("couldn't make the new takes, so the ones with the right words are kept", flush=True)
+                keep_right_words(self.voice_dir)
+                return
             doubtful = json.loads(quiet_step("accept.py", self.pending, self.staged, self.voice_dir, json.dumps(failed)))
             self.new |= {written(item) for item in items if item["key"] not in failed}
             if self.watch.attempt >= retries:
@@ -237,6 +246,7 @@ class Narration:
                     raise self.gave_up(failed, self.wrong_lines(items, failed))
             if not failed and not doubtful:
                 return
+            only_doubtful = not failed
             self.watch.attempt += 1
             again = f"(try {self.watch.attempt} of {retries})"
             if self.engine in LOCAL_ENGINES:
@@ -291,8 +301,8 @@ class Narration:
             if self.takes:
                 save_takes(self.voice_dir, before)
             raise
-        reused = {item["key"] for item in every_item} - {item["key"] for item in items}
-        forget_old_notes(self.voice_dir, reused, accepted=not items)
+        forget_old_notes(self.voice_dir, {item["key"] for item in every_item}, accepted=not items)
+        self.notes_are_current = True
         if self.fresh:
             for item in items:
                 discard_record(self.voice_dir / f"{item['key']}.wav")
@@ -307,7 +317,7 @@ class Narration:
             return lines, self.build_track()
 
     def finish(self, status):
-        if delivery_path(self.voice_dir).exists():
+        if self.notes_are_current and delivery_path(self.voice_dir).exists():
             keep_right_words(self.voice_dir)
             if not status:
                 mark_as_shown(self.voice_dir)
@@ -338,7 +348,7 @@ class Narration:
         return "\n".join(said)
 
     def with_warnings(self, result):
-        warnings = delivery_warnings(self.voice_dir, self.numbers)
+        warnings = delivery_warnings(self.voice_dir, self.numbers) if self.notes_are_current else []
         if warnings:
             result.message += f"\n{delivery_advice(self.voice_dir, self.video)}"
             result.problems += warnings
