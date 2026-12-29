@@ -124,15 +124,15 @@ def delivery_report(voice_dir, name, publish=False):
     lines = [text for line, note in noted.items() for text in (f"  {line}", *(f"    {problem}" for problem in note["problems"]))]
     engine = next(iter(noted.values()))["engine"]
     if engine == "kokoro":
-        advice = "Reword it or change its punctuation, then narrate again: Kokoro says the same text the same way every time."
+        advice = "reword it or change its punctuation, then narrate again: Kokoro says the same text the same way every time."
     else:
         command = f'make redo video={name} match="<words from the line>"{" publish=1" if publish else ""}'
-        advice = f"Give it a new take with {command}, or reword it."
+        advice = f"give it a new take with {command}, or reword it."
     return "\n".join(
         [
             f"{len(noted)} line{' has' if len(noted) == 1 else 's have'} the right words but may not sound right:",
             *lines,
-            f"The audio was kept, so you can go on. If a line sounds wrong when you listen to it: {advice}",
+            f"The audio was kept, so you can go on. If a line sounds wrong when you listen to it, {advice}",
             f"Fixing a line needs the working files in .work/{name}/, which are deleted at the end unless you add keep=1.",
         ]
     )
