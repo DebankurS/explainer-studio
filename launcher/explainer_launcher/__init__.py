@@ -9,6 +9,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve()
 HOME = HERE.parents[2]
 MARK = HERE.relative_to(HOME)
+START = "import sys; from explainer.app import main; sys.exit(main())"
 COPIES = Path(sys.prefix) / "copies.json"
 
 
@@ -32,7 +33,7 @@ def main():
     uv = shutil.which("uv")
     if uv is None:
         sys.exit("uv wasn't found, and explainer needs it.\nNext: install uv from https://docs.astral.sh/uv/getting-started/installation/")
-    command = [uv, "run", "--project", str(copy_to_use()), "explainer", *sys.argv[1:]]
+    command = [uv, "run", "--project", str(copy_to_use()), "python", "-P", "-c", START, *sys.argv[1:]]
     env = {name: value for name, value in os.environ.items() if name != "VIRTUAL_ENV"} | {"EXPLAINER_SHORTCUT": "1"}
     if os.name != "nt":
         os.execve(uv, command, env)

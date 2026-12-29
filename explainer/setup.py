@@ -129,6 +129,7 @@ def worker():
         return "unknown, because bash isn't installed and GPU work needs it", None
     done = subprocess.run(
         [bash, str(config.ROOT / "scripts/compute.sh"), "info"],
+        cwd=config.ROOT,
         stdin=subprocess.DEVNULL,
         capture_output=True,
         encoding="utf-8",

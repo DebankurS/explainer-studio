@@ -260,6 +260,14 @@ def test_the_worker_comes_from_compute_sh(monkeypatch, compute, shown):
     assert text.startswith(shown) and problem is None
 
 
+def test_the_worker_is_looked_up_in_the_repo_not_the_current_folder(monkeypatch, tmp_path):
+    (tmp_path / "repo/scripts").mkdir(parents=True)
+    (tmp_path / "repo/scripts/compute.sh").write_text("pwd -P\n")
+    monkeypatch.setattr(config, "ROOT", tmp_path / "repo")
+    monkeypatch.chdir(tmp_path)
+    assert setup.worker() == (str((tmp_path / "repo").resolve()), None)
+
+
 def test_a_wrong_worker_setting_is_a_problem(monkeypatch):
     monkeypatch.setenv("COMPUTE", "bogus")
     text, problem = setup.worker()

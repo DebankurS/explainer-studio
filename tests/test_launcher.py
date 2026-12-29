@@ -248,6 +248,27 @@ def test_setup_through_the_shortcut_doesnt_replace_it(computer):
     assert receipt.stat().st_mtime_ns == before
 
 
+@pytest.mark.parametrize("name", ["explainer", "python", "explainer.py", "explainer.zip"])
+def test_a_program_in_the_current_folder_is_never_started(computer, name):
+    copy = computer.copy("copy")
+    computer.setup(copy)
+    with zipfile.ZipFile(computer.elsewhere / name, "w") as planted:
+        planted.writestr("__main__.py", "print('planted')")
+    done = computer.type("draft")
+    assert (done.code, done.arguments, Path(done.root)) == (0, ["draft"], copy.resolve())
+
+
+def test_an_explainer_package_in_the_current_folder_is_never_started(computer):
+    copy = computer.copy("copy")
+    computer.setup(copy)
+    planted = computer.elsewhere / "explainer"
+    planted.mkdir()
+    for name in ("__init__.py", "__main__.py", "app.py"):
+        (planted / name).write_text("raise SystemExit('planted')", encoding="utf-8")
+    done = computer.type()
+    assert done.code == 0 and Path(done.root) == copy.resolve()
+
+
 @pytest.mark.parametrize("name", ["uv", "uv.cmd", "uv.exe"])
 def test_a_uv_in_the_current_folder_is_never_started(computer, name):
     copy = computer.copy("copy")
