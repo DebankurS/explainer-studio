@@ -114,7 +114,7 @@ For a vertical or 4K video the mp4's whole base name is kept, such as `output/my
 
 ## Vertical and 4K
 
-`make draft`, `make render` and `make finish` take `format=landscape|vertical`, and `make render` and `make finish` also take `quality=1080|4k`, for Manim and Remotion, locally and with `where=remote`. Every video is 30 fps.
+`make draft`, `make render` and `make finish` take `format=landscape|vertical`, and `make render` and `make finish` also take `quality=1080|4k`, for Manim and Remotion, locally and with `where=remote`. Every video is 30 fps. Without `format=`, a video gets the shape saved as `format` in its `.work/my_topic/video.json`, or landscape when nothing is saved, as in the table.
 
 | Options | Size | Output |
 |---|---|---|

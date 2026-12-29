@@ -3,11 +3,13 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import traceback
 from contextlib import contextmanager, redirect_stderr, redirect_stdout, suppress
 from dataclasses import dataclass
+from pathlib import Path
 
 from explainer import config
 from explainer.checks import FINAL_RENDER, is_checked
@@ -93,8 +95,6 @@ class Rendering:
         self.own_format = saved_format(self.work)
         self.fmt = options.fmt or self.own_format
         self.sizes = format_args(video, self.fmt, options.quality)
-        self.folder = self.work / "rendered"
-        self.mp4 = self.folder / f"{self.sizes['name']}.mp4"
         self.files, self.size, self.seconds = [], 0, 0
         self.check_tools()
 
@@ -201,17 +201,15 @@ class Rendering:
     def run(self):
         watch, status = Stopwatch(), 1
         try:
-            if is_link(self.folder):
-                self.folder.unlink()
-            shutil.rmtree(self.folder, ignore_errors=True)
-            self.folder.mkdir()
-            self.make(watch)
+            with tempfile.TemporaryDirectory(prefix="rendered-", dir=self.work, ignore_cleanup_errors=True) as folder:
+                self.folder = Path(folder)
+                self.mp4 = self.folder / f"{self.sizes['name']}.mp4"
+                self.make(watch)
             status = 0
         except (OSError, ValueError, subprocess.CalledProcessError) as error:
             message = f"The result of {self.video} couldn't be finished: {error}. Nothing was deleted."
             raise Failed("not_finished", message, TRY_AGAIN) from error
         finally:
-            shutil.rmtree(self.folder, ignore_errors=True)
             watch.finish(config.WORK, self.video, status, "", "ssh" if self.options.remote else "", "render")
 
     def others(self):
@@ -292,14 +290,16 @@ def finish_one(video, options, tag, publish, fresh, keep):
         return stopped("finish", video, error)
     log, failure = job.work / "finish.log", None
     with logged(log):
-        announce(f"{tag}: narration")
-        narrated = narrate(video, publish, fresh, finishing=True, keep_warnings=True)
-        if narrated.ok:
-            announce(f"{tag}: rendering")
-            try:
+        try:
+            announce(f"{tag}: narration")
+            narrated = narrate(video, publish, fresh, finishing=True, keep_warnings=True)
+            if narrated.ok:
+                announce(f"{tag}: rendering")
                 job.run()
-            except Failed as error:
-                failure = error
+        except Failed as error:
+            failure = error
+        except Exception as error:
+            return crashed(video, error)
     if not narrated.ok:
         result = narrated
         result.command = "finish"

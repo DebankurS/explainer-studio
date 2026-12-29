@@ -157,7 +157,7 @@ def test_keep_keeps_the_working_files(tmp_path, tools, style):
     before = everything(work)
     result = render("topic", keep=True)
     assert result.ok and result.details["kept"] and "were kept" in result.message
-    assert before <= everything(work) and not (work / "rendered").exists()
+    assert before <= everything(work) and not list(work.glob("rendered-*"))
     record = json.loads((work / "timings.jsonl").read_text())
     assert (record["kind"], record["status"], record["compute"]) == ("render", 0, None)
     assert ("topic.vertical.mp4: make render video=topic format=vertical keep=1" in result.message) == (style != "voiceover")
@@ -416,8 +416,7 @@ def test_a_link_inside_the_working_files_is_removed_and_not_followed(tmp_path, t
     work = start(tmp_path, "manim")
     (tmp_path / "pictures").mkdir()
     (tmp_path / "pictures/a.png").touch()
-    for name in ("pictures", "rendered"):
-        (work / name).symlink_to(tmp_path / "pictures")
+    (work / "pictures").symlink_to(tmp_path / "pictures")
     (tmp_path / "voice_kit/generated").mkdir(parents=True)
     (tmp_path / "voice_kit/generated/topic_raw").symlink_to(tmp_path / "pictures")
     assert render("topic").ok
@@ -512,6 +511,27 @@ def test_a_crash_does_not_stop_the_other_videos(tmp_path, narrator, monkeypatch)
     result = finish(["one", "two"])
     assert [video["reason"] for video in result.details["videos"]] == ["unexpected_error", None]
     assert (tmp_path / ".work/one/script.md").exists() and not (tmp_path / ".work/two").exists()
+    assert "ZeroDivisionError" in (tmp_path / ".work/one/finish.log").read_text()
+
+
+@pytest.mark.parametrize("style", PICTURES)
+def test_two_renders_of_one_video_do_not_mix(tmp_path, tools, monkeypatch, style):
+    work = start(tmp_path, style)
+    probe, second = tools.probe, []
+
+    def meanwhile(mp4):
+        if not second:
+            second.append(None)
+            tools.size = SIZES["landscape", "4k"]
+            second[0] = render("topic", quality="4k", keep=True)
+            tools.size = SIZES["landscape", "1080"]
+        return probe(mp4)
+
+    monkeypatch.setattr(module, "probe", meanwhile)
+    first = render("topic", keep=True)
+    assert first.ok and second[0].ok and work.exists()
+    assert [Path(result.files[0]).name for result in (first, *second)] == ["topic.mp4", "topic.4k.mp4"]
+    assert all(Path(path).exists() for result in (first, *second) for path in result.files)
 
 
 def test_a_stop_ends_the_whole_batch(tmp_path, narrator):
