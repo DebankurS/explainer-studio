@@ -503,6 +503,20 @@ def test_the_command_to_try_again_keeps_the_options(tmp_path, narrator, name):
     assert finish(["one", "two"], **{name: True}).next.endswith(f"explainer finish two --{name}")
 
 
+@pytest.mark.parametrize(
+    ("options", "again"),
+    [
+        ({"quality": "4k"}, "explainer finish film --4k --keep, then explainer finish talk --keep"),
+        ({}, "explainer finish talk film --keep"),
+    ],
+)
+def test_the_command_to_try_again_is_not_refused_for_a_voice_over(tmp_path, narrator, options, again):
+    start(tmp_path, "voiceover", "talk")
+    start(tmp_path, "remotion", "film")
+    narrator.bad = {"talk", "film"}
+    assert finish(["talk", "film"], keep=True, mixed=True, **options).next.endswith(f"then run: {again}")
+
+
 def test_a_crash_does_not_stop_the_other_videos(tmp_path, narrator, monkeypatch):
     for name in ("one", "two"):
         start(tmp_path, "voiceover", name)

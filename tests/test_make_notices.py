@@ -46,6 +46,9 @@ CASES = [
         "finish video='one two' fresh=1 keep=1",
         "explainer narrate one --fresh, explainer narrate two --fresh, then explainer finish one two --keep",
     ),
+    ("manim", "finish video='one spoken' keep=1", "explainer finish one spoken --keep"),
+    ("manim", "finish video='one spoken' quality=4k keep=1", "explainer finish one --4k --keep, then explainer finish spoken --keep"),
+    ("manim", "finish video=spoken format=vertical", "explainer finish spoken"),
     ("manim", "redo", 'explainer redo <name> "<phrase>"'),
     ("manim", 'redo video=attention match="it\'s a rate, see"', 'explainer redo attention "it\'s a rate, see"'),
     ("manim", "redo video=attention match=rate publish=1", 'explainer narrate attention --publish, then explainer redo attention "rate"'),
@@ -98,6 +101,8 @@ def make(tmp_path):
     (folder / "Makefile").symlink_to(ROOT / "Makefile")
 
     def run(style, words):
+        (folder / ".work/spoken").mkdir(parents=True)
+        (folder / ".work/spoken/script.md").touch()
         for video in ("attention", "one", "two"):
             work = folder / ".work" / video
             work.mkdir(parents=True)

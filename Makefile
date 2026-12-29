@@ -17,7 +17,8 @@ KEEP = $(if $(keep), --keep)
 LINES = $(from)$(if $(to),-$(to))
 CHECK_FORMAT = $(if $(fps),$(error fps=$(fps): every video is 30 fps; the choices are format=landscape|vertical and quality=1080|4k))$(if $(filter-out landscape vertical,$(format)),$(error format=$(format): expected landscape or vertical))$(if $(filter-out 1080 4k,$(quality)),$(error quality=$(quality): expected 1080 or 4k))$(if $(filter-out local remote,$(where)),$(error where=$(where): expected local or remote))
 SHAPE = $(if $(format), --$(format))
-RESULT_OPTIONS = $(CHECK_FORMAT)$(SHAPE)$(if $(filter 4k,$(quality)), --4k)$(if $(filter remote,$(where)), --remote)$(KEEP)
+PICTURE_OPTIONS = $(CHECK_FORMAT)$(SHAPE)$(if $(filter 4k,$(quality)), --4k)$(if $(filter remote,$(where)), --remote)
+RESULT_OPTIONS = $(PICTURE_OPTIONS)$(KEEP)
 EVALS = $(foreach option,model check effort set case runs grades,$(if $($(option)), --$(option) "$($(option))"))$(if $(filter command,$(origin confirm)),$(if $(filter 1,$(confirm)), --confirm))
 export PYTHONDONTWRITEBYTECODE := 1
 
@@ -100,7 +101,14 @@ voiceover:
 	$(if $(IS_VOICEOVER),$(if $(keep),uv run explainer render $(video) --keep,@if [ -f $(WORK)/voice/delivery.json ]; then uv run explainer render $(video) --keep && echo "kept $(WORK)/, because some lines may not sound right; when you are happy with them, run $(EXPLAINER) render $(video) to finish and delete it"; else uv run explainer render $(video); fi))
 
 NARRATE_EACH = $(foreach one,$(video),$(EXPLAINER) narrate $(one)$(PUBLISH) --fresh,) then
-finish: USE = $(if $(fresh),$(NARRATE_EACH) )$(EXPLAINER) finish $(VIDEO)$(if $(fresh),,$(PUBLISH))$(RESULT_OPTIONS)
+THEN := , then
+VOICEOVERS = $(strip $(foreach one,$(video),$(if $(wildcard .work/$(one)/package.json),,$(if $(wildcard .work/$(one)/script.md),$(one)))))
+WITH_PICTURES = $(filter-out $(VOICEOVERS),$(video))
+FINISH_PUBLISH = $(if $(fresh),,$(PUBLISH))
+FINISH_ALL = $(EXPLAINER) finish $(VIDEO)$(FINISH_PUBLISH)$(RESULT_OPTIONS)
+FINISH_PICTURES = $(if $(WITH_PICTURES),$(EXPLAINER) finish $(WITH_PICTURES)$(FINISH_PUBLISH)$(RESULT_OPTIONS)$(THEN) )
+FINISH_APART = $(FINISH_PICTURES)$(EXPLAINER) finish $(VOICEOVERS)$(FINISH_PUBLISH)$(KEEP)
+finish: USE = $(if $(fresh),$(NARRATE_EACH) )$(if $(and $(strip $(PICTURE_OPTIONS)),$(VOICEOVERS)),$(FINISH_APART),$(FINISH_ALL))
 finish:
 	$(NOTICE)
 	$(call NEED,video)

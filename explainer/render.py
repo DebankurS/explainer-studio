@@ -325,7 +325,14 @@ def is_voiceover(video):
         return False
 
 
-def summary(results, options, flags):
+def finish_commands(videos, voiceovers, options, flags):
+    spoken = [video for video in videos if video in voiceovers and options.typed()]
+    pictures = [video for video in videos if video not in spoken]
+    groups = [(pictures, options.typed()), (spoken, [])]
+    return ", then ".join(" ".join(["explainer finish", *names, *typed, *flags]) for names, typed in groups if names)
+
+
+def summary(results, voiceovers, options, flags):
     failed = [result for result in results if not result.ok]
     said = [f"{len(results) - len(failed)} of {len(results)} videos are finished."]
     if failed:
@@ -335,7 +342,7 @@ def summary(results, options, flags):
         if not result.ok:
             problems.append({"video": result.video, "failed": result.message.splitlines()[0], "next": result.next})
         problems += [{"video": result.video, **problem} for problem in result.problems]
-    again = " ".join(["explainer finish", *(result.video for result in failed), *options.typed(), *flags])
+    again = finish_commands([result.video for result in failed], voiceovers, options, flags)
     return Result(
         not failed,
         "finish",
@@ -371,4 +378,4 @@ def finish(videos, publish=False, fmt=None, quality="1080", remote=False, keep=F
         if len(videos) > 1:
             print(result.as_text(), file=sys.stderr, flush=True)
     flags = [f"--{name}" for name, given in (("publish", publish), ("fresh", fresh), ("keep", keep)) if given]
-    return results[0] if len(results) == 1 else summary(results, options, flags)
+    return results[0] if len(results) == 1 else summary(results, voiceovers, options, flags)
