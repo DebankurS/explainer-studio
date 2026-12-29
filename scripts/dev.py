@@ -52,8 +52,8 @@ def check():
     return 1 if failures else 0
 
 
-def python(script, *args):
-    return subprocess.run([sys.executable, str(SCRIPTS / script), *args]).returncode
+def python(script, *args, options=()):
+    return subprocess.run([sys.executable, *options, str(SCRIPTS / script), *args]).returncode
 
 
 def main():
@@ -73,7 +73,7 @@ def main():
     if rest:
         parser.error(f"{args.task} doesn't take {' '.join(rest)}")
     if args.task == "release":
-        return python("release.py", "release", *filter(None, [args.version]), *["--dry-run"] * args.dry_run)
+        return python("release.py", "release", *filter(None, [args.version]), *["--dry-run"] * args.dry_run, options=("-S", "-P"))
     return check() if args.task == "check" else run(["uv", "run", "ruff", "format", "."])
 
 

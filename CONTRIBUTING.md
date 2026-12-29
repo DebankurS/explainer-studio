@@ -66,8 +66,8 @@ Pull requests don't change the version or `CHANGELOG.md`. Instead, a pull reques
 When there is something worth releasing, the maintainer runs:
 
 ```bash
-uv run python scripts/dev.py release --dry-run
-uv run python scripts/dev.py release
+uv run python -S -P scripts/dev.py release --dry-run
+uv run python -S -P scripts/dev.py release
 ```
 
 The first shows the new version and its changelog text, and changes nothing. The second opens a pull request that sets the version in all four files, adds the changelog section and removes the used notes. It needs the GitHub CLI (`gh`), signed in as the maintainer, and leaves your own branch and files alone.
@@ -75,7 +75,7 @@ The first shows the new version and its changelog text, and changes nothing. The
 - **It merges by itself** when its checks pass. If something else merges first, press "Update branch" on its page. Notes that arrive in the meantime wait for the next release.
 - **After the merge,** CI tags `vX.Y.Z` and creates a GitHub release with the changelog text. The Gemini extension gallery indexes tagged repos, and Claude Code and Codex fetch updates when the version changes, so release soon after a change people should get.
 - **The biggest change decides the number.** From 0.22.3, a `patch` note gives 0.22.4, and a `minor` or `major` one gives 0.23.0. From 1.0.0 on, a `major` note raises the first number.
-- **Version 1.0.0** is a decision: `uv run python scripts/dev.py release 1.0.0`.
+- **Version 1.0.0** is a decision: `uv run python -S -P scripts/dev.py release 1.0.0`.
 - **To correct the text of a release,** close its pull request, delete its branch, correct the note in a pull request of its own, and run the command again.
 
 ## Benchmarking a speed change

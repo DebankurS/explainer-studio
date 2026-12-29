@@ -154,7 +154,7 @@ def check_release(before, after, changed):
     by_hand = Stop(
         "The version was changed by hand, or this release doesn't match its notes.\n"
         f"Undo the changes to {CHANGELOG} and the version files, and describe your change in a note instead (see {GUIDE}).\n"
-        "Only `uv run python scripts/dev.py release` changes the version. To correct a release, correct its notes first."
+        "Only `uv run python -S -P scripts/dev.py release` changes the version. To correct a release, correct its notes first."
     )
     used = notes(before).keys() - notes(after).keys()
     heading = HEADING.search(after.get(CHANGELOG) or "")

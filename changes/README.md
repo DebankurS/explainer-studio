@@ -34,7 +34,7 @@ Always, except when a pull request touches only these:
 CI checks this. To check it yourself against `main`:
 
 ```bash
-uv run python scripts/release.py check --base origin/main
+uv run python -S -P scripts/release.py check --base origin/main
 ```
 
 If you change something that isn't released yet, edit its note instead of adding another. If you undo it, delete its note.

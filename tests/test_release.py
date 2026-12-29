@@ -251,6 +251,18 @@ def test_a_dry_run_shows_the_release_and_changes_nothing(repo):
     assert snapshot(repo) == before and not repo.gh_calls
 
 
+@pytest.mark.parametrize("name", ["tempfile.py", "datetime.py", "argparse.py", "subprocess.py"])
+def test_an_added_file_cant_run_during_a_release(repo, name):
+    documented = "uv run python -S -P scripts/dev.py release"
+    assert documented in (ROOT / "CONTRIBUTING.md").read_text(encoding="utf-8")
+    repo.write("changes/a.patch.md", note("Fix"))
+    repo.commit()
+    repo.publish()
+    repo.write(f"scripts/{name}", "raise SystemExit('the added file ran')\n")
+    done = repo.run(*documented.split()[3:], "--dry-run")
+    assert done.returncode == 0 and "0.22.3 -> 0.22.4" in done.stdout, done.stderr
+
+
 def test_only_one_release_at_a_time(repo):
     repo.write("changes/a.patch.md", note("Fix"))
     repo.commit()
