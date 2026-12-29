@@ -18,6 +18,7 @@ sys.path.insert(0, str(ROOT))
 from device import pick_device
 from downloads import hub
 from training import training_clips
+from usage import save_usage
 
 DEVICE = pick_device()
 CLIPS = ROOT / "clips"
@@ -170,14 +171,17 @@ def generate(items_path, out_dir, adapter):
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     tokenizer, model, snac = load(adapter)
+    seconds = {}
     for i, item in enumerate(items, 1):
         target = out / f"{item['key']}.wav"
         if target.exists():
             continue
         start = time.time()
         wav = speak(tokenizer, model, snac, item["text"], item.get("seed", 42))
+        seconds[item["key"]] = time.time() - start
         sf.write(target, wav, 24000, subtype="PCM_16")
-        print(f"[{i}/{len(items)}] {time.time() - start:.1f}s {item['text'][:70]}", flush=True)
+        print(f"[{i}/{len(items)}] {seconds[item['key']]:.1f}s {item['text'][:70]}", flush=True)
+    save_usage(out, seconds)
 
 
 if __name__ == "__main__":

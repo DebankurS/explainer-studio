@@ -2,8 +2,12 @@ import json
 import multiprocessing
 import os
 import sys
+import time
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from usage import save_usage
 
 MODELS = Path(__file__).resolve().parents[1] / "models" / "kokoro"
 LANGS = {"a": "en-us", "b": "en-gb"}
@@ -55,9 +59,11 @@ def _speak(item, out):
     import soundfile as sf
 
     voice = item["voice"]
+    start = time.time()
     samples, sr = _kokoro.create(item["text"], voice=voice, speed=float(item.get("speed", 1.0)), lang=LANGS.get(voice[0], "en-us"))
+    spent = time.time() - start
     sf.write(Path(out) / f"{item['key']}.wav", samples, sr, subtype="PCM_16")
-    return item["key"]
+    return item["key"], spent
 
 
 def generate(items, out_dir, jobs, make_kokoro):
@@ -70,20 +76,23 @@ def generate(items, out_dir, jobs, make_kokoro):
         print(f"PROGRESS generate {i} {total}", flush=True)
     if not pending:
         return
+    seconds = {}
     workers = min(jobs, len(pending))
     if workers <= 1:
         _start(make_kokoro)
         for item in pending:
-            _speak(item, out)
+            key, seconds[key] = _speak(item, out)
             done += 1
             print(f"PROGRESS generate {done} {total}", flush=True)
+        save_usage(out, seconds)
         return
     context = multiprocessing.get_context("spawn")
     with ProcessPoolExecutor(workers, mp_context=context, initializer=_start, initargs=(make_kokoro,)) as pool:
         for future in as_completed([pool.submit(_speak, item, str(out)) for item in pending]):
-            future.result()
+            key, seconds[key] = future.result()
             done += 1
             print(f"PROGRESS generate {done} {total}", flush=True)
+    save_usage(out, seconds)
 
 
 def main(items_path, out_dir, attempt=0):

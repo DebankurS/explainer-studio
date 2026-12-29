@@ -11,7 +11,7 @@ import numpy as np
 import pytest
 import soundfile as sf
 
-from explainer import app, config
+from explainer import app, config, voice_comparison
 
 ROOT = Path(__file__).resolve().parents[1]
 INFO = {
@@ -368,6 +368,109 @@ def test_an_eval_that_fails_is_a_failure(studio, backend, step):
     code, result, _ = studio.run("voice", "eval", "v2", "--checkpoints", "600")
     assert (code, result["reason"]) == (1, "eval_failed")
     assert "heldout.txt" in result["problems"][0]["problem"]
+
+
+VOICES = ("mine:ftv2-600:02_s02+02_s05:tuned", "chatterbox:02_s02+02_s05", "kokoro:af_heart")
+
+
+def on_scale(raw, points, low=None, high=None):
+    return {"raw": raw, "points": points, "low": points if low is None else low, "high": points if high is None else high}
+
+
+def compared(**changes):
+    rest = {"pitch_spread": 6.5, "tone_db": -1.0, "tone": "ok"}
+    read = {"lines_right": 23, "lines_read": 24, "speed": 4.2}
+    fine, clone, stock = VOICES
+    return {
+        "lines": [{"clip": "02_s08", "text": "Fresh bread."}],
+        "your_recordings": {"similarity": on_scale(0.9, 100), "mel_db": on_scale(0, 100), **rest},
+        "voices": {
+            fine: {
+                "similarity": on_scale(0.89, 97, 95, 99),
+                "mel_db": on_scale(6, 40),
+                **rest,
+                **read,
+                "peak_gpu_mib": 3072,
+                "trained_on": [],
+            },
+            clone: {"similarity": on_scale(0.88, 96), "mel_db": on_scale(7, 30), **rest, **read, "peak_gpu_mib": None},
+            stock: {"similarity": on_scale(0.5, 2), "mel_db": on_scale(10, -1), **rest, **read, "peak_gpu_mib": 0},
+        },
+        "other_speakers": {"similarity": on_scale(0.49, 0), "mel_db": on_scale(9.9, 0), **rest, "speakers": ["am_adam"]},
+        "ties": {"similarity": [[fine, clone]], "mel_db": []},
+        "shortlist": [fine, clone],
+        "samples": {},
+        **changes,
+    }
+
+
+@pytest.fixture
+def comparison(studio, monkeypatch):
+    def run(report, *argv):
+        done = voice_comparison.compute
+
+        def compute(verb, name, *voices):
+            answer = done(verb, name, *voices)
+            if report:
+                folder = studio.kit / "generated/eval" / name
+                folder.mkdir(parents=True)
+                (folder / "results.json").write_text(json.dumps(report))
+            return answer
+
+        monkeypatch.setattr(voice_comparison, "compute", compute)
+        return studio.run("voice", "eval", "--voices", *(argv or VOICES))
+
+    return run
+
+
+@pytest.mark.parametrize("backend", ["ssh", "local"])
+def test_voices_are_compared_in_one_table(studio, comparison, backend):
+    studio.use(backend)
+    code, result, _ = comparison(compared())
+    (call,) = studio.calls()
+    assert (code, result["command"]) == (0, "voice eval")
+    assert call.split()[0] == "compare" and tuple(call.split()[2:]) == VOICES
+    lines = result["message"].splitlines()
+    starts = ("your recordings", *VOICES, "other speakers")
+    table = [next(line for line in lines if line.startswith(start)) for start in starts]
+    assert [lines.index(line) for line in table] == list(range(lines.index(table[0]), lines.index(table[0]) + 5))
+    assert "97 (95 to 99)" in table[1] and "0.890" in table[1] and "23 of 24" in table[1] and "4.2x" in table[1] and "3.0 GB" in table[1]
+    assert "not measured" in table[2] and "none (CPU)" in table[3]
+    assert result["files"][0].endswith("results.json") and "samples" not in result["details"]
+    assert "EXPLAINER_VOICE" in result["next"]
+
+
+def test_a_comparison_names_ties_and_leaves_the_choice_to_the_ear(comparison):
+    message = comparison(compared())[1]["message"]
+    assert f"Ties on similarity (the difference is within the spread between takes): {VOICES[0]} and {VOICES[1]}." in message
+    assert "Ties on mel match (the difference is within the spread between takes): none." in message
+    assert "only make this shortlist" in message and "by ear" in message
+
+
+@pytest.mark.parametrize(("trained_on", "said"), [(["02_s08"], "was trained on 02_s08"), (None, "no complete run record")])
+def test_a_comparison_says_when_a_voice_may_know_the_lines(comparison, trained_on, said):
+    report = compared()
+    report["voices"][VOICES[0]]["trained_on"] = trained_on
+    assert said in comparison(report)[1]["message"]
+
+
+def test_a_comparison_that_fails_is_a_failure(studio, comparison):
+    studio.answer("compare", error="chatterbox:s99 can't be compared: there is no verified clip called s99")
+    code, result, _ = comparison(None)
+    assert (code, result["reason"]) == (1, "eval_failed")
+    assert "s99" in result["problems"][0]["problem"]
+
+
+@pytest.mark.parametrize("extra", [("v2",), ("--refs", "s01"), ("--checkpoints", "600")])
+def test_voices_dont_mix_with_checkpoints(studio, extra):
+    code, result, _ = studio.run("voice", "eval", *extra, "--voices", "kokoro:af_heart")
+    assert (code, result["reason"], studio.calls()) == (2, "wrong_usage", [])
+
+
+@pytest.mark.parametrize("voice", ["af_heart", "kokoro:", "mine:ft3000:s01:loud", "chatterbox:s01;id", "dia:s01", "kokoro:$(id)"])
+def test_voices_that_dont_fit_never_reach_the_worker(studio, voice):
+    code, result, _ = studio.run("voice", "eval", "--voices", voice)
+    assert (code, studio.calls(), result["next"]) == (2, [], "explainer voice eval --help")
 
 
 @pytest.mark.parametrize(
