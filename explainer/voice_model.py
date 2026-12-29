@@ -79,6 +79,11 @@ def run_recorder(*words):
         signal.signal(signal.SIGINT, before)
 
 
+def report_time(session, take):
+    path = kit() / "sessions" / session / f"{take}.qc.json"
+    return path.stat().st_mtime_ns if path.is_file() else None
+
+
 def report_of(session, take):
     path = kit() / "sessions" / session / f"{take}.qc.json"
     return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else None
@@ -113,11 +118,11 @@ def check_take(session, take):
     folder = kit() / "sessions" / session
     if not (folder / f"{take}.wav").exists():
         raise Failed("no_such_take", f"There is no recording called {take} in {session}.", record_command(session, take))
-    (folder / f"{take}.qc.json").unlink(missing_ok=True)
+    before = report_time(session, take)
     code, said, last = python("record.py", session, take, "--check")
-    report = report_of(session, take)
-    if not report:
+    if report_time(session, take) == before:
         raise Failed("check_failed", f"{take} couldn't be checked: {last}.", problems=[{"problem": last}])
+    report = report_of(session, take)
     return Result(
         not code,
         "voice record",
@@ -189,6 +194,10 @@ def train(version, epochs=300):
     )
 
 
+def eval_command(version, checkpoints):
+    return f'make train-eval version={version} ckpts="{" ".join(map(str, checkpoints[-3:]))}"'
+
+
 def ask_worker(verb, *words):
     code, said, last = compute(verb, *words, quiet=True)
     if code:
@@ -227,21 +236,27 @@ def describe_training(details):
     return "\n".join([*lines, f"Checkpoints: {', '.join(map(str, saved)) or 'none saved yet'}."])
 
 
+def finished(details):
+    idle = details["gpus"] and not any(gpu["busy_percent"] for gpu in details["gpus"])
+    return bool(details["checkpoints"]) and (idle or details.get("epoch") == details.get("epochs"))
+
+
 @reported("voice status")
 def status(version=None):
     kind = chosen_worker()
     version = version or newest_version()
+    following = f"make train-status version={version}"
     if kind == "kaggle":
         runs = [{"run": run, "status": state.lower()} for run, state in RUN.findall(ask_worker("status", version))]
-        message = "\n".join(
-            [f"{version} on Kaggle:", *(f"  {run['run']}: {run['status']}" for run in runs or [{"run": "no runs", "status": "none yet"}])]
-        )
-        details, trained = {"version": version, "runs": runs}, any(run["status"] == "complete" for run in runs)
-    else:
-        details = training_progress(version)
-        message, trained = describe_training(details), bool(details["checkpoints"])
-    step = "train-eval" if trained else "train-status"
-    return Result(True, "voice status", message=message, next=f"make {step} version={version}", details=details)
+        shown = [f"{version} on Kaggle:", *(f"  {run['run']}: {run['status']}" for run in runs)]
+        message = "\n".join(shown) if runs else f"{version} has no runs on Kaggle yet."
+        if any(run["status"] == "complete" for run in runs):
+            following = f"uv run explainer voice eval {version}"
+        return Result(True, "voice status", message=message, next=following, details={"version": version, "runs": runs})
+    details = training_progress(version)
+    if finished(details):
+        following = eval_command(version, details["checkpoints"])
+    return Result(True, "voice status", message=describe_training(details), next=following, details=details)
 
 
 def saved_checkpoints(kind, version):
@@ -262,7 +277,7 @@ def list_checkpoints(kind, version):
         True,
         "voice eval",
         message=f"Nothing was scored yet. {version} has these checkpoints: {', '.join(map(str, saved))}.\nChoose the ones to score, for example the last ones as shown below. Each one takes a while.",
-        next=f'make train-eval version={version} ckpts="{" ".join(map(str, saved[-3:]))}"',
+        next=eval_command(version, saved),
         details={"version": version, "checkpoints": saved},
     )
 

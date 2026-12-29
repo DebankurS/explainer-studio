@@ -244,6 +244,22 @@ def test_status_says_when_the_gpu_is_idle(studio):
     assert "idle" in studio.run("voice", "status", "v1")[1]["message"]
 
 
+@pytest.mark.parametrize(
+    ("backend", "said", "step"),
+    [
+        ("ssh", WORKING + SAVED, "make train-status version=v2"),
+        ("ssh", WORKING.replace("35 %", "0 %") + SAVED, 'make train-eval version=v2 ckpts="600 1200"'),
+        ("ssh", WORKING.replace("3/300", "300/300") + SAVED, 'make train-eval version=v2 ckpts="600 1200"'),
+        ("kaggle", 'me/x has status "KernelWorkerStatus.RUNNING"\n', "make train-status version=v2"),
+        ("kaggle", 'me/x has status "KernelWorkerStatus.COMPLETE"\n', "uv run explainer voice eval v2"),
+    ],
+)
+def test_the_next_step_after_a_status_can_be_run_as_it_is(studio, backend, said, step):
+    studio.use(backend)
+    studio.answer("status", said)
+    assert studio.run("voice", "status", "v2")[1]["next"] == step
+
+
 def test_status_of_a_version_without_any_progress(studio):
     studio.answer("status", "0 %, 1 MiB, 16311 MiB\nno checkpoints yet\n")
     code, result, _ = studio.run("voice", "status", "v9")
@@ -494,6 +510,14 @@ def test_check_reports_on_a_take_without_a_person(studio, level, code, reason):
     assert [problem["problem"] for problem in result["problems"]] == result["details"]["report"]["block"]
 
 
+def test_a_check_that_cant_be_done_keeps_the_old_report(studio):
+    folder = session(studio, recorded=["part1"])
+    (folder / "part1.qc.json").write_text('{"block": []}')
+    code, result, _ = studio.run("voice", "record", "02_general", "part1", "--check")
+    assert (code, result["reason"]) == (1, "check_failed")
+    assert (folder / "part1.qc.json").read_text() == '{"block": []}'
+
+
 def test_check_without_a_take_lists_the_recorded_ones(studio):
     session(studio, recorded=["part2"])
     code, result, _ = studio.run("voice", "record", "02_general", "--check")
@@ -559,22 +583,24 @@ def test_make_calls_the_command(target, command):
 WORKER_SSH = '#!/usr/bin/env bash\ncd "$HOST" && exec bash -c "$2"\n'
 
 
-@pytest.mark.parametrize("backend", ["ssh", "kaggle"])
+@pytest.mark.parametrize("backend", ["ssh", "local", "kaggle"])
 def test_compute_sh_lists_versions_newest_first(tmp_path, backend):
     kit = tmp_path / "repo/voice_kit"
     shutil.copytree(ROOT / "scripts", tmp_path / "repo/scripts", ignore=shutil.ignore_patterns("review"))
     (tmp_path / "ssh").write_text(WORKER_SSH)
-    (tmp_path / "ssh").chmod(0o755)
-    folder = kit if backend == "ssh" else kit / "generated/kaggle"
+    (tmp_path / "uname").write_text("#!/bin/sh\necho Linux\n")
+    for name in ("ssh", "uname"):
+        (tmp_path / name).chmod(0o755)
+    folder = kit / "generated/kaggle" if backend == "kaggle" else kit
     folder.mkdir(parents=True)
-    names = ["train_mine_{}.log", "ckpts/mine_{}"] if backend == "ssh" else ["mine_{}.runs"]
+    names = ["mine_{}.runs"] if backend == "kaggle" else ["train_mine_{}.log", "ckpts/mine_{}"]
     for age, version in enumerate(["v3", "v2", "v2.first-part"]):
         for name in names:
             path = folder / name.format(version)
             if name.startswith("ckpts") and version != "v2.first-part":
                 path.mkdir(parents=True)
                 os.utime(path, (1e9 + age, 1e9 + age))
-            elif not name.startswith("ckpts") and (backend == "ssh" or version != "v2.first-part"):
+            elif not name.startswith("ckpts") and (backend != "kaggle" or version != "v2.first-part"):
                 path.write_text("")
                 os.utime(path, (1e9 - age, 1e9 - age))
     (folder / "ckpts/mine").mkdir(parents=True)
