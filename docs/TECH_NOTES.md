@@ -583,7 +583,7 @@ The pass marks are in `scripts/review/evals/thresholds.json`. They can only be m
 
 **Known limits:**
 
-- Anyone can start a review by opening a pull request, and each one uses the maintainer's Claude plan. So only 10 runs for other people's changes start by themselves in 24 hours (`OUTSIDE_LIMIT` in the workflow), counted together. After that, `wait` holds each one until the maintainer clicks.
+- Anyone can start a review by opening a pull request, and each one uses the maintainer's Claude plan. So only 10 runs for other people's changes start by themselves in 24 hours (`OUTSIDE_LIMIT` in the workflow), counted together. After that, `wait` holds each one until the maintainer clicks. Drafts and pull requests from bots get no review, so they don't count, apart from the moment before GitHub has recorded that. A run that failed or was cancelled still counts. If the count fails, no review starts, and if GitHub lists 1000 runs or more, the review waits for the click, because GitHub may have left some out.
 - Reopening a pull request, or opening another with the same commit, reviews that commit again, and the last result counts. Claude can miss a problem the second time, so don't merge only because a repeat review passed.
 - A contributor's own workflow can use the same concurrency group and cancel a review. The merge then stays blocked until the review is run again.
 - Pull requests from bots aren't reviewed, so running the check again doesn't help. Redo the change in your own pull request.
