@@ -1,4 +1,5 @@
 import json
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -118,6 +119,50 @@ def test_make_without_a_video_shows_the_usage(make, target):
     result = make(target, "video=")
     assert result.returncode == 0, result.stderr
     assert f"usage: make {target} video=<name>" in result.stdout
+
+
+@pytest.fixture
+def stubbed(tmp_path):
+    (tmp_path / "Makefile").symlink_to(ROOT / "Makefile")
+    (tmp_path / "scripts").mkdir()
+    (tmp_path / "scripts" / "finish.sh").symlink_to(ROOT / "scripts" / "finish.sh")
+    (tmp_path / "scripts" / "narrate.sh").write_text("#!/bin/sh\necho narrated\n")
+    (tmp_path / "scripts" / "cleanup.sh").write_text('#!/bin/sh\necho "cleaned $1"\n')
+    for path in tmp_path.glob("scripts/*.sh"):
+        path.chmod(0o755)
+    voice = tmp_path / ".work" / "x" / "voice"
+    voice.mkdir(parents=True)
+    (voice.parent / "script.md").write_text("A line.\n")
+    return tmp_path
+
+
+@needs_make
+@pytest.mark.parametrize("warned", [False, True])
+def test_a_voice_over_keeps_its_files_while_a_line_may_not_sound_right(stubbed, warned):
+    if warned:
+        (stubbed / ".work/x/voice/delivery.json").write_text("{}")
+    result = subprocess.run(["make", "voiceover", "video=x"], cwd=stubbed, capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    assert ("cleaned x" in result.stdout) != warned
+    assert ("kept .work/x/, because some lines may not sound right" in result.stdout) == warned
+
+
+@needs_make
+@pytest.mark.parametrize("warned", [False, True])
+@pytest.mark.parametrize("cached", [False, True])
+def test_finish_keeps_the_files_while_a_line_may_not_sound_right(stubbed, warned, cached):
+    (stubbed / ".work/x/package.json").write_text("{}")
+    (stubbed / "bin").mkdir()
+    for name, code in {"uv": "exit 0", "make": 'echo "make $*"' + ("; rm -f .work/x/voice/delivery.json" if cached else "")}.items():
+        (stubbed / "bin" / name).write_text(f"#!/bin/sh\n{code}\n")
+        (stubbed / "bin" / name).chmod(0o755)
+    if warned:
+        (stubbed / ".work/x/voice/delivery.json").write_text("{}")
+    env = {**os.environ, "PATH": f"{stubbed / 'bin'}:{os.environ['PATH']}", "KEEP": ""}
+    result = subprocess.run(["bash", "scripts/finish.sh", "x"], cwd=stubbed, env=env, capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    assert ("make render video=x keep=1" in result.stdout) == warned
+    assert ("keeping .work/x/" in result.stdout) == warned
 
 
 @needs_ffmpeg

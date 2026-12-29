@@ -41,10 +41,14 @@ attempt = int((sys.argv + ["0"])[3])
 items, out, said = json.loads(Path(sys.argv[1]).read_text()), Path(sys.argv[2]), Path(os.environ["STATE"]) / "said"
 out.mkdir(parents=True, exist_ok=True)
 said.mkdir(exist_ok=True)
+if os.environ.get("STOP") == "retake" and any("seed" in item for item in items):
+    sys.exit("the GPU went away")
 for item in items:
-    t = np.arange(24000) / 24000
-    sf.write(out / f"{item['key']}.wav", 0.1 * np.sin(2 * np.pi * 220 * t), 24000, subtype="PCM_16")
-    wrong = "wrong" in item["text"] or ("flaky" in item["text"] and "seed" not in item and not attempt)
+    first = "seed" not in item and not attempt
+    paused = "paused" in item["text"] or (first and ("hesitant" in item["text"] or "worsening" in item["text"]))
+    half, silence = 0.1 * np.sin(2 * np.pi * 220 * np.arange(12000) / 24000), np.zeros(48000 if paused else 0)
+    sf.write(out / f"{item['key']}.wav", np.concatenate([half, silence, half, np.zeros(4800)]), 24000, subtype="PCM_16")
+    wrong = "wrong" in item["text"] or ("flaky" in item["text"] and first) or ("worsening" in item["text"] and not first)
     with open(said.parent / "spoken", "a") as f:
         f.write(f"{item['key']}|{retry_speed(item.get('speed', 1.0), attempt)}|{item.get('voice')}\\n")
     (said / item["key"]).write_text("Nothing like it." if wrong else item["text"])
@@ -53,6 +57,7 @@ for item in items:
 WHISPER = """
 import json, os, signal, sys
 from pathlib import Path
+import soundfile as sf
 state = Path(os.environ["STATE"])
 if os.environ.get("STOP") == "check":
     os.killpg(0, signal.SIGKILL)
@@ -63,7 +68,9 @@ for flag, wav in zip(sys.argv, sys.argv[1:]):
             f.write(key + "\\n")
         text = (state / "said" / key).read_text()
         words = text.split()
-        tokens = [{"text": f" {w}", "t_dtw": round(100 * i / len(words))} for i, w in enumerate(words, 1)]
+        pause = 200 if sf.info(wav).duration > 3 else 0
+        ends = [round(100 * i / len(words)) for i in range(1, len(words) + 1)]
+        tokens = [{"text": f" {w}", "t_dtw": end + (pause if end > 50 else 0)} for w, end in zip(words, ends)]
         Path(wav + ".json").write_text(json.dumps({"transcription": [{"text": f" {text}", "tokens": tokens}]}))
         print(f"output_json: saving output to '{wav}.json'", file=sys.stderr)
 """
@@ -157,6 +164,10 @@ class Project:
             command, cwd=self.repo, env={**self.env, **env}, capture_output=True, text=True, start_new_session=True, timeout=120
         )
 
+    def redo(self, match):
+        command = [sys.executable, "-m", "explainer.cli", "redo", str(self.voice.parent), match]
+        subprocess.run(command, cwd=self.repo, env=self.env, check=True, capture_output=True)
+
     def logged(self, name):
         path = self.state / name
         return path.read_text().split() if path.exists() else []
@@ -166,6 +177,10 @@ class Project:
         return sorted(
             index[p.name.split(".")[0]] for p in self.voice.glob("*.check.json") if (self.voice / f"{p.name.split('.')[0]}.wav").exists()
         )
+
+    def takes(self):
+        path = self.voice / "retakes.json"
+        return json.loads(path.read_text()) if path.exists() else {}
 
     def wavs(self):
         return {p.stem for p in self.voice.glob("*.wav")}
@@ -270,6 +285,92 @@ def test_lines_that_passed_an_older_check_are_checked_again(project):
     assert project.finished() == ["The first line."]
 
 
+REPORT = "right words but may not sound right:"
+GPU_VOICE = pytest.mark.parametrize("project", ["ssh", "local"], indirect=True, ids=["gpu-over-ssh", "gpu-on-this-machine"])
+LOCAL_GPU = pytest.mark.parametrize("project", ["local"], indirect=True)
+
+
+@GPU_VOICE
+def test_a_line_with_a_long_pause_gets_a_new_take(project):
+    project.write("The first line.", "This one is hesitant.")
+    run = project.narrate()
+    assert run.returncode == 0, run.stdout + run.stderr
+    assert "WARN" in run.stdout + run.stderr and "2.0 s" in run.stdout + run.stderr
+    assert project.takes() == {"This one is hesitant.": 1}
+    assert len(project.logged("checked")) == 3
+    assert REPORT not in run.stdout
+
+
+@LOCAL_GPU
+def test_a_line_that_still_sounds_wrong_after_the_last_try_is_kept_and_reported(project):
+    project.write("The first line.", "This one is paused.")
+    run = project.narrate()
+    assert run.returncode == 0, run.stdout + run.stderr
+    assert project.takes() == {"This one is paused.": 2}
+    assert project.finished().count("This one is paused.") == 3
+    report = run.stdout.split(REPORT)[1]
+    assert "This one is paused." in report and "2.0 s" in report and "make redo video=demo" in report
+    assert len(project.logged("checked")) == 4
+    assert (project.voice / "delivery.json").exists()
+    assert "all narration already cached" in project.narrate().stdout
+    assert not (project.voice / "delivery.json").exists()
+
+
+@LOCAL_GPU
+def test_new_takes_with_wrong_words_fall_back_to_the_take_with_the_right_words(project):
+    project.write("The first line.", "This one is worsening.")
+    run = project.narrate()
+    assert run.returncode == 0, run.stdout + run.stderr
+    assert project.takes() == {"This one is worsening.": 0}
+    assert "This one is worsening." in run.stdout.split(REPORT)[1]
+    assert "all narration already cached" in project.narrate().stdout
+
+
+@LOCAL_GPU
+def test_wrong_words_still_fail_next_to_a_line_that_only_sounds_wrong(project):
+    project.write("This one is paused.", "This one is worsening.", "This one is wrong.")
+    run = project.narrate(NARRATE_RETRIES="1")
+    assert run.returncode == 1
+    assert "after 2 tries" in run.stderr
+    assert project.takes() == {"This one is paused.": 1, "This one is worsening.": 0, "This one is wrong.": 1}
+    assert len(project.logged("checked")) == 6
+    report = run.stdout.split(REPORT)[1]
+    assert "This one is paused." in report and "This one is worsening." in report and "This one is wrong." not in report
+
+
+@KOKORO
+def test_a_kokoro_line_that_sounds_wrong_is_only_reported(project):
+    project.write("The first line.", "This one is paused.", "This one is flaky.")
+    run = project.narrate()
+    assert run.returncode == 0, run.stdout + run.stderr
+    assert project.finished() == ["The first line.", "This one is flaky.", "This one is paused."]
+    assert len(project.logged("checked")) == 4
+    report = run.stdout.split(REPORT)[1]
+    assert "This one is paused." in report and "punctuation" in report and "make redo" not in report
+
+
+@pytest.mark.parametrize("project", ["ssh"], indirect=True)
+def test_a_worker_that_does_not_check_delivery_yet_says_so_and_narration_goes_on(project):
+    old = project.host / "voice_kit" / "verify.py"
+    old.write_text(old.read_text().replace("write_delivery(", "(lambda *_: None)("))
+    project.write("This one is paused.")
+    run = project.narrate()
+    assert run.returncode == 0, run.stdout + run.stderr
+    assert "make deploy-gpu" in run.stdout + run.stderr
+    assert project.finished() == ["This one is paused."]
+
+
+@LOCAL_GPU
+def test_a_new_take_that_is_never_made_leaves_the_take_with_the_right_words(project):
+    project.write("This one is hesitant.")
+    run = project.narrate(STOP="retake")
+    assert run.returncode == 0 and "the GPU went away" in run.stderr, run.stdout + run.stderr
+    assert (project.repo / "output" / "demo" / "voiceover.wav").exists()
+    assert project.takes() == {"This one is hesitant.": 0}
+    assert "This one is hesitant." in run.stdout.split(REPORT)[1]
+    assert "all narration already cached" in project.narrate().stdout
+
+
 SSH_ONLY = pytest.mark.parametrize("project", ["ssh"], indirect=True)
 
 
@@ -350,3 +451,58 @@ def test_a_line_made_again_keeps_the_take_the_user_chose(project):
         write_clip(folder / "voice_kit", "s02", b"another sound")
     assert "1 line again" in project.narrate().stdout
     assert project.wavs() == before and json.loads(takes.read_text()) == {"The first line.": 3}
+
+
+@LOCAL_GPU
+def test_a_gpu_that_goes_away_still_stops_a_run_with_wrong_words(project):
+    project.write("This one is hesitant.", "This one is flaky.")
+    run = project.narrate(STOP="retake")
+    assert run.returncode != 0
+    assert project.takes() == {"This one is hesitant.": 0, "This one is flaky.": 1}
+
+
+@KOKORO
+def test_a_warning_from_a_run_that_failed_is_listed_again_until_a_run_succeeds(project):
+    project.write("This one is paused.", "Another one is paused.", "This one is wrong.")
+    assert project.narrate(NARRATE_RETRIES="0").returncode == 1
+    project.write("This one is paused.", "This one is right.")
+    run = project.narrate()
+    assert run.returncode == 0, run.stdout + run.stderr
+    report = run.stdout.split(REPORT)[1]
+    assert "This one is paused." in report and "Another one is paused." not in report
+    assert (project.voice / "delivery.json").exists()
+    assert REPORT not in project.narrate().stdout
+
+
+@LOCAL_GPU
+def test_a_redo_lists_the_other_warnings_again(project):
+    project.write("This one is paused.", "Another one is paused.")
+    assert project.narrate(NARRATE_RETRIES="0").returncode == 0
+    project.redo("This one")
+    said = project.narrate(NARRATE_RETRIES="0")
+    report = said.stdout.split(REPORT)[1]
+    assert said.returncode == 0 and "Another one is paused." in report
+    assert project.takes() == {"This one is paused.": 1}
+
+
+@LOCAL_GPU
+def test_a_redo_is_not_undone_by_a_run_that_stops_at_once(project):
+    project.write("This one is paused.", "This one is wrong.")
+    assert project.narrate(NARRATE_RETRIES="0").returncode == 1
+    project.redo("paused")
+    project.write("This one is paused.", "This one names QWXZ.")
+    assert project.narrate().returncode == 1
+    assert project.takes() == {"This one is paused.": 1}
+
+
+@KOKORO
+def test_rewording_one_line_lists_the_other_warning_again(project):
+    project.write("This one is paused.", "Another one is paused.")
+    assert project.narrate().returncode == 0
+    project.write("This one is right.", "Another one is paused.")
+    run = project.narrate()
+    report = run.stdout.split(REPORT)[1]
+    assert run.returncode == 0 and "Another one is paused." in report and "This one" not in report
+    assert (project.voice / "delivery.json").exists()
+    assert REPORT not in project.narrate().stdout
+    assert not (project.voice / "delivery.json").exists()

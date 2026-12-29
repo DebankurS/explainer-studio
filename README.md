@@ -41,7 +41,7 @@
 
 - 🎙️ **Narrates in your own voice.** A TTS model fine-tuned on a few minutes of your recordings, plus a commercially licensed alternative for published work.
 - 🧩 **Works with any visual style.** Build animations in Manim, React scenes in Remotion, or export a voice-over track with a timeline and subtitles for slides, screen recordings, web animation, or a video editor.
-- ✅ **Checks every line.** Each generated line is transcribed with Whisper and compared with the script before it's used. The two are compared word by word: a missing "not", a different number, or any word that sounds different or is missing fails the line. Different spellings of the same sound ("cache" and "cash") pass, and so does a missing "the", "a", "an", "of" or "and". A line that fails gets up to two more tries by itself: new takes with a GPU voice (F5 or Chatterbox), slightly different speeds with Kokoro. If it still fails, you see which words differ and what to do. **What it can't catch:** a mistake Whisper hides by writing the word it expected, a name that is said wrong but sounds close to right, and odd pauses, pace or noise. Listen to the result before you publish it. Only lines that passed are kept, and the final render stops and names any line without checked audio.
+- ✅ **Checks every line.** Each generated line is transcribed with Whisper and compared with the script before it's used. The two are compared word by word: a missing "not", a different number, or any word that sounds different or is missing fails the line. Different spellings of the same sound ("cache" and "cash") pass, and so does a missing "the", "a", "an", "of" or "and". A line that fails gets up to two more tries by itself: new takes with a GPU voice (F5 or Chatterbox), slightly different speeds with Kokoro. If it still fails, you see which words differ and what to do. A line with the right words is also checked for long pauses, a pace far from normal, a last word that is cut off, and sound after the last word. A GPU voice makes a new take of such a line; if that doesn't help, or with Kokoro, the audio is kept and the line is listed for you to listen to. **What it can't catch:** a mistake Whisper hides by writing the word it expected, a name that is said wrong but sounds close to right, odd emphasis, and noise behind the words. Listen to the result before you publish it. Only lines that passed are kept, and the final render stops and names any line without checked audio.
 - ⏱️ **Times itself.** In Manim, animations wait for the narration, so editing a sentence re-times the video.
 - 📈 **Grows with you.** Record more sessions and retrain; model versions never break existing videos. If a voice you use changes, `make narrate` makes the affected lines again and says why.
 
@@ -197,7 +197,7 @@ make new name=product_demo style=voiceover
 make voiceover video=product_demo
 ```
 
-Edit `.work/product_demo/script.md` (one paragraph per line), then `make voiceover` writes `voiceover.wav`, `timeline.json`, `subtitles.srt`, `captions.json`, `transcript.txt` and, if the script has `##` headings, `chapters.txt` to `output/product_demo/` and deletes `.work/product_demo/` (`keep=1` keeps it).
+Edit `.work/product_demo/script.md` (one paragraph per line), then `make voiceover` writes `voiceover.wav`, `timeline.json`, `subtitles.srt`, `captions.json`, `transcript.txt` and, if the script has `##` headings, `chapters.txt` to `output/product_demo/` and deletes `.work/product_demo/` (`keep=1` keeps it; it stays anyway while lines may not sound right).
 
 More on both, and on adding new styles: [`docs/STYLES.md`](docs/STYLES.md).
 
@@ -231,14 +231,14 @@ Two more engines, **Orpheus 3B** (LoRA fine-tuning) and **Dia 1.6B** (zero-shot 
 | `make draft video=<n> [from=12 to=15] [format=vertical]` | quick preview (Manim: 480p; Remotion: quarter size), of the whole video or only those narration lines, before or after narrating |
 | `make narrate video=<n>` | generate and verify narration (Manim) |
 | `make render video=<n> [format=vertical] [quality=4k] [where=remote] [keep=1]` | final render (Manim or Remotion) to `output/<n>.mp4`, 1920×1080 at 30 fps unless you ask for [vertical or 4K](docs/STYLES.md#vertical-and-4k), with its chapters, transcript and subtitles next to it, here or on the GPU host; then deletes `.work/<n>/` unless `keep=1` |
-| `make finish video="<n> <n>" [format=vertical] [quality=4k] [where=remote] [fresh=1] [keep=1]` | narrate, verify and render several videos in one go, with progress, timings and a log per video (`.work/<n>/finish.log`, kept when a video fails) |
+| `make finish video="<n> <n>" [format=vertical] [quality=4k] [where=remote] [fresh=1] [keep=1]` | narrate, verify and render several videos in one go, with progress, timings and a log per video (`.work/<n>/finish.log`, kept when a video fails); keeps `.work/<n>/` when lines may not sound right |
 | `make studio video=<n>` | live Remotion Studio preview, before or after narrating |
 | `make sheet video=<n> [every=5]` | contact sheets of the newest render or draft (in `.work/<n>/sheets/`, or a temporary folder once the working files are gone), plus its duration and audio |
 | `make migrate [video=<n>]` | move videos from the older `videos/` and `build/` folders into `.work/` and `output/`; narration that has no record of being checked is made again the next time you narrate |
 | `make redo video=<n> match="<phrase>"` | new take (new seed) of just the lines containing the phrase; both styles |
 | `make narrate video=<n> fresh=1` | regenerate every line |
 | `make names video=<n>` | list names in the script with no pronunciation entry, without narrating (the agent fills these in) |
-| `make voiceover video=<n> [publish=1] [keep=1]` | voice-over track, timeline with word times, subtitles, and word-level captions (a voice-over video's `.work/<n>/` is then deleted unless `keep=1`) |
+| `make voiceover video=<n> [publish=1] [keep=1]` | voice-over track, timeline with word times, subtitles, and word-level captions (a voice-over video's `.work/<n>/` is then deleted unless `keep=1` or lines may not sound right) |
 | `make session name=<n> [packs=… talk=…]` | new recording session script: mostly free-talk prompts plus short packs |
 | `make record session=<n> take=<id>` | record one take from your mic: live meter, then a quality check that blocks takes too noisy to clean (`check=1` checks an existing file) |
 | `make voice-process` | recording sessions → training clips; unchanged sessions are skipped (`fresh=1` rebuilds them all) |
@@ -280,7 +280,7 @@ package.json        npm workspace over .work/*, so Remotion videos share one nod
 tsconfig.json       lets Remotion, run from the repo root, compile each video's remotion.config.ts
 ```
 
-Each video's working files live in `.work/<n>/` only until its final render succeeds; then that folder is deleted and only `output/` remains, so changing a finished video means making it again. `keep=1` on `make render`, `make voiceover` or `make finish` keeps them; a failed render deletes nothing.
+Each video's working files live in `.work/<n>/` only until its final render succeeds; then that folder is deleted and only `output/` remains, so changing a finished video means making it again. `keep=1` on `make render`, `make voiceover` or `make finish` keeps them; a failed render deletes nothing. `make voiceover` and `make finish` also keep them when they list lines that may not sound right.
 
 Videos made with 0.7.x live in `videos/<n>/` and `build/<n>/`, and older ones kept everything (narration, `media/`, `out/`, `public/`, `node_modules/`) in `videos/<n>/`. Run `make migrate` once to move them into `.work/<n>/` and `output/`; it moves files, skips anything whose destination already exists, removes the emptied `videos/` and `build/`, and reinstalls the shared `node_modules/` for Remotion videos, moving each video's own copy to the Trash (macOS) or deleting it (elsewhere). Those versions kept no record of which lines passed the check, so the next `make narrate` or `make voiceover` generates the narration again, once.
 

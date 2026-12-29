@@ -23,11 +23,16 @@ VOICE="$BUILD/voice"
 PENDING="$VOICE/pending.json"
 RAW="$REPO/voice_kit/generated/${NAME}_raw"
 STAGED="$RAW/checked"
+DELIVERY="$VOICE/delivery.json"
 RETRIES="${NARRATE_RETRIES:-2}"
 PUBLISH=""
 [[ "$TARGET" == *.md && "${2:-}" == "--publish" ]] && PUBLISH="--publish"
 finish() {
   local rc=$?
+  if [[ -n "${NOTES_ARE_CURRENT:-}" && -f "$DELIVERY" ]]; then
+    uv run --project "$REPO" explainer keep-right-words "$VOICE" > /dev/null || true
+    uv run --project "$REPO" explainer delivery-report "$VOICE" $PUBLISH || true
+  fi
   rm -rf "$RAW" "$VOICE/made_by.json"
   local compute=""
   [[ -z "${ENGINE:-}" || "$ENGINE" == kokoro ]] || compute="${COMPUTE:-none}"
@@ -37,6 +42,11 @@ trap finish EXIT
 timings_begin
 json() { uv run --project "$REPO" python -c "import json,sys; d=json.load(open(sys.argv[1])); print($1)" "$PENDING"; }
 
+takes_from_gpu() {
+  "$REPO/scripts/compute.sh" run-pending "$PENDING" "$RAW" &&
+    FAILED="$("$REPO/scripts/compute.sh" check "$PENDING" "$RAW" "$STAGED" | tee /dev/stderr | tail -1)"
+}
+FAILED=""
 attempt=0
 while :; do
   export TIMINGS_ATTEMPT=$attempt
@@ -62,13 +72,20 @@ while :; do
     echo "every name has a pronunciation entry; nothing was narrated"
     exit 0
   fi
+  if [[ $attempt -eq 0 && -f "$PENDING" && -f "$DELIVERY" ]]; then
+    uv run --project "$REPO" explainer keep-current-notes "$VOICE" "$PENDING"
+  fi
+  NOTES_ARE_CURRENT=1
   if [[ $attempt -eq 0 && -f "$PENDING" ]]; then
     t=$(now)
     (cd "$REPO/voice_kit" && uv run --project "$REPO" python changed.py "$PENDING" "$VOICE" "$COMPUTE") || { rm -f "$PENDING"; exit 1; }
     stage_done compare "$t"
   fi
   if [[ ! -f "$PENDING" ]]; then
-    [[ $attempt -eq 0 ]] && echo "all narration already cached"
+    if [[ $attempt -eq 0 ]]; then
+      echo "all narration already cached"
+      rm -f "$DELIVERY"
+    fi
     break
   fi
   ENGINE="$(json "d[0]['engine']")"
@@ -92,11 +109,21 @@ while :; do
     stage_done verify "$t" "$COUNT"
   else
     echo "$COUNT lines to generate with $ENGINE"
-    "$REPO/scripts/compute.sh" run-pending "$PENDING" "$RAW"
-    FAILED="$("$REPO/scripts/compute.sh" check "$PENDING" "$RAW" "$STAGED" | tee /dev/stderr | tail -1)"
+    still_wrong="$FAILED"
+    if ! takes_from_gpu; then
+      [[ "$still_wrong" == "[]" ]] || exit 1
+      echo "couldn't make the new takes, so the ones with the right words are kept" >&2
+      uv run --project "$REPO" explainer keep-right-words "$VOICE" > /dev/null
+      rm -f "$PENDING"
+      break
+    fi
   fi
-  (cd "$REPO/voice_kit" && uv run --project "$REPO" python accept.py "$PENDING" "$STAGED" "$VOICE" "$FAILED")
-  if [[ "$FAILED" == "[]" ]]; then
+  RETAKE="$(cd "$REPO/voice_kit" && uv run --project "$REPO" python accept.py "$PENDING" "$STAGED" "$VOICE" "$FAILED")"
+  if [[ $attempt -ge $RETRIES ]]; then
+    RETAKE="[]"
+    FAILED="$(uv run --project "$REPO" explainer keep-right-words "$VOICE" "$PENDING" "$FAILED")"
+  fi
+  if [[ "$FAILED" == "[]" && "$RETAKE" == "[]" ]]; then
     rm "$PENDING"
     break
   fi
@@ -112,8 +139,8 @@ while :; do
   if [[ "$ENGINE" == "kokoro" ]]; then
     echo "trying the lines that failed again at a slightly different speed (try $attempt of $RETRIES)"
   else
-    echo "trying the lines that failed again with a new take (try $attempt of $RETRIES)"
-    uv run --project "$REPO" explainer retake-failed "$VOICE" "$PENDING" "$FAILED"
+    echo "trying the lines that failed or may not sound right again with a new take (try $attempt of $RETRIES)"
+    uv run --project "$REPO" explainer retake-failed "$VOICE" "$PENDING" "$FAILED" "$RETAKE"
   fi
 done
 t=$(now)

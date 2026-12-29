@@ -19,7 +19,7 @@ The voice pipeline doesn't care how the visuals are made. Every style produces n
 | `.work/<name>/` | hidden working files while you make a video: what you write (`baseline.md` and `narration.md` when an agent plans the video, `script.md`, the Manim scene `.py`, Remotion's `src/`, `package.json` and config) and what's generated along the way (narration in `voice/`, word timings, Manim's `media/`, drafts, contact sheets in `sheets/`, `finish.log`, `timings.jsonl`, Remotion's `public/`) | no |
 | `output/` | finished results only: `<name>.mp4` (or `.vertical.mp4`, `.4k.mp4`, `.vertical.4k.mp4`) with its `.chapters.txt`, `.transcript.txt` and `.srt`, or `<name>/` for a voice-over | no |
 
-A video's working files are temporary. When its final render succeeds (`make render`, `make voiceover` for a voice-over video, or `make finish`), `.work/<name>/` is deleted and only the result in `output/` remains, so changing a finished video means making it again. Add `keep=1` to keep the working files while you're still iterating; a failed render deletes nothing. Drafts, `make narrate`, `make studio` and a Remotion video's `make voiceover` never delete anything.
+A video's working files are temporary. When its final render succeeds (`make render`, `make voiceover` for a voice-over video, or `make finish`), `.work/<name>/` is deleted (unless `make voiceover` or `make finish` listed lines that may not sound right) and only the result in `output/` remains, so changing a finished video means making it again. Add `keep=1` to keep the working files while you're still iterating; a failed render deletes nothing. Drafts, `make narrate`, `make studio` and a Remotion video's `make voiceover` never delete anything.
 
 Narration in `.work/<name>/voice/` is the one expensive thing to regenerate. Remotion videos share one `node_modules/` at the repo root (an npm workspace over `.work/*`). Videos in the older `videos/` and `build/` folders move over with `make migrate`, which moves their files; narration from those versions has no record of being checked, so it's generated again the next time you narrate.
 
@@ -75,7 +75,7 @@ make new name=my_topic style=voiceover
 make voiceover video=my_topic
 ```
 
-`make new` scaffolds `.work/my_topic/script.md`; `make voiceover` writes everything into `output/my_topic/`, then deletes `.work/my_topic/` (`keep=1` keeps it).
+`make new` scaffolds `.work/my_topic/script.md`; `make voiceover` writes everything into `output/my_topic/`, then deletes `.work/my_topic/` (`keep=1` keeps it, and it stays while lines may not sound right).
 
 Script format (`script.md`):
 - Each paragraph is one narration line, and each line is one generated audio clip.
