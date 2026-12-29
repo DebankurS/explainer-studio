@@ -31,7 +31,7 @@ exit 0
 """
 WORKING = "35 %, 9000 MiB, 16311 MiB\nEpoch 3/300:  45%|####5     | 12/27 [00:05<00:06, 2.1update/s, loss=0.61, update=1234]\n"
 SAVED = "model_600.pt\nmodel_1200.pt\nmodel_last.pt\ntrained_300.pt\nrun-20260101T000000000000Z.json\n"
-NEW_VERSION = "choose a version that doesn't exist yet, then run: make train version=<version>"
+NEW_VERSION = "choose a version that doesn't exist yet, then run: explainer voice train <version>"
 WORKERS = ("ssh", "local", "kaggle")
 
 
@@ -94,7 +94,7 @@ def session(studio, recorded=(), takes=("part1", "part2", "freetalk_story")):
     folder = studio.kit / "sessions/02_general"
     folder.mkdir()
     lines = [f"Record as `{take}.wav` (take id `{take}`)." for take in takes]
-    (folder / "script.md").write_text("\n".join(["Record with `make record session=02_general take=<id>`.", *lines]))
+    (folder / "script.md").write_text("\n".join(["Record with `explainer voice record 02_general <id>`.", *lines]))
     for take in recorded:
         (folder / f"{take}.wav").write_bytes(b"")
     return folder
@@ -188,7 +188,7 @@ def test_training_updates_the_worker_before_it_starts(studio, backend):
     assert (code, studio.calls()) == (0, ["setup", "train v2 300"])
     assert (result["command"], result["details"]) == ("voice train", {"version": "v2", "epochs": 300})
     assert "training mine_v2 in background" in result["message"]
-    assert result["next"] == "make train-status version=v2"
+    assert result["next"] == "explainer voice status v2"
 
 
 def test_the_number_of_epochs_is_passed_on(studio):
@@ -258,13 +258,13 @@ def test_status_says_when_the_gpu_is_idle(studio):
 @pytest.mark.parametrize(
     ("backend", "said", "step"),
     [
-        ("ssh", WORKING + SAVED, "make train-status version=v2"),
-        ("ssh", "35 %, 9000 MiB, 16311 MiB\n" + SAVED, "make train-status version=v2"),
-        ("ssh", WORKING.replace("35 %", "0 %") + SAVED, 'make train-eval version=v2 ckpts="600 1200"'),
-        ("ssh", WORKING.replace("3/300", "300/300") + SAVED, "make train-status version=v2"),
-        ("local", WORKING.replace("3/300", "300/300").partition("\n")[2] + SAVED, 'make train-eval version=v2 ckpts="600 1200"'),
-        ("kaggle", 'me/x has status "KernelWorkerStatus.RUNNING"\n', "make train-status version=v2"),
-        ("kaggle", 'me/x has status "KernelWorkerStatus.COMPLETE"\n', "uv run explainer voice eval v2"),
+        ("ssh", WORKING + SAVED, "explainer voice status v2"),
+        ("ssh", "35 %, 9000 MiB, 16311 MiB\n" + SAVED, "explainer voice status v2"),
+        ("ssh", WORKING.replace("35 %", "0 %") + SAVED, "explainer voice eval v2 --checkpoints 600 1200"),
+        ("ssh", WORKING.replace("3/300", "300/300") + SAVED, "explainer voice status v2"),
+        ("local", WORKING.replace("3/300", "300/300").partition("\n")[2] + SAVED, "explainer voice eval v2 --checkpoints 600 1200"),
+        ("kaggle", 'me/x has status "KernelWorkerStatus.RUNNING"\n', "explainer voice status v2"),
+        ("kaggle", 'me/x has status "KernelWorkerStatus.COMPLETE"\n', "explainer voice eval v2"),
     ],
 )
 def test_the_next_step_after_a_status_can_be_run_as_it_is(studio, backend, said, step):
@@ -299,7 +299,7 @@ def test_status_on_kaggle_lists_the_runs(studio):
 
 def test_status_before_any_training(studio):
     code, result, _ = studio.run("voice", "status")
-    assert (code, result["reason"], result["next"]) == (1, "nothing_trained", "make train version=v2")
+    assert (code, result["reason"], result["next"]) == (1, "nothing_trained", "explainer voice train v2")
 
 
 @pytest.mark.parametrize("backend", WORKERS)
@@ -320,7 +320,7 @@ def test_eval_without_checkpoints_lists_them_and_scores_nothing(studio, backend)
     assert (code, studio.calls()) == (0, ["status v2"])
     assert result["details"] == {"version": "v2", "checkpoints": [600, 1200]}
     assert "Nothing was scored" in result["message"]
-    assert result["next"] == 'make train-eval version=v2 ckpts="600 1200"'
+    assert result["next"] == "explainer voice eval v2 --checkpoints 600 1200"
 
 
 def test_eval_on_kaggle_downloads_the_checkpoints_to_list_them(studio):
@@ -337,7 +337,7 @@ def test_eval_on_kaggle_downloads_the_checkpoints_to_list_them(studio):
 def test_eval_before_a_checkpoint_is_saved(studio):
     studio.answer("status", WORKING + "no checkpoints yet\n")
     code, result, _ = studio.run("voice", "eval", "v2")
-    assert (code, result["reason"], result["next"]) == (1, "no_checkpoints", "make train-status version=v2")
+    assert (code, result["reason"], result["next"]) == (1, "no_checkpoints", "explainer voice status v2")
 
 
 @pytest.mark.parametrize("backend", WORKERS)
@@ -516,7 +516,7 @@ def test_a_new_session_names_its_first_take(studio):
     text = script.read_text()
     assert "take id `part2`" in text and "take id `freetalk_story`" in text and "take id `freetalk_explain`" in text
     assert result["details"] == {"session": "03_x", "takes": ["part1", "part2", "freetalk_story", "freetalk_explain"]}
-    assert result["next"] == "make record session=03_x take=part1"
+    assert result["next"] == "explainer voice record 03_x part1"
 
 
 def test_talk_sets_the_number_of_prompts(studio):
@@ -547,13 +547,13 @@ def test_record_picks_the_first_take_not_recorded_yet(studio, person):
     code, result, _ = studio.run("voice", "record", "02_general")
     assert (code, json.loads((studio.kit / "args.json").read_text())) == (0, ["02_general", "part2"])
     assert result["details"]["take"] == "part2"
-    assert result["next"] == "make record session=02_general take=freetalk_story"
+    assert result["next"] == "explainer voice record 02_general freetalk_story"
 
 
 def test_after_the_last_take_the_next_step_is_to_process(studio, person):
     session(studio, recorded=["part1", "part2"])
     studio.script("record.py", KEEPS)
-    assert studio.run("voice", "record", "02_general")[1]["next"] == "make voice-process"
+    assert studio.run("voice", "record", "02_general")[1]["next"] == "explainer voice process"
 
 
 def test_a_named_take_and_a_new_microphone(studio, person):
@@ -566,7 +566,7 @@ def test_a_named_take_and_a_new_microphone(studio, person):
 def test_when_every_take_is_recorded_nothing_is_recorded(studio, person):
     session(studio, recorded=["part1", "part2", "freetalk_story"])
     code, result, _ = studio.run("voice", "record", "02_general")
-    assert (code, result["next"]) == (0, "make voice-process")
+    assert (code, result["next"]) == (0, "explainer voice process")
     assert "Every take" in result["message"]
 
 
@@ -574,7 +574,7 @@ def test_a_take_that_isnt_kept_is_a_failure(studio, person):
     session(studio)
     studio.script("record.py", RECORDER + "sys.exit(1)\n")
     code, result, _ = studio.run("voice", "record", "02_general")
-    assert (code, result["reason"], result["next"]) == (1, "not_recorded", "make record session=02_general take=part1")
+    assert (code, result["reason"], result["next"]) == (1, "not_recorded", "explainer voice record 02_general part1")
 
 
 @pytest.mark.parametrize("recorded", [(), ("part1",)])
@@ -596,7 +596,7 @@ def test_an_older_take_doesnt_count_as_a_new_one(studio, person):
 def test_recording_needs_a_person(studio):
     session(studio)
     code, result, _ = studio.run("voice", "record", "02_general")
-    assert (code, result["reason"], result["next"]) == (1, "needs_a_person", "make record session=02_general take=part1")
+    assert (code, result["reason"], result["next"]) == (1, "needs_a_person", "explainer voice record 02_general part1")
 
 
 @pytest.mark.parametrize(("name", "take", "reason"), [("09_x", "part1", "no_such_session"), ("02_general", "part9", "no_such_take")])
@@ -650,7 +650,7 @@ def test_check_works_in_a_folder_without_a_script(studio):
     folder.mkdir()
     spoken(folder / "part1.wav", 0.2)
     code, result, _ = studio.run("voice", "record", "02_general", "part1", "--check")
-    assert (code, result["next"]) == (0, "make voice-process")
+    assert (code, result["next"]) == (0, "explainer voice process")
 
 
 def test_a_check_that_cant_be_done_keeps_the_old_report(studio):
@@ -723,7 +723,7 @@ def test_process_with_nothing_recorded(studio):
     session(studio)
     code, result, _ = studio.run("voice", "process")
     assert code == 0 and "No clips" in result["message"] and "no sentence could be used" in result["message"]
-    assert result["next"] == "record a take, then run: make voice-process"
+    assert result["next"] == "record a take, then run: explainer voice process"
 
 
 def test_a_failed_process_is_a_failure(studio):

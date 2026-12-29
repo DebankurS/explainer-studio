@@ -64,7 +64,7 @@ def test_a_final_render_names_the_lines_without_checked_audio(render, tmp_path, 
     assert stop.value.code == 1
     err = capsys.readouterr().err
     assert "line 2: Second line." in err and "line 3: Third line." in err and "First line." not in err
-    assert "make narrate video=tests" in err
+    assert "explainer narrate tests" in err
     assert not (tmp_path / "tests" / "timeline.json").exists()
 
 

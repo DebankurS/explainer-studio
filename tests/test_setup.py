@@ -65,7 +65,7 @@ def test_a_fresh_copy_becomes_ready(computer):
     assert (computer.root / "config.env").read_text() == (ROOT / "config.example.env").read_text()
     assert all(computer.model(name).read_bytes() == MODEL for name in ("whisper", "kokoro", "kokoro-voices"))
     assert not (computer.root / "voice_kit/tools").exists()
-    assert "created config.env" in result.message
+    assert "created config.env" in result.message and result.next == "explainer new <name>"
 
 
 def test_a_second_run_downloads_nothing_and_keeps_the_settings(computer):
@@ -292,6 +292,7 @@ def test_the_shortcut_is_shown_and_never_stops_setup(computer, monkeypatch):
     for check in (False, True):
         result = setup.setup(check=check)
         assert "Shortcut: not ready" in result.message
+        assert result.ok and result.next == "uv run explainer new <name>"
         assert problem_with(result, "shortcut broke") == setup.problem("The shortcut broke", "typing just explainer", "run: something")
     assert setup.setup().ok
     assert calls[:2] == [(computer.root, "uv run explainer setup", False), (computer.root, "uv run explainer setup", True)]
@@ -330,14 +331,14 @@ def test_the_denoiser_of_an_unknown_system_is_a_problem(computer, monkeypatch):
 @pytest.mark.parametrize(("arguments", "options"), [([], ""), (["training=1"], " --training")])
 def test_make_models_calls_the_command(arguments, options):
     printed = subprocess.run(["make", "-n", "models", *arguments], cwd=ROOT, capture_output=True, text=True, check=True).stdout
-    assert printed.strip() == f"uv run explainer setup --models-only{options}"
+    assert printed.splitlines()[-1] == f"uv run explainer setup --models-only{options}"
 
 
 @pytest.mark.parametrize(
     ("options", "again"),
     [
-        ({"training": True, "models_only": True}, "make models training=1"),
-        ({"models_only": True}, "make models"),
+        ({"training": True, "models_only": True}, "uv run explainer setup --training"),
+        ({"models_only": True}, "uv run explainer setup"),
         ({"training": True}, "uv run explainer setup --training"),
     ],
 )

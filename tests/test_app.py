@@ -40,7 +40,7 @@ def sheet(monkeypatch):
 
 
 GOOD = Result(True, "sheet", "topic", message="Made 1 sheet.", files=["/tmp/sheet_01.png"], next="Look at it.")
-BAD = Result(False, "sheet", "topic", reason="no_video_file", message="Nothing yet.", next="make draft video=topic")
+BAD = Result(False, "sheet", "topic", reason="no_video_file", message="Nothing yet.", next="explainer draft topic")
 
 
 def test_help_starts_with_the_everyday_path(capsys):
@@ -87,7 +87,7 @@ def test_failure_exits_1_and_goes_to_standard_error(capsys, sheet):
     sheet(BAD)
     code, out, err = run(capsys, "sheet", "topic")
     assert (code, out) == (1, "")
-    assert "Nothing yet." in err and "Next: make draft video=topic" in err
+    assert "Nothing yet." in err and "Next: explainer draft topic" in err
 
 
 def test_text_shortens_paths_below_the_current_folder(capsys, sheet, tmp_path, monkeypatch):

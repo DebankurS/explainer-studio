@@ -2,163 +2,177 @@ SHELL := /bin/bash
 ifeq ($(shell command -v uv),)
 $(error uv is required: https://docs.astral.sh/uv/getting-started/installation/)
 endif
+EXPLAINER := $(if $(shell command -v explainer),explainer,uv run explainer)
+DEV = uv run python scripts/dev.py
+NOTICE = @printf '%s\n' '$(subst ','\'',make $@ is going away. Use: $(USE))' >&2
+NEED = @[ -n "$($(1))" ] || { echo "$(1)= is missing" >&2; exit 1; }
+VIDEO = $(or $(video),<name>)
 WORK = .work/$(video)
 IS_REMOTION = $(wildcard $(WORK)/package.json)
 IS_VOICEOVER = $(if $(IS_REMOTION),,$(wildcard $(WORK)/script.md))
 FINISHING = $(if $(IS_VOICEOVER), --finishing)
-NEED_WORK = @[ -d "$(WORK)" ] || { if [ -d videos/$(video) ]; then echo "videos/$(video) is in the old layout: run make migrate"; else echo "no such video: $(WORK)/ (a finished video keeps only its output; make it again, and render with keep=1 to keep the working files)"; fi; exit 1; }
+PUBLISH = $(if $(publish), --publish)
+FRESH = $(if $(fresh), --fresh)
 KEEP = $(if $(keep), --keep)
+LINES = $(from)$(if $(to),-$(to))
 CHECK_FORMAT = $(if $(fps),$(error fps=$(fps): every video is 30 fps; the choices are format=landscape|vertical and quality=1080|4k))$(if $(filter-out landscape vertical,$(format)),$(error format=$(format): expected landscape or vertical))$(if $(filter-out 1080 4k,$(quality)),$(error quality=$(quality): expected 1080 or 4k))$(if $(filter-out local remote,$(where)),$(error where=$(where): expected local or remote))
-RESULT_OPTIONS = $(CHECK_FORMAT)$(if $(format), --$(format))$(if $(filter 4k,$(quality)), --4k)$(if $(filter remote,$(where)), --remote)$(KEEP)
+SHAPE = $(if $(format), --$(format))
+RESULT_OPTIONS = $(CHECK_FORMAT)$(SHAPE)$(if $(filter 4k,$(quality)), --4k)$(if $(filter remote,$(where)), --remote)$(KEEP)
+EVALS = $(foreach option,model check effort set case runs grades,$(if $($(option)), --$(option) "$($(option))"))$(if $(filter command,$(origin confirm)),$(if $(filter 1,$(confirm)), --confirm))
 export PYTHONDONTWRITEBYTECODE := 1
-NEED_VERSION = @[ -n "$(version)" ] || { echo "usage: make $@ version=v2 ..."; exit 1; }
 
 .PHONY: help setup models new draft narrate names render voiceover studio sheet redo finish migrate session record deploy-gpu voice-process train train-status train-eval lint format check review-evals
 
+help: USE = $(EXPLAINER) --help
 help:
-	@echo "Setup"
-	@echo "  make setup                         install dependencies, create config.env"
-	@echo "  make models                        download Whisper + the Kokoro starter voice (add training=1 for voice-training tools)"
-	@echo "  make deploy-gpu                    set up / update the compute backend (COMPUTE in config.env)"
-	@echo "Videos (Manim style)"
-	@echo "  make new name=<name> [style=manim]  scaffold .work/<name>/<name>.py (without style=, asks which style)"
-	@echo "  make draft video=<name>            quick 480p preview (format=vertical: a vertical one)"
-	@echo "  make draft video=<name> from=12 to=15   only those narration lines, counting from 1 (to= defaults to from=); works for both styles"
-	@echo "  make narrate video=<name>          generate + verify narration with your configured voice"
-	@echo "  make render video=<name> [format=vertical] [quality=4k] [where=remote] [keep=1]   final render to output/<name>.mp4, 1920x1080 at 30 fps,"
-	@echo "                                     or to <name>.vertical.mp4, <name>.4k.mp4 or <name>.vertical.4k.mp4, here or on GPU_HOST (copied back),"
-	@echo "                                     with its .chapters.txt, .transcript.txt and .srt next to it,"
-	@echo "                                     then deletes the working files in .work/<name>/ (keep=1 keeps them)"
-	@echo "  make narrate video=<name> fresh=1  regenerate every line"
-	@echo "  make names video=<name>            list names with no pronunciation entry (any style; narrates nothing)"
-	@echo "  make redo video=<name> match=\"<phrase>\"   new take of the lines containing <phrase> (works for both styles)"
-	@echo "Videos (voice-over only, any visual style)"
-	@echo "  make new name=<name> style=voiceover"
-	@echo "  make voiceover video=<name> [keep=1]   output/<name>/: voiceover.wav + timeline.json (with word times) + subtitles.srt + captions.json"
-	@echo "                                     + chapters.txt (from ## headings) + transcript.txt,"
-	@echo "                                     then deletes the working files in .work/<name>/ (keep=1 keeps them)"
-	@echo "Videos (Remotion style: React visuals timed to the voice-over)"
-	@echo "  make new name=<name> style=remotion   Remotion project + script.md"
-	@echo "  make voiceover video=<name>        narration and timeline, written to .work/<name>/public/"
-	@echo "  make studio video=<name>           live preview (long-running)"
-	@echo "  make draft video=<name> | make render video=<name>   with the same options as Manim"
-	@echo "Batch"
-	@echo "  make finish video=\"<name> <name>\" [format=vertical] [quality=4k] [where=remote] [publish=1] [fresh=1] [keep=1]   narrate, verify and render each, with progress and a log per video"
-	@echo "Layout"
-	@echo "  make migrate [video=<name>]        move videos from videos/ and build/ into .work/ and output/ (their narration is made again the next time you narrate)"
-	@echo "Checking"
-	@echo "  make sheet video=<name> [every=5] [file=<mp4>]   contact sheets of the newest render, plus duration and audio"
-	@echo "Voice model (training runs on the compute backend)"
-	@echo "  make session name=02_general [packs=\"core numbers\"] [talk=4]   new recording session (mostly free talk)"
-	@echo "  make record session=02_general take=<id> [mic=change]   record one take with live meter + quality check (e.g. part1, freetalk_story)"
-	@echo "  make record session=02_general take=<id> check=1        check an existing take (e.g. one recorded in another app)"
-	@echo "  make voice-process [fresh=1]       recording sessions -> clips; unchanged sessions are skipped (fresh=1 rebuilds them all)"
-	@echo "  make train version=v2 [epochs=300] sync clips + start fine-tuning in the background"
-	@echo "  make train-status version=v2       GPU usage, latest update, saved checkpoints"
-	@echo "  make train-eval version=v2 ckpts=\"1800 2400 3000\" [refs=02_s02+02_s05]   export + score; samples copied to voice_kit/generated/eval/"
-	@echo "Code"
-	@echo "  make lint | make format | make check"
-	@echo "  make review-evals [set=\"tuning heldout security\"|all] [case=\"<id> <id>\"] [runs=1] [model=<id>] [check=<id>] [effort=<level>] [grades=<file>]"
-	@echo "                                     test the pull request reviewer: prints an estimate, and calls Claude only with confirm=1"
+	$(NOTICE)
+	@uv run explainer --help
 
+setup: USE = uv run explainer setup
 setup:
+	$(NOTICE)
 	uv sync
 	@[ -f config.env ] || { cp config.example.env config.env; echo "created config.env (starter voice: Kokoro, runs locally)"; }
-	@echo "next: make models"
+	@echo "next: uv run explainer setup"
 
+models: USE = uv run explainer setup
 models:
+	$(NOTICE)
 	uv run explainer setup --models-only$(if $(training), --training)
 
+deploy-gpu: USE = $(EXPLAINER) setup --gpu
 deploy-gpu:
+	$(NOTICE)
 	uv run explainer setup --gpu
 
+new: USE = $(EXPLAINER) new $(or $(name),<name>)$(if $(style), --style $(style))
 new:
-	@[ -n "$(name)" ] || { echo "usage: make new name=<name> [style=manim|remotion|voiceover]"; exit 1; }
+	$(NOTICE)
+	$(call NEED,name)
 	uv run explainer new "$(name)"$(if $(style), --style "$(style)")
 
+draft: USE = $(EXPLAINER) draft $(VIDEO)$(if $(from), --lines $(LINES))$(SHAPE)
 draft:
-	@[ -n "$(video)" ] || { echo "usage: make draft video=<name> [format=landscape|vertical] [from=<line>] [to=<line>]"; exit 1; }
-	$(NEED_WORK)
+	$(NOTICE)
+	$(call NEED,video)
 	$(if $(to),$(if $(from),,$(error to= needs from=: from=<line> drafts one line, from=<line> to=<line> a range)))
-	$(CHECK_FORMAT)$(if $(quality),@echo "note: quality=$(quality) only changes make render; drafts are always small",)
-	uv run explainer draft $(video) $(if $(from),--lines="$(from)$(if $(to),-$(to),)",) $(if $(format),--$(format),)
+	$(CHECK_FORMAT)$(if $(quality),@echo "note: quality=$(quality) only changes the final render; drafts are always small",)
+	uv run explainer draft $(video) $(if $(from),--lines="$(LINES)",)$(SHAPE)
 
+narrate: USE = $(EXPLAINER) narrate $(VIDEO)$(PUBLISH)$(FRESH)
 narrate:
-	@[ -n "$(video)" ] || { echo "usage: make narrate video=<name> [publish=1] [fresh=1]"; exit 1; }
-	$(NEED_WORK)
-	uv run explainer narrate $(video)$(if $(publish), --publish)$(if $(fresh), --fresh)
+	$(NOTICE)
+	$(call NEED,video)
+	uv run explainer narrate $(video)$(PUBLISH)$(FRESH)
 
+names: USE = $(EXPLAINER) narrate $(VIDEO) --names-only
 names:
-	@[ -n "$(video)" ] || { echo "usage: make names video=<name>"; exit 1; }
-	$(NEED_WORK)
+	$(NOTICE)
+	$(call NEED,video)
 	uv run explainer narrate $(video) --names-only
 
+render: USE = $(EXPLAINER) render $(VIDEO)$(RESULT_OPTIONS)
 render:
-	@[ -n "$(video)" ] || { echo "usage: make render video=<name> [format=landscape|vertical] [quality=1080|4k] [where=local|remote] [keep=1]"; exit 1; }
-	$(NEED_WORK)
+	$(NOTICE)
+	$(call NEED,video)
 	uv run explainer render $(video)$(RESULT_OPTIONS)
 
+studio: USE = $(EXPLAINER) draft $(VIDEO) --live
 studio:
-	@[ -n "$(video)" ] || { echo "usage: make studio video=<name>"; exit 1; }
-	$(NEED_WORK)
+	$(NOTICE)
+	$(call NEED,video)
 	uv run explainer draft $(video) --live
 
+sheet: USE = $(EXPLAINER) sheet $(VIDEO)
 sheet:
-	@[ -n "$(video)" ] || { echo "usage: make sheet video=<name> [every=5] [file=<mp4>]"; exit 1; }
+	$(NOTICE)
+	$(call NEED,video)
 	uv run explainer sheet $(video) --every $(or $(every),5)$(if $(file), --file "$(file)")
 
+NARRATE_AND_RENDER = $(EXPLAINER) narrate $(video)$(PUBLISH) --fresh, then $(EXPLAINER) render $(video)$(KEEP)
+FINISH_VOICEOVER = $(if $(fresh),$(NARRATE_AND_RENDER),$(EXPLAINER) finish $(video)$(PUBLISH)$(KEEP))
+voiceover: USE = $(if $(IS_VOICEOVER),$(FINISH_VOICEOVER),$(EXPLAINER) narrate $(VIDEO)$(PUBLISH)$(FRESH))
 voiceover:
-	@[ -n "$(video)" ] || { echo "usage: make voiceover video=<name> [publish=1] [keep=1]"; exit 1; }
-	$(NEED_WORK)
-	@[ -f $(WORK)/script.md ] || { echo "$(WORK) has no script.md: use make narrate video=$(video)"; exit 1; }
-	uv run explainer narrate $(video)$(if $(publish), --publish)$(if $(fresh), --fresh)$(FINISHING)
-	$(if $(IS_VOICEOVER),$(if $(keep),uv run explainer render $(video) --keep,@if [ -f $(WORK)/voice/delivery.json ]; then uv run explainer render $(video) --keep && echo "kept $(WORK)/, because some lines may not sound right; when you are happy with them, run make voiceover video=$(video) to finish and delete it"; else uv run explainer render $(video); fi))
+	$(NOTICE)
+	$(call NEED,video)
+	@[ ! -d "$(WORK)" ] || [ -f $(WORK)/script.md ] || { echo "$(WORK) has no script.md: use $(EXPLAINER) narrate $(video)" >&2; exit 1; }
+	uv run explainer narrate $(video)$(PUBLISH)$(FRESH)$(FINISHING)
+	$(if $(IS_VOICEOVER),$(if $(keep),uv run explainer render $(video) --keep,@if [ -f $(WORK)/voice/delivery.json ]; then uv run explainer render $(video) --keep && echo "kept $(WORK)/, because some lines may not sound right; when you are happy with them, run $(EXPLAINER) render $(video) to finish and delete it"; else uv run explainer render $(video); fi))
 
-voice-process:
-	uv run explainer voice process$(if $(fresh), --fresh)
-
-lint:
-	uv run ruff check .
-
-format:
-	uv run python -S -P scripts/dev.py format
-
-check:
-	uv run python -S -P scripts/dev.py check
-
-review-evals:
-	@uv run python -S -P scripts/dev.py review-evals $(foreach option,model check effort set case runs grades,$(if $($(option)),--$(option) "$($(option))",)) $(if $(filter command,$(origin confirm)),$(if $(filter 1,$(confirm)),--confirm,),)
-
-train:
-	$(NEED_VERSION)
-	uv run explainer voice train "$(version)"$(if $(epochs), --epochs "$(epochs)")
-
-train-status:
-	$(NEED_VERSION)
-	@uv run explainer voice status "$(version)"
-
-train-eval:
-	$(NEED_VERSION)
-	@[ -n "$(ckpts)" ] || { echo "usage: make train-eval version=$(version) ckpts=\"1800 2400 3000\""; exit 1; }
-	uv run explainer voice eval "$(version)" --checkpoints $(ckpts)$(if $(refs), --refs "$(refs)")
-
+NARRATE_EACH = $(foreach one,$(video),$(EXPLAINER) narrate $(one)$(PUBLISH) --fresh,) then
+finish: USE = $(if $(fresh),$(NARRATE_EACH) )$(EXPLAINER) finish $(VIDEO)$(if $(fresh),,$(PUBLISH))$(RESULT_OPTIONS)
 finish:
-	@[ -n "$(video)" ] || { echo "usage: make finish video=\"<name> <name> ...\" [format=landscape|vertical] [quality=1080|4k] [where=remote] [publish=1] [fresh=1] [keep=1]"; exit 1; }
-	uv run explainer finish $(video)$(RESULT_OPTIONS)$(if $(publish), --publish)$(if $(fresh), --fresh) --mixed
+	$(NOTICE)
+	$(call NEED,video)
+	uv run explainer finish $(video)$(RESULT_OPTIONS)$(PUBLISH)$(FRESH) --mixed
 
-migrate:
-	scripts/migrate.sh $(video)
-
+SAVE_VOICE = $(EXPLAINER) narrate $(VIDEO) --publish, then
+redo: USE = $(if $(publish),$(SAVE_VOICE) )$(EXPLAINER) redo $(VIDEO) "$(or $(match),<phrase>)"$(if $(IS_VOICEOVER),$(THEN_RENDER))
+redo: THEN_RENDER = , then $(EXPLAINER) render $(video) --keep
 redo:
-	@[ -n "$(video)" ] && [ -n "$(match)" ] || { echo "usage: make redo video=<name> match=\"<phrase>\" [publish=1]"; exit 1; }
-	$(NEED_WORK)
-	uv run explainer redo $(video) "$(match)"$(if $(publish), --publish)$(FINISHING)
+	$(NOTICE)
+	$(call NEED,video)
+	$(call NEED,match)
+	uv run explainer redo $(video) "$(match)"$(PUBLISH)$(FINISHING)
 	$(if $(IS_VOICEOVER),uv run explainer render $(video) --keep)
 
+session: USE = $(EXPLAINER) voice new $(or $(name),<name>)$(if $(packs), --packs $(packs))$(if $(talk), --talk $(talk))$(if $(prompts), --prompts $(prompts))
 session:
-	@[ -n "$(name)" ] || { echo "usage: make session name=02_general [packs=\"core conversational numbers\"] [talk=4] [prompts=\"story explain\"]"; exit 1; }
+	$(NOTICE)
+	$(call NEED,name)
 	uv run explainer voice new "$(name)"$(if $(packs), --packs "$(packs)")$(if $(talk), --talk $(talk))$(if $(prompts), --prompts "$(prompts)")
 
+record: USE = $(EXPLAINER) voice record $(or $(session),<session>) $(or $(take),<take>)$(if $(mic), --choose-mic)$(if $(check), --check)
 record:
-	@[ -n "$(session)" ] && [ -n "$(take)" ] || { echo "usage: make record session=<name> take=<id>   (ids are listed in the session's script.md)"; exit 1; }
+	$(NOTICE)
+	$(call NEED,session)
+	$(call NEED,take)
 	uv run explainer voice record "$(session)" "$(take)"$(if $(mic), --choose-mic)$(if $(check), --check)
+
+voice-process: USE = $(EXPLAINER) voice process$(FRESH)
+voice-process:
+	$(NOTICE)
+	uv run explainer voice process$(FRESH)
+
+train: USE = $(EXPLAINER) voice train $(or $(version),<version>)$(if $(epochs), --epochs $(epochs))
+train:
+	$(NOTICE)
+	$(call NEED,version)
+	uv run explainer voice train "$(version)"$(if $(epochs), --epochs "$(epochs)")
+
+train-status: USE = $(EXPLAINER) voice status $(or $(version),<version>)
+train-status:
+	$(NOTICE)
+	$(call NEED,version)
+	@uv run explainer voice status "$(version)"
+
+train-eval: USE = $(EXPLAINER) voice eval $(or $(version),<version>)$(if $(ckpts), --checkpoints $(ckpts))$(if $(refs), --refs $(refs))
+train-eval:
+	$(NOTICE)
+	$(call NEED,version)
+	$(call NEED,ckpts)
+	uv run explainer voice eval "$(version)" --checkpoints $(ckpts)$(if $(refs), --refs "$(refs)")
+
+migrate:
+	@echo "make migrate is going away without a replacement. It is only for videos made with version 0.7 or older." >&2
+	scripts/migrate.sh $(video)
+
+lint: USE = $(DEV) check
+lint:
+	$(NOTICE)
+	uv run ruff check .
+
+format: USE = $(DEV) format
+format:
+	$(NOTICE)
+	uv run python -S -P scripts/dev.py format
+
+check: USE = $(DEV) check
+check:
+	$(NOTICE)
+	uv run python -S -P scripts/dev.py check
+
+review-evals: USE = $(strip $(DEV) review-evals$(EVALS))
+review-evals:
+	$(NOTICE)
+	@uv run python -S -P scripts/dev.py review-evals$(EVALS)

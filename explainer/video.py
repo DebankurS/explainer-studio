@@ -22,12 +22,12 @@ SCENE = re.compile(r"^class (\w+)\([^)]*\bNarratedScene\b[^)]*\)", re.MULTILINE)
 def open_video(video):
     work = config.WORK / video
     if is_video_name(video) and not work.is_dir() and (config.ROOT / "videos" / video).is_dir():
-        raise Failed("old_layout", f"videos/{video} is in the old layout.", "make migrate, then run the command again")
+        raise Failed("old_layout", f"videos/{video} is in the old layout.", f"run: bash scripts/migrate.sh {video}, then run the command again")
     if not is_video_name(video) or not work.is_dir():
         raise Failed(
             "no_such_video",
             f"There are no working files for a video called {video!r}. A finished video keeps only its output.",
-            f"check the spelling, or start it: make new name={video or '<name>'}",
+            f"check the spelling, or start it: explainer new {video or '<name>'}",
         )
     if (work / "package.json").is_file():
         style = "remotion"
@@ -36,7 +36,7 @@ def open_video(video):
     elif (work / f"{video}.py").is_file():
         style = "manim"
     else:
-        raise Failed("not_started", f"{video} has no script or scene yet, only its plan.", f"make new name={video}")
+        raise Failed("not_started", f"{video} has no script or scene yet, only its plan.", f"explainer new {video}")
     try:
         saved_format(work)
         saved_voice(work)

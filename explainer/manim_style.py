@@ -117,7 +117,7 @@ class NarratedScene(Scene):
             lines = [{**line, "voice": voice} for line, voice in zip(self._narration_log, self._voices)]
             Path(os.environ[LINES_REPORT]).write_text(json.dumps(lines), encoding="utf-8")
         if self._unchecked:
-            narrate = f"Run make narrate video={self.voice_dir.parent.name}, then render again."
+            narrate = f"Run explainer narrate {self.voice_dir.parent.name}, then render again."
             print(f"{unchecked_text(self._unchecked)}\n{narrate}", file=sys.stderr)
             sys.exit(1)
         if self._drafted:

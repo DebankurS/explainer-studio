@@ -31,13 +31,13 @@ def python(script, *words):
 
 
 def record_command(session, take):
-    return f"make record session={session} take={take}"
+    return f"explainer voice record {session} {take}"
 
 
 def takes_of(session):
     script = kit() / "sessions" / session / "script.md"
     if not script.is_file():
-        raise Failed("no_such_session", f"There is no recording session called {session}.", f"make session name={session}")
+        raise Failed("no_such_session", f"There is no recording session called {session}.", f"explainer voice new {session}")
     return list(dict.fromkeys(TAKE.findall(script.read_text(encoding="utf-8"))))
 
 
@@ -54,9 +54,9 @@ def recorded_takes(session):
 
 def after_recording(session):
     if not (kit() / "sessions" / session / "script.md").is_file():
-        return "make voice-process"
+        return "explainer voice process"
     left = [take for take in takes_of(session) if not recorded(session, take)]
-    return record_command(session, left[0]) if left else "make voice-process"
+    return record_command(session, left[0]) if left else "explainer voice process"
 
 
 @reported("voice new")
@@ -102,7 +102,7 @@ def record(session, take=None, choose_mic=False, person=False):
     take = take or next((name for name in takes if not recorded(session, name)), None)
     if not take:
         message = f"Every take of {session} is recorded. To record one again, name it."
-        return Result(True, "voice record", message=message, next="make voice-process", details={"session": session, "take": None})
+        return Result(True, "voice record", message=message, next="explainer voice process", details={"session": session, "take": None})
     again = record_command(session, take)
     if not person:
         raise Failed("needs_a_person", f"Recording {take} needs a person at the keyboard, in a terminal.", again)
@@ -154,7 +154,7 @@ def process(fresh=False):
             True,
             "voice process",
             message="No clips were made: nothing is recorded yet, or no sentence could be used.",
-            next="record a take, then run: make voice-process",
+            next="record a take, then run: explainer voice process",
         )
     with open(manifest, encoding="utf-8", newline="") as f:
         rows = list(csv.DictReader(f))
@@ -200,13 +200,13 @@ def train(version, epochs=300):
         True,
         "voice train",
         message="\n".join([f"Training {version} has started. It goes on in the background.", after, last]),
-        next=f"make train-status version={version}",
+        next=f"explainer voice status {version}",
         details={"version": version, "epochs": epochs},
     )
 
 
 def eval_command(version, checkpoints):
-    return f'make train-eval version={version} ckpts="{" ".join(map(str, checkpoints[-3:]))}"'
+    return f"explainer voice eval {version} --checkpoints {' '.join(map(str, checkpoints[-3:]))}"
 
 
 def ask_worker(verb, *words):
@@ -219,7 +219,7 @@ def ask_worker(verb, *words):
 def newest_version():
     versions = ask_worker("versions").split()
     if not versions:
-        raise Failed("nothing_trained", "No voice has been trained on this GPU worker yet.", "make train version=v2")
+        raise Failed("nothing_trained", "No voice has been trained on this GPU worker yet.", "explainer voice train v2")
     return versions[0]
 
 
@@ -275,13 +275,13 @@ def finished(details):
 def status(version=None):
     kind = chosen_worker()
     version = version or newest_version()
-    following = f"make train-status version={version}"
+    following = f"explainer voice status {version}"
     if kind == "kaggle":
         runs = kaggle_runs(ask_worker("status", version))
         shown = [f"{version} on Kaggle:", *(f"  {run['run']}: {', '.join(list(run.values())[1:])}" for run in runs)]
         message = "\n".join(shown) if runs else f"{version} has no runs on Kaggle yet."
         if any(run["status"] == "complete" for run in runs):
-            following = f"uv run explainer voice eval {version}"
+            following = f"explainer voice eval {version}"
         return Result(True, "voice status", message=message, next=following, details={"version": version, "runs": runs})
     details = training_progress(version)
     if finished(details):
@@ -302,7 +302,7 @@ def saved_checkpoints(kind, version):
 def list_checkpoints(kind, version):
     saved = saved_checkpoints(kind, version)
     if not saved:
-        raise Failed("no_checkpoints", f"{version} has no saved checkpoints yet.", f"make train-status version={version}")
+        raise Failed("no_checkpoints", f"{version} has no saved checkpoints yet.", f"explainer voice status {version}")
     return Result(
         True,
         "voice eval",

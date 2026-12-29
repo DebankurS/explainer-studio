@@ -41,9 +41,6 @@ class Options:
     def typed(self):
         return [f"--{self.fmt}"] * bool(self.fmt) + ["--4k"] * (self.quality == "4k") + ["--remote"] * self.remote
 
-    def for_make(self):
-        return [f"format={self.fmt}"] * bool(self.fmt) + ["quality=4k"] * (self.quality == "4k") + ["where=remote"] * self.remote
-
 
 def no_pictures(voiceovers, options, alone):
     one = len(voiceovers) == 1
@@ -116,7 +113,7 @@ class Rendering:
                 " Nothing was rendered or deleted. Narrate first, then render again."
             )
             problems = [{"line": line["index"], "text": line["text"]} for line in missing]
-            raise Failed("lines_missing", message, f"make narrate video={self.video}", problems)
+            raise Failed("lines_missing", message, f"explainer narrate {self.video}", problems)
 
     def track(self, folder, fonts=False):
         voice = saved_voice(self.work) or VOICE_MINE
@@ -214,15 +211,15 @@ class Rendering:
 
     def others(self):
         found = other_outputs(self.video, self.fmt, self.options.quality, self.own_format)
-        return [f"  {name}: {command} keep=1" for name, command in found if not (config.OUTPUT / name).exists()]
+        return [f"  {name}: {command} --keep" for name, command in found if not (config.OUTPUT / name).exists()]
 
     def command(self):
-        return " ".join([f"make render video={self.video}", *self.options.for_make()])
+        return " ".join([f"explainer render {self.video}", *self.options.typed()])
 
     def result(self, command, keep, doubtful=False):
         what = "voice-over" if self.style == "voiceover" else f"{self.fmt} video, {self.sizes['size'].replace(',', 'x')} at {FPS} fps"
         said, folder = [f"{self.video} is finished: {what}, {self.seconds:.1f}s."], f".work/{self.video}/"
-        next_step = None if self.style == "voiceover" else f"make sheet video={self.video}"
+        next_step = None if self.style == "voiceover" else f"explainer sheet {self.video}"
         problem = None if keep or doubtful else delete_working_files(self.video, self.files[0], self.size)
         kept = bool(keep or doubtful or problem)
         if problem:
@@ -233,7 +230,7 @@ class Rendering:
         elif keep:
             said.append(f"The working files in {folder} were kept.")
         else:
-            said.append(f"The working files in {folder} were deleted. To keep them next time, add keep=1.")
+            said.append(f"The working files in {folder} were deleted. To keep them next time, add --keep.")
         others = self.others() if kept and self.style != "voiceover" else []
         if others:
             said += ["This video can also have:", *others]
@@ -338,7 +335,7 @@ def summary(results, options, flags):
         if not result.ok:
             problems.append({"video": result.video, "failed": result.message.splitlines()[0], "next": result.next})
         problems += [{"video": result.video, **problem} for problem in result.problems]
-    again = " ".join([f'make finish video="{" ".join(result.video for result in failed)}"', *options.for_make(), *flags])
+    again = " ".join(["explainer finish", *(result.video for result in failed), *options.typed(), *flags])
     return Result(
         not failed,
         "finish",
@@ -373,5 +370,5 @@ def finish(videos, publish=False, fmt=None, quality="1080", remote=False, keep=F
         announce(f"{tag}: {'done' if result.ok else 'FAILED'} ({minutes}m{seconds:02d}s so far)")
         if len(videos) > 1:
             print(result.as_text(), file=sys.stderr, flush=True)
-    flags = [f"{name}=1" for name, given in (("publish", publish), ("fresh", fresh), ("keep", keep)) if given]
+    flags = [f"--{name}" for name, given in (("publish", publish), ("fresh", fresh), ("keep", keep)) if given]
     return results[0] if len(results) == 1 else summary(results, options, flags)

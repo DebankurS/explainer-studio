@@ -56,7 +56,7 @@ def ask_worker(pending, compute):
     if compute == "ssh" and run.returncode == UNREACHABLE:
         return None, OFF
     if run.returncode == OLD_VERSION:
-        sys.exit("The GPU machine has an older version of this project. Run make deploy-gpu, then narrate again. Nothing was narrated.")
+        sys.exit("The GPU machine has an older version of this project. Run explainer setup --gpu, then narrate again. Nothing was narrated.")
     try:
         return json.loads(run.stdout.splitlines()[-1]), MISSING
     except (IndexError, ValueError):
@@ -68,7 +68,7 @@ def stop_if_worker_is_behind(here, there):
     if behind:
         sys.exit(
             f"Changed on this computer, but not yet where the GPU voices run: {listed(behind)}."
-            " Run make deploy-gpu, then narrate again. Nothing was narrated."
+            " Run explainer setup --gpu, then narrate again. Nothing was narrated."
         )
 
 

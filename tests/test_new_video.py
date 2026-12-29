@@ -113,7 +113,7 @@ def test_a_folder_with_other_files_is_refused(repo, new, style):
 def test_a_video_in_the_old_layout_is_refused(repo, new):
     (repo / "videos/topic").mkdir(parents=True)
     code, result = new()
-    assert (code, result["reason"], result["next"]) == (1, "old_layout", "make migrate")
+    assert (code, result["reason"], result["next"]) == (1, "old_layout", "bash scripts/migrate.sh topic")
     assert not (repo / ".work").exists()
 
 
@@ -144,7 +144,7 @@ def test_vertical_is_saved_with_the_video(repo, new, style):
     saved = repo / ".work/topic/video.json"
     assert json.loads(saved.read_text(encoding="utf-8")) == {"format": "vertical"}
     assert "format=" not in result["message"]
-    assert "make draft" not in result["message"]
+    assert "explainer draft" not in result["message"]
 
 
 def test_a_landscape_video_saves_no_shape(repo, new):
@@ -165,8 +165,8 @@ def test_it_ends_with_one_command(new, style, vertical):
     if style == "voiceover" and vertical:
         pytest.skip("a voice-over has no shape")
     _, result = new(style, *vertical)
-    command = "make voiceover video=topic" if style == "voiceover" else "make draft video=topic"
-    assert re.findall(r"make \w+ video=topic.*", result["next"]) == [command]
+    command = "explainer finish topic" if style == "voiceover" else "explainer draft topic"
+    assert re.findall(r"explainer \w+ topic.*", result["next"]) == [command]
 
 
 @pytest.mark.parametrize("missing", ["npm", "node"])

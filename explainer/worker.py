@@ -11,7 +11,7 @@ from explainer.result import Result
 from explainer.setup import find, worker
 
 NO_WORKER = "set GPU_HOST in config.env (or COMPUTE=local or COMPUTE=kaggle), then run the command again"
-TRAIN_NEXT = "choose a version that doesn't exist yet, then run: make train version=<version>"
+TRAIN_NEXT = "choose a version that doesn't exist yet, then run: explainer voice train <version>"
 CLEANUP_SECONDS = 10
 BAR = 30
 TRY_AGAIN = "correct what the text above names, then run the command again"

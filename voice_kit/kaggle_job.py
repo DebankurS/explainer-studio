@@ -42,7 +42,7 @@ def prepare_dataset(clips_dir, out_dir, slug):
     out_dir = Path(out_dir)
     manifest = clips_dir / "manifest.csv"
     if not manifest.exists():
-        sys.exit(f"{manifest} not found; run make voice-process first")
+        sys.exit(f"{manifest} not found; run explainer voice process first")
     rows, _ = training_clips(clips_dir)
     if out_dir.exists():
         shutil.rmtree(out_dir)
@@ -191,7 +191,7 @@ while trainer.poll() is None:
         trainer.terminate()
         trainer.wait()
         stopped = True
-        print(f"stopped after {{BUDGET_S / 3600:.1f}} h, right after a model_last.pt save; run make train again to resume", flush=True)
+        print(f"stopped after {{BUDGET_S / 3600:.1f}} h, right after a model_last.pt save; run explainer voice train again to resume", flush=True)
         break
 export_saved(final=True)
 finished = not stopped and trainer.returncode == 0

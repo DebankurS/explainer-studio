@@ -111,4 +111,4 @@ fi
 
 echo "migrated ${#names[@]} video(s) into .work/: $moved moved, $skipped skipped"
 [[ $skipped -eq 0 ]] || echo "skipped items are still in videos/<name>/ or build/<name>/; nothing was overwritten"
-echo "next: make narrate video=<name> (or make voiceover video=<name> keep=1); older narration has no record of being checked, so it is made again once"
+echo "next: explainer narrate <name>; older narration has no record of being checked, so it is made again once"

@@ -111,10 +111,10 @@ def test_a_name_cannot_leave_the_folders(repo, name):
 
 def test_failures_say_what_to_do(repo):
     missing = sheet("topic")
-    assert (missing.reason, missing.next) == ("no_such_video", "check the spelling, or start it: make new name=topic")
+    assert (missing.reason, missing.next) == ("no_such_video", "check the spelling, or start it: explainer new topic")
     (repo / ".work/topic").mkdir(parents=True)
     empty = sheet("topic")
-    assert (empty.reason, empty.next) == ("no_video_file", "make draft video=topic")
+    assert (empty.reason, empty.next) == ("no_video_file", "explainer draft topic")
     assert sheet("topic", file=repo / "gone.mp4").reason == "no_video_file"
     (repo / ".work/topic/script.md").write_text("A line.")
     assert sheet("topic").reason == "no_pictures"

@@ -189,7 +189,7 @@ def test_review_evals_calls_claude_only_when_confirmed(reviewer, confirmation, c
     done = reviewer.dev("review-evals", "--set", "tuning heldout", "--runs", "2", *confirmation, path=path)
     assert "2 reviews: 0 already finished, 2 to run" in done.stdout, done.stderr
     assert (reviewer.bin / "claude-was-called").exists() == called
-    assert ("nothing was started: add --confirm to start (confirm=1 with make)" in done.stdout) != called
+    assert ("nothing was started: add --confirm to start" in done.stdout) != called
 
 
 @needs_make

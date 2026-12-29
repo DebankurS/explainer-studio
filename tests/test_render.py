@@ -160,7 +160,7 @@ def test_keep_keeps_the_working_files(tmp_path, tools, style):
     assert before <= everything(work) and not list(work.glob("rendered-*"))
     record = json.loads((work / "timings.jsonl").read_text())
     assert (record["kind"], record["status"], record["compute"]) == ("render", 0, None)
-    assert ("topic.vertical.mp4: make render video=topic format=vertical keep=1" in result.message) == (style != "voiceover")
+    assert ("topic.vertical.mp4: explainer render topic --vertical --keep" in result.message) == (style != "voiceover")
 
 
 @pytest.mark.parametrize("style", STYLES)
@@ -171,7 +171,7 @@ def test_a_missing_line_stops_the_render_and_deletes_nothing(tmp_path, tools, st
     before = everything(work)
     result = render("topic")
     assert (result.ok, result.reason) == (False, "lines_missing")
-    assert result.problems == [{"line": 2, "text": LINES[1]}] and result.next == "make narrate video=topic"
+    assert result.problems == [{"line": 2, "text": LINES[1]}] and result.next == "explainer narrate topic"
     assert before <= everything(work) and earlier.read_bytes() == b"an earlier result"
     assert not [command for command in tools.calls if "manim" not in command]
 
@@ -361,7 +361,7 @@ def test_a_video_that_does_not_exist(tmp_path, tools, name):
 def test_a_video_in_the_old_layout(tmp_path, tools):
     (tmp_path / "videos/topic").mkdir(parents=True)
     result = render("topic")
-    assert result.reason == "old_layout" and "make migrate" in result.next
+    assert result.reason == "old_layout" and "scripts/migrate.sh topic" in result.next
 
 
 @pytest.fixture
@@ -487,7 +487,7 @@ def test_finish_goes_on_after_a_failure_and_reports_it(tmp_path, tools, narrator
     assert [problem["video"] for problem in result["problems"]] == ["two", "missing"]
     assert ("1 line still fails." if bad == "narration" else "Remotion couldn't render two") in result["problems"][0]["failed"]
     assert [video["ok"] for video in result["details"]["videos"]] == [True, False, False, True]
-    assert 'make finish video="two missing"' in result["next"]
+    assert "explainer finish two missing" in result["next"]
     assert "[4/4] three: done" in err and "[2/4] two: FAILED" in err
     assert not (tmp_path / ".work/one").exists() and not (tmp_path / ".work/three").exists()
     assert (tmp_path / ".work/two/script.md").exists()
@@ -500,7 +500,7 @@ def test_the_command_to_try_again_keeps_the_options(tmp_path, narrator, name):
     for video in ("one", "two"):
         start(tmp_path, "voiceover", video)
     narrator.bad = {"two"}
-    assert finish(["one", "two"], **{name: True}).next.endswith(f'make finish video="two" {name}=1')
+    assert finish(["one", "two"], **{name: True}).next.endswith(f"explainer finish two --{name}")
 
 
 def test_a_crash_does_not_stop_the_other_videos(tmp_path, narrator, monkeypatch):
@@ -557,7 +557,7 @@ def test_doubtful_lines_keep_the_working_files_until_a_render_of_its_own(tmp_pat
         result = finish(["topic"])
         assert result.ok and result.details["kept"] and work.exists()
         assert result.problems == [{"line": 2, "warning": "long pause", "text": LINES[1]}]
-        assert "may not sound right" in result.message and "make render video=topic" in result.next
+        assert "may not sound right" in result.message and "explainer render topic" in result.next
     assert delivery_path(work / "voice").exists() == (style != "manim")
     assert render("topic", keep=True).ok and work.exists()
     assert render("topic").ok and not work.exists()
@@ -660,7 +660,7 @@ def test_make_voiceover_keeps_the_files_while_a_line_may_not_sound_right(tmp_pat
     done = subprocess.run(["make", "-s", "voiceover", "video=x"], cwd=tmp_path, env=env, capture_output=True, text=True)
     assert done.returncode == 0, done.stderr
     assert done.stdout.splitlines()[1] == f"uv run explainer render x{' --keep' if warned else ''}"
-    assert ("run make voiceover video=x to finish and delete it" in done.stdout) == warned
+    assert ("render x to finish and delete it" in done.stdout) == warned
 
 
 @needs_make

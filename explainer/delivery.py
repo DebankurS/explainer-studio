@@ -149,11 +149,11 @@ def delivery_advice(voice_dir, name):
     if next(iter(noted.values()))["engine"] == "kokoro":
         advice = "reword it or change its punctuation, then narrate again: Kokoro says the same text the same way every time."
     else:
-        advice = f'give it a new take with make redo video={name} match="<words from the line>", or reword it.'
+        advice = f'give it a new take with explainer redo {name} "<words from the line>", or reword it.'
     return "\n".join(
         [
             f"{len(noted)} line{' has' if len(noted) == 1 else 's have'} the right words but may not sound right. The audio was kept, so you can go on.",
             f"If a line sounds wrong when you listen to it, {advice}",
-            f"Fixing a line needs the working files in .work/{name}/. The final render deletes them unless you add keep=1.",
+            f"Fixing a line needs the working files in .work/{name}/. The final render deletes them unless you add --keep.",
         ]
     )
