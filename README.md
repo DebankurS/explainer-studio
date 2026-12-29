@@ -217,7 +217,7 @@ explainer narrate gradient_descent
 explainer render gradient_descent
 ```
 
-1. **`new`** creates `.work/gradient_descent/`, the working folder. Its name starts with a dot, so file managers hide it; open it from your editor or a terminal. Without `--style`, it asks. For a video held upright, add `--vertical`.
+1. **`new`** creates `.work/gradient_descent/`, the working folder. Its name starts with a dot, so file managers hide it; open it from your editor or a terminal. Without `--style`, it asks. For a phone held upright, add `--vertical`; the result is then `output/gradient_descent.vertical.mp4`.
 2. **Write the video** in that folder. What you write depends on the style:
 
    | Style | You write | You get |

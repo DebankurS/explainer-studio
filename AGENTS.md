@@ -16,7 +16,7 @@ Work through these steps in order. Each 🔍 is a quality gate: a step is done o
    - 🔍 The user has said yes to a plain description of the whole video, and `.work/<topic>/baseline.md` is saved.
 2. **Write the script in a subagent,** never in the main thread, including rewrites after feedback. Give it the topic, any source files, and the instruction to follow [`docs/agents/script.md`](docs/agents/script.md); it writes `.work/<topic>/narration.md` and returns an outline. If you can't start subagents, tell the user and ask how to proceed. Rewording a single line later is yours.
    - 🔍 Show the user the outline next to the baseline, in plain words: where each gap and misconception is handled, and what gets only a recap. If they're available, wait for their yes before building visuals.
-3. **Start it.** `explainer new <topic> --style <style>`, with `--vertical` for a video held upright; the video remembers its shape. It keeps the baseline.
+3. **Start it.** `explainer new <topic> --style <style>`, with `--vertical` for a phone held upright; the video remembers its shape, and its result is `output/<topic>.vertical.mp4`. It keeps the baseline.
 
    | Style | You get | Use it for | How to build it |
    |---|---|---|---|
