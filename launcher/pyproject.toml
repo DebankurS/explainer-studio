@@ -1,0 +1,16 @@
+[project]
+name = "explainer-launcher"
+version = "1.0.0"
+description = "Runs explainer inside a copy of explainer-studio, with the versions in its lock file"
+requires-python = ">=3.13"
+dependencies = []
+
+[project.scripts]
+explainer = "explainer_launcher:main"
+
+[build-system]
+requires = ["uv_build>=0.9,<1"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-root = ""

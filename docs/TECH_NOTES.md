@@ -96,7 +96,8 @@ The package is installed editable through `[build-system]` hatchling in `pyproje
 | `explainer/new.py` | config, result, npm for Remotion | starts a video, for `make new` |
 | `explainer/draft.py` | voice core, formats, ranges, result, Manim or Node.js | previews, for `make draft` and `make studio` |
 | `explainer/sheet.py` | config, result, ffmpeg | contact sheets, for `make sheet` |
-| `explainer/setup.py` | config, result, `voice_kit/downloads.py`, voice core | the models, for `make models`; also creates `config.env`, and reports the tools with how to install each one, the voices and the GPU worker (from `scripts/compute.sh info`). A missing tool that only one style needs doesn't make it fail |
+| `explainer/setup.py` | config, result, shortcut, `voice_kit/downloads.py`, voice core | the models, for `make models`; also creates `config.env`, and reports the tools with how to install each one, the voices and the GPU worker (from `scripts/compute.sh info`). A missing tool that only one style needs doesn't make it fail |
+| `explainer/shortcut.py` | — | adds the `explainer` shortcut from `launcher/`, for `explainer setup` |
 | `explainer/worker.py` | config, result, setup, `scripts/compute.sh` | runs `scripts/compute.sh` and turns its exit code and output into a result, for `make deploy-gpu`; says which clips a worker's setup replaces |
 | `explainer/voice_model.py` | worker, the scripts in `voice_kit/` | recording, processing, training, status and scoring, for `make session`, `record`, `voice-process`, `train`, `train-status` and `train-eval`. It holds no training logic |
 | `explainer/cli.py` | voice core | the internal steps that the Makefile and scripts call, such as `explainer collect` and `explainer assemble` |
@@ -112,6 +113,17 @@ A line in `config.env` is `KEY=value`. The value can be in single or double quot
 - **Output:** exit code 0 is success, 1 is failure and 2 is wrong usage. `--json` prints the result as one object on standard output; anything the function prints goes to standard error. A tool it starts must not inherit standard output.
 - **Missing options:** `ask()` asks only when a person is at the keyboard and `--json` is absent. Otherwise it stops with `missing_option`.
 - **Hidden options:** options that only `make` passes, such as `--every` and `--file` of `sheet`, are accepted but left out of the help.
+
+### The shortcut (`explainer/shortcut.py`, `launcher/`)
+
+- **What it is:** `explainer setup` runs `uv tool install --editable ./launcher`. The launcher has no packages and runs the same function as `uv run --project <copy> explainer …`, so the lock file applies. Installing the whole project as a uv tool would ignore the lock file.
+- **Which copy:** the nearest folder above the current one that contains the launcher, otherwise the copy it was installed from. If setup never ran in the nearest one, the launcher stops, so a downloaded copy can't run its code. Setup keeps the list in `copies.json` in the tool's own folder (`uv tool dir`), where a copy can't add itself, and uninstalling the tool removes it. The installation is editable, so the launcher finds that copy from its own path, and moving the copy breaks the shortcut until setup runs again.
+- **Another `explainer`:** setup installs nothing when uv's tool folder or the `PATH` has a program of that name that isn't the shortcut. Programs in virtual environments don't count, because `uv run` puts the repo's own first.
+- **Setup through the shortcut:** the launcher sets `EXPLAINER_SHORTCUT`, and setup then leaves the shortcut as it is, because Windows can't replace a running program.
+- **Finding uv:** the launcher sets `NoDefaultCurrentDirectoryInExePath` for itself and what it starts. Without it, Windows would look for `uv` and other tools in the current folder first, and could start a stranger's file.
+- **The current folder can be anyone's,** so nothing may be loaded from it. The launcher starts Python with `-P` instead of naming `explainer`, because `uv run explainer` would run a zip file of that name in the current folder. `scripts/config.sh` uses `-P` too, and setup runs `scripts/compute.sh` in the repo.
+- **Problems with the shortcut never make setup fail;** `uv run explainer` works without it.
+- **Tests:** `tests/test_launcher.py` uses the real uv with temporary tool folders. CI runs it on Linux in the `check` job, and on macOS and Windows in the `launcher` job.
 
 ### GPU work and voices (`explainer/worker.py`, `explainer/voice_model.py`)
 
@@ -646,7 +658,7 @@ The pass marks are in `scripts/review/evals/thresholds.json`. They can only be m
 
 **Known limits:**
 
-- Anyone can start a review by opening a pull request, and each one uses the maintainer's Claude plan. So only 10 runs for other people's changes start by themselves in 24 hours (`OUTSIDE_LIMIT` in the workflow), counted together. After that, `wait` holds each one until the maintainer clicks.
+- Anyone can start a review by opening a pull request, and each one uses the maintainer's Claude plan. So only 10 runs for other people's changes start by themselves in 24 hours (`OUTSIDE_LIMIT` in the workflow), counted together. After that, `wait` holds each one until the maintainer clicks. Drafts and pull requests from bots get no review, so they don't count, apart from the moment before GitHub has recorded that. A run that failed or was cancelled still counts. If the count fails, no review starts, and if GitHub lists 1000 runs or more, the review waits for the click, because GitHub may have left some out.
 - Reopening a pull request, or opening another with the same commit, reviews that commit again, and the last result counts. Claude can miss a problem the second time, so don't merge only because a repeat review passed.
 - A contributor's own workflow can use the same concurrency group and cancel a review. The merge then stays blocked until the review is run again.
 - Pull requests from bots aren't reviewed, so running the check again doesn't help. Redo the change in your own pull request.
