@@ -304,8 +304,11 @@ This project's code is released under the **[MIT License](LICENSE)**: use, modif
 | DeepFilterNet | MIT / Apache-2.0 | ✅ |
 | Resemblyzer | Apache-2.0 | ✅ |
 | Manim | MIT | ✅ |
+| phonemizer 3.6.0, and eSpeak NG 1.52.0 (installed by `espeakng-loader`, itself MIT) | GPL-3.0-or-later | ✅ |
 | Bundled fonts: Inter, JetBrains Mono NL / TeX Gyre Heros, Pagella | SIL Open Font License / GUST Font License | ✅ |
 | Remotion (optional style) | Remotion Licence | ✅ free for individuals and companies of up to 3 people; bigger companies need a paid licence |
+
+phonemizer and eSpeak NG turn words into sounds: Kokoro uses them to speak, and the narration and training clip checks use them to compare what was said with the script. They are installed as dependencies and are not included in this repository, whose own code stays MIT. If you distribute a bundle that contains them, such as a Docker image or an installer, that bundle must meet the GPL terms.
 
 For monetised videos, use Kokoro or Chatterbox (set as `EXPLAINER_PUBLISH_VOICE`). Voice recordings, clips, and checkpoints are excluded by `.gitignore`; never publish them. They're personal biometric data.
 
