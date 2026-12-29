@@ -5,6 +5,7 @@ requires-python = ">=3.12,<3.13"
 dependencies = [
     "espeakng-loader>=0.2.4",
     "f5-tts>=1.2.0",
+    "kokoro-onnx>=0.6.1",
     "librosa>=1.0.1",
     "phonemizer>=3.6.0",
     "resemblyzer>=0.1.4",

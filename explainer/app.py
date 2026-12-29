@@ -176,7 +176,8 @@ def fitting(pattern, what):
 NAME = r"[A-Za-z0-9_][\w.-]*"
 session_name = fitting(NAME, "a name: use letters, digits, - and _")
 version_name = fitting(NAME, "a version, such as v2")
-clip_names = fitting(rf"{NAME}(\+{NAME})*", "a list of clips, such as 02_s02+02_s05")
+CLIPS = rf"{NAME}(\+{NAME})*"
+clip_names = fitting(CLIPS, "a list of clips, such as 02_s02+02_s05")
 
 
 def whole_number(text):
@@ -260,17 +261,45 @@ def run_voice_status(args):
     return status(args.version)
 
 
+VOICE_STRING = "|".join(
+    [
+        r"kokoro:[a-z]{2}_[a-z]+(:\d+(\.\d+)?)?",
+        rf"chatterbox:{CLIPS}",
+        rf"mine:{CLIPS}",
+        rf"mine:(base|ft(v\d+-)?\d+):{CLIPS}:(default|tuned)",
+    ]
+)
+voice_string = fitting(VOICE_STRING, "a voice, such as kokoro:af_heart or chatterbox:s02+s05")
+
+
 def voice_eval_options(parser):
     version_option(parser)
     parser.add_argument(
         "--checkpoints", nargs="+", type=whole_number, metavar="1800", help="the ones to score; without this, they are listed"
     )
     parser.add_argument("--refs", type=clip_names, metavar="02_s02+02_s05", help="the clips to imitate (default: s02+s05)")
+    parser.add_argument(
+        "--voices",
+        nargs="+",
+        type=voice_string,
+        metavar="kokoro:af_heart",
+        help="compare these voices on one scale, instead of checkpoints",
+    )
 
 
 def run_voice_eval(args):
     from explainer.voice_model import evaluate
 
+    if args.voices:
+        from explainer.voice_comparison import compare
+
+        if args.version or args.checkpoints or args.refs:
+            raise WrongUsage(
+                "voice eval",
+                "--voices doesn't go with a version or other options.",
+                f"explainer voice eval --voices {' '.join(args.voices)}",
+            )
+        return compare(args.voices)
     return evaluate(args.version or ask("Which version?", "<version>", args), args.checkpoints, args.refs)
 
 
@@ -306,7 +335,7 @@ VOICE = {
     "voice process": Command("turn recordings into checked clips", voice_process_options, run_voice_process, example=""),
     "voice train": Command("start training", voice_train_options, run_voice_train, example=" v2"),
     "voice status": Command("show how training is going", voice_status_options, run_voice_status, example=""),
-    "voice eval": Command("score checkpoints", voice_eval_options, run_voice_eval, example=" v2"),
+    "voice eval": Command("score checkpoints, or compare voices", voice_eval_options, run_voice_eval, example=" v2"),
 }
 COMMANDS = {**EVERYDAY, **OTHERS, **VOICE}
 

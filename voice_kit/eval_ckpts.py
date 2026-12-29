@@ -79,25 +79,28 @@ def checkpoints(only):
     return [(ZERO_SHOT, None)] + [(name, path) for name, path in found.items() if not only or name in only]
 
 
-def heldout_lines():
+def heldout_lines(refs):
     _, held = split(CLIPS)
     lines = [r for r in held if r["status"] == "OK"]
     if not lines:
         sys.exit(
             f"none of the sentences in heldout.txt have a verified recording in {CLIPS}; record some of them (they are in the core and numbers packs)"
         )
-    taken = sorted({r["id"] for r in held} & set(REF_IDS))
+    taken = sorted({r["id"] for r in held} & set(refs))
     if taken:
-        sys.exit(f"{', '.join(taken)} is held out for evaluation, so it can't be the reference; pick other clips with refs=")
+        sys.exit(f"{', '.join(taken)} is held out for evaluation, so it can't be the reference; pick other clips")
     return lines
 
 
-def seen_in_training(records, lines):
+def lines_trained_on(records, lines):
     trained = trained_texts(records)
-    if trained is None:
+    return None if trained is None else [r["id"] for r in lines if normalise(r["text"]) in trained]
+
+
+def seen_in_training(records, lines):
+    seen = lines_trained_on(records, lines)
+    if seen is None:
         print("warning: no complete run record for these checkpoints, so they may have been trained on the lines below, which favours them")
-        return None
-    seen = [r["id"] for r in lines if normalise(r["text"]) in trained]
     if seen:
         print(f"warning: these checkpoints were trained on {len(seen)} of these lines ({', '.join(seen)}), which favours them")
     return seen
@@ -148,7 +151,7 @@ def print_voice(name, voice, real_pitch, real_tone):
 
 
 def main():
-    lines = heldout_lines()
+    lines = heldout_lines(REF_IDS)
     voices = checkpoints(sys.argv[1:])
     records = load_records(CKPTS)
     seen = seen_in_training(records, lines)
