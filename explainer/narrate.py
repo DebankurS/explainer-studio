@@ -8,6 +8,7 @@ import soundfile as sf
 
 from explainer import config
 from explainer.checks import discard_record
+from explainer.delivery import delivery_advice, delivery_path, delivery_warnings, keep_right_words, written
 from explainer.formats import format_args, saved_format
 from explainer.line_match import differences
 from explainer.loudness import TARGET_LUFS, level_dir
@@ -82,11 +83,13 @@ def quiet_step(script, *words):
         encoding="utf-8",
         errors="replace",
     )
-    print(done.stdout, end="", flush=True)
-    *above, last = done.stderr.strip().splitlines() or [""]
-    print("\n".join(above if done.returncode else [*above, last]), end="\n" if last else "", flush=True)
+    warnings = done.stderr.strip().splitlines()
     if done.returncode:
-        raise Failed("not_narrated", last, "do what the message says, then run the command again")
+        print("\n".join([*done.stdout.splitlines(), *warnings[:-1]]), flush=True)
+        raise Failed("not_narrated", last_line(done.stderr), "do what the message says, then run the command again")
+    for warning in warnings:
+        print(warning, flush=True)
+    return done.stdout
 
 
 def gpu_step(verb, *words, env):
@@ -113,9 +116,8 @@ class Narration:
         self.pending = self.voice_dir / "pending.json"
         self.raw = KIT / "generated" / f"{video}_raw"
         self.staged = self.raw / "checked"
-        self.watch = Stopwatch()
         self.engine = self.compute = ""
-        self.generated, self.new, self.takes = False, set(), []
+        self.generated, self.new, self.takes, self.numbers = False, set(), [], {}
         self.command = f"make {'narrate' if self.style == 'manim' else 'voiceover'} video={video}"
 
     def lines(self):
@@ -174,7 +176,8 @@ class Narration:
         local = self.engine in LOCAL_ENGINES
         with self.watch.stage("compare"):
             self.compute = "" if local else self.reachable_worker()
-            quiet_step("changed.py", self.pending, self.voice_dir, self.compute, *(["fresh"] if self.fresh else []))
+            said = quiet_step("changed.py", self.pending, self.voice_dir, self.compute, *(["fresh"] if self.fresh else []))
+        print(said, end="", flush=True)
         todo = self.queued()
         if todo and not local:
             chosen_worker()
@@ -210,35 +213,37 @@ class Narration:
         with self.watch.stage("verify", count):
             return failed_keys(local_step("verify.py", self.pending, self.staged))
 
-    def wrong_lines(self, lines, items, failed):
-        numbers = {line["text"]: line["index"] for line in reversed(lines)}
+    def wrong_lines(self, items, failed):
         found = []
         for item in items:
             if item["key"] not in failed:
                 continue
-            text = item.get("line", item["text"])
+            text = written(item)
             transcript = whisper_path(self.staged / f"{item['key']}.wav")
             heard = parse_text(json.loads(transcript.read_text())) if transcript.exists() else ""
             for script, said in differences(text, heard, item.get("names")) or [("", "")]:
-                found.append({"line": numbers[text], "script": script or "nothing", "heard": said or "nothing", "text": text})
+                found.append({"line": self.numbers[text], "script": script or "nothing", "heard": said or "nothing", "text": text})
         return sorted(found, key=lambda problem: problem["line"])
 
     def narrate_all(self, lines, items):
         retries = int(os.environ.get("NARRATE_RETRIES") or 2)
         while items:
             failed = self.make(items)
-            wrong = self.wrong_lines(lines, items, failed)
-            quiet_step("accept.py", self.pending, self.staged, self.voice_dir, json.dumps(failed))
-            self.new |= {item.get("line", item["text"]) for item in items if item["key"] not in failed}
-            if not failed:
-                return
+            doubtful = json.loads(quiet_step("accept.py", self.pending, self.staged, self.voice_dir, json.dumps(failed)))
+            self.new |= {written(item) for item in items if item["key"] not in failed}
             if self.watch.attempt >= retries:
-                raise self.gave_up(failed, wrong)
+                failed, doubtful = keep_right_words(self.voice_dir, items, failed), []
+                if failed:
+                    raise self.gave_up(failed, self.wrong_lines(items, failed))
+            if not failed and not doubtful:
+                return
             self.watch.attempt += 1
-            how = "at a slightly different speed" if self.engine in LOCAL_ENGINES else "with a new take"
-            print(f"trying the lines that failed again {how} (try {self.watch.attempt} of {retries})", flush=True)
-            if self.engine not in LOCAL_ENGINES:
-                for text in retake_keys(self.voice_dir, items, set(failed)):
+            again = f"(try {self.watch.attempt} of {retries})"
+            if self.engine in LOCAL_ENGINES:
+                print(f"trying the lines that failed again at a slightly different speed {again}", flush=True)
+            else:
+                print(f"trying the lines that failed or may not sound right again with a new take {again}", flush=True)
+                for text in retake_keys(self.voice_dir, items, {*failed, *doubtful}):
                     print(f"new take: {text[:90]}")
             items = self.queue(lines)
 
@@ -266,8 +271,11 @@ class Narration:
         return [str(folder / name) for name in ("voiceover.wav", "timeline.json", "subtitles.srt", "captions.json")]
 
     def run(self, phrase=None):
+        self.watch = Stopwatch()
+        delivery_path(self.voice_dir).unlink(missing_ok=True)
         with self.watch.stage("collect"):
             lines = self.lines()
+        self.numbers = {line["text"]: line["index"] for line in reversed(lines)}
         self.check_voice(lines)
         self.check_names(lines)
         if self.voice and self.voice != saved_voice(self.work):
@@ -297,6 +305,8 @@ class Narration:
             return lines, self.build_track()
 
     def finish(self, status):
+        if delivery_path(self.voice_dir).exists():
+            keep_right_words(self.voice_dir)
         shutil.rmtree(self.raw, ignore_errors=True)
         for path in (self.pending, self.voice_dir / "made_by.json"):
             path.unlink(missing_ok=True)
@@ -323,29 +333,37 @@ class Narration:
             )
         return "\n".join(said)
 
+    def with_warnings(self, result):
+        warnings = delivery_warnings(self.voice_dir, self.numbers)
+        if warnings:
+            result.message += f"\n{delivery_advice(self.voice_dir, self.video)}"
+            result.problems += warnings
+        return result
+
     def details(self, lines):
         voices = sorted({line["voice"] for line in lines})
         return {"voices": voices, "lines": len(lines), "new": sum(line["text"] in self.new for line in lines)}
 
 
-def attempt(command, video, work):
-    try:
-        return work()
-    except Failed as error:
-        return Result(False, command, video, reason=error.reason, message=str(error), problems=error.problems, next=error.next_step)
+def stopped(command, video, error):
+    return Result(False, command, video, reason=error.reason, message=str(error), problems=error.problems, next=error.next_step)
 
 
 def speak(command, video, phrase=None, **options):
-    def work():
-        job, status = Narration(video, **options), 1
-        try:
-            lines, files = job.run(phrase)
-            status = 0
-        finally:
-            job.finish(status)
-        return Result(True, command, video, message=job.message(lines), files=files, next=job.next_step(), details=job.details(lines))
-
-    return attempt(command, video, work)
+    try:
+        job = Narration(video, **options)
+    except Failed as error:
+        return stopped(command, video, error)
+    status = 1
+    try:
+        lines, files = job.run(phrase)
+        status = 0
+        result = Result(True, command, video, message=job.message(lines), files=files, next=job.next_step(), details=job.details(lines))
+    except Failed as error:
+        result = stopped(command, video, error)
+    finally:
+        job.finish(status)
+    return job.with_warnings(result)
 
 
 def narrate(video, publish=False, fresh=False, finishing=False):
@@ -357,13 +375,10 @@ def redo(video, phrase, publish=False, finishing=False):
 
 
 def names_only(video):
-    def work():
+    try:
         job = Narration(video)
-        try:
-            job.check_names(job.lines())
-        finally:
-            job.pending.unlink(missing_ok=True)
-            job.watch.path.unlink()
-        return Result(True, "narrate", video, message="Every name has a pronunciation. Nothing was narrated.", next=job.command)
-
-    return attempt("narrate", video, work)
+        job.check_names(job.lines())
+        job.pending.unlink(missing_ok=True)
+    except Failed as error:
+        return stopped("narrate", video, error)
+    return Result(True, "narrate", video, message="Every name has a pronunciation. Nothing was narrated.", next=job.command)
