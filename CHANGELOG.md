@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.25.0 (2026-12-29)
+
+### Compare voices on one scale
+- `uv run explainer voice eval --voices <voice> <voice>...` compares any voices, such as an F5 checkpoint, Chatterbox and Kokoro, on the same sentences and prints one table (#114). Similarity and the new mel match run from 0 (other speakers) to 100 (your own recordings), next to pitch, tone, word check, speed and GPU memory.
+- F5 and Chatterbox read every sentence three times. Voices that differ by no more than their takes do are reported as ties. The scores only make a shortlist, and you choose by ear.
+- It needs a GPU worker over SSH or on this computer. Run `make deploy-gpu` once first, because it now also installs Kokoro there (about 350 MB).
+- `explainer voice eval <version>` and `make train-eval` work as before.
+
+### Short units in the narration check
+- A line that says "kilometres per hour" or "megabytes per second" passes the check when Whisper writes "km/h" or "MB/s". It was rejected before, so a correct line had to be reworded. A different unit, such as "Mb/s" for "megabytes per second", still fails.
+- The next `make voice-process` rebuilds every session, because the check is part of it.
+
 ## 0.24.0 (2026-12-29)
 
 ### Making a voice needs less setup and explains itself
