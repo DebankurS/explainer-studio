@@ -17,6 +17,8 @@ INTERNAL = (
     "assemble",
     "redo",
     "retake-failed",
+    "keep-right-words",
+    "delivery-report",
     "words",
     "level",
     "terms",

@@ -34,7 +34,7 @@ voice_kit/
   models/             ggml-large-v3-turbo.bin (Whisper)                  (download, git-ignored)
   tools/deep-filter   DeepFilterNet3 binary                              (download, git-ignored)
   process.py          sessions → clips (local machine)
-  verify.py           checks generated narration against its text with Whisper and records the lines that pass (where it was generated)
+  verify.py           checks generated narration against its text with Whisper and records the lines that pass; also warns about long pauses, odd pace and bad endings (where it was generated)
   accept.py           moves the lines that passed into the video's voice/ folder (local machine)
   transcribe.py       transcribes a narration batch once, caching <key>.whisper.json beside each wav (where it was generated)
   trim_leak.py        cuts the reference leak from the start of F5 output (where it was generated)

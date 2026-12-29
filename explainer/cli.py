@@ -8,6 +8,7 @@ from pathlib import Path
 import soundfile as sf
 
 from explainer.config import OUTPUT, ROOT, WORK
+from explainer.delivery import delivery_report, keep_right_words
 from explainer.formats import format_args, other_outputs, probe, size_problem
 from explainer.loudness import TARGET_LUFS, level_dir
 from explainer.publish import publish_video, publish_voiceover
@@ -122,10 +123,17 @@ def main(argv=None):
     p.add_argument("video_dir", type=Path, help=".work/<name>")
     p.add_argument("match", help="case-insensitive text that the lines to retake contain")
     p.add_argument("--publish", action="store_true", help="the video uses EXPLAINER_PUBLISH_VOICE")
-    p = sub.add_parser("retake-failed", help="give the lines that failed verification a new take (used by narrate.sh)")
+    p = sub.add_parser("retake-failed", help="give these lines a new take (used by narrate.sh)")
     p.add_argument("voice_dir", type=Path, help=".work/<name>/voice")
     p.add_argument("pending", type=Path, help="the batch's pending.json")
-    p.add_argument("keys", help="JSON list of failed line keys, as printed by verify.py")
+    p.add_argument("keys", nargs="+", help="JSON lists of line keys, as printed by verify.py and accept.py")
+    p = sub.add_parser("keep-right-words", help="go back to each line's take with the right words, and print the keys that have none")
+    p.add_argument("voice_dir", type=Path, help=".work/<name>/voice")
+    p.add_argument("pending", nargs="?", type=Path, help="the batch's pending.json")
+    p.add_argument("keys", nargs="?", default="[]", help="JSON list of failed line keys, as printed by verify.py")
+    p = sub.add_parser("delivery-report", help="list the lines whose words are right but may not sound right")
+    p.add_argument("voice_dir", type=Path, help=".work/<name>/voice")
+    p.add_argument("--publish", action="store_true", help="the video uses EXPLAINER_PUBLISH_VOICE")
     p = sub.add_parser("words", help="add Whisper word timings to every narrated line that lacks them")
     p.add_argument("voice_dir", type=Path, help=".work/<name>/voice")
     p = sub.add_parser("level", help=f"level every narrated line to {TARGET_LUFS:g} LUFS (gain and a true-peak limiter)")
@@ -171,8 +179,16 @@ def main(argv=None):
         return add_words(args.voice_dir)
     if args.command == "retake-failed":
         items = json.loads(args.pending.read_text())
-        for text in retake_keys(args.voice_dir, items, set(json.loads(args.keys))):
+        for text in retake_keys(args.voice_dir, items, {key for keys in args.keys for key in json.loads(keys)}):
             print(f"new take: {text[:90]}")
+        return 0
+    if args.command == "keep-right-words":
+        items = json.loads(args.pending.read_text()) if args.pending else []
+        print(json.dumps(keep_right_words(args.voice_dir, items, json.loads(args.keys))))
+        return 0
+    if args.command == "delivery-report":
+        if report_text := delivery_report(args.voice_dir, args.voice_dir.resolve().parent.name, args.publish):
+            print(report_text)
         return 0
     voice = VOICE_PUBLISH if args.publish else VOICE_MINE
 

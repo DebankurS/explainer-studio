@@ -23,12 +23,14 @@ VOICE="$BUILD/voice"
 PENDING="$VOICE/pending.json"
 RAW="$REPO/voice_kit/generated/${NAME}_raw"
 STAGED="$RAW/checked"
+DELIVERY="$VOICE/delivery.json"
 RETRIES="${NARRATE_RETRIES:-2}"
 PUBLISH=""
 [[ "$TARGET" == *.md && "${2:-}" == "--publish" ]] && PUBLISH="--publish"
 finish() {
   local rc=$?
-  rm -rf "$RAW"
+  [[ $rc -eq 0 || ! -f "$DELIVERY" ]] || uv run --project "$REPO" explainer keep-right-words "$VOICE" > /dev/null || true
+  rm -rf "$RAW" "$DELIVERY"
   local compute=""
   [[ -z "${ENGINE:-}" || "$ENGINE" == kokoro ]] || compute="${COMPUTE:-none}"
   [[ -n "${NAMES_ONLY:-}" ]] || timings_end "$NAME" narrate "$rc" "${ENGINE:-}" "$compute"
@@ -37,6 +39,7 @@ trap finish EXIT
 timings_begin
 json() { uv run --project "$REPO" python -c "import json,sys; d=json.load(open(sys.argv[1])); print($1)" "$PENDING"; }
 
+rm -f "$DELIVERY"
 attempt=0
 while :; do
   export TIMINGS_ATTEMPT=$attempt
@@ -88,8 +91,12 @@ while :; do
     "$REPO/scripts/compute.sh" run-pending "$PENDING" "$RAW"
     FAILED="$("$REPO/scripts/compute.sh" check "$PENDING" "$RAW" "$STAGED" | tee /dev/stderr | tail -1)"
   fi
-  (cd "$REPO/voice_kit" && uv run --project "$REPO" python accept.py "$PENDING" "$STAGED" "$VOICE" "$FAILED")
-  if [[ "$FAILED" == "[]" ]]; then
+  RETAKE="$(cd "$REPO/voice_kit" && uv run --project "$REPO" python accept.py "$PENDING" "$STAGED" "$VOICE" "$FAILED")"
+  if [[ $attempt -ge $RETRIES ]]; then
+    RETAKE="[]"
+    FAILED="$(uv run --project "$REPO" explainer keep-right-words "$VOICE" "$PENDING" "$FAILED")"
+  fi
+  if [[ "$FAILED" == "[]" && "$RETAKE" == "[]" ]]; then
     rm "$PENDING"
     break
   fi
@@ -99,14 +106,15 @@ while :; do
     echo "some lines still don't match the script$tried. Each one is shown above with the words that differ." >&2
     echo "What to do: reword those lines and narrate again. If only a name differs and you are sure the voice says it right, you can add it to explainer/pronunciations.json instead; names listed there are checked less strictly in every video." >&2
     echo "The audio of those lines was not saved. The other lines are done and will be reused." >&2
+    uv run --project "$REPO" explainer delivery-report "$VOICE" $PUBLISH
     exit 1
   fi
   attempt=$((attempt + 1))
   if [[ "$ENGINE" == "kokoro" ]]; then
     echo "trying the lines that failed again at a slightly different speed (try $attempt of $RETRIES)"
   else
-    echo "trying the lines that failed again with a new take (try $attempt of $RETRIES)"
-    uv run --project "$REPO" explainer retake-failed "$VOICE" "$PENDING" "$FAILED"
+    echo "trying the lines that failed or may not sound right again with a new take (try $attempt of $RETRIES)"
+    uv run --project "$REPO" explainer retake-failed "$VOICE" "$PENDING" "$FAILED" "$RETAKE"
   fi
 done
 t=$(now)
@@ -131,3 +139,4 @@ case "$TARGET" in
     fi
     ;;
 esac
+[[ ! -f "$DELIVERY" ]] || uv run --project "$REPO" explainer delivery-report "$VOICE" $PUBLISH
