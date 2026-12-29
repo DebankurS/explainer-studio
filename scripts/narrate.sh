@@ -29,8 +29,11 @@ PUBLISH=""
 [[ "$TARGET" == *.md && "${2:-}" == "--publish" ]] && PUBLISH="--publish"
 finish() {
   local rc=$?
-  [[ $rc -eq 0 || ! -f "$DELIVERY" ]] || uv run --project "$REPO" explainer keep-right-words "$VOICE" > /dev/null || true
-  rm -rf "$RAW" "$DELIVERY" "$VOICE/made_by.json"
+  if [[ -z "${NAMES_ONLY:-}" && -f "$DELIVERY" ]]; then
+    uv run --project "$REPO" explainer keep-right-words "$VOICE" > /dev/null || true
+    uv run --project "$REPO" explainer delivery-report "$VOICE" $PUBLISH || true
+  fi
+  rm -rf "$RAW" "$VOICE/made_by.json"
   local compute=""
   [[ -z "${ENGINE:-}" || "$ENGINE" == kokoro ]] || compute="${COMPUTE:-none}"
   [[ -n "${NAMES_ONLY:-}" ]] || timings_end "$NAME" narrate "$rc" "${ENGINE:-}" "$compute"
@@ -39,7 +42,7 @@ trap finish EXIT
 timings_begin
 json() { uv run --project "$REPO" python -c "import json,sys; d=json.load(open(sys.argv[1])); print($1)" "$PENDING"; }
 
-rm -f "$DELIVERY"
+[[ -n "${NAMES_ONLY:-}" ]] || rm -f "$DELIVERY"
 attempt=0
 while :; do
   export TIMINGS_ATTEMPT=$attempt
@@ -113,7 +116,6 @@ while :; do
     echo "some lines still don't match the script$tried. Each one is shown above with the words that differ." >&2
     echo "What to do: reword those lines and narrate again. If only a name differs and you are sure the voice says it right, you can add it to explainer/pronunciations.json instead; names listed there are checked less strictly in every video." >&2
     echo "The audio of those lines was not saved. The other lines are done and will be reused." >&2
-    uv run --project "$REPO" explainer delivery-report "$VOICE" $PUBLISH
     exit 1
   fi
   attempt=$((attempt + 1))
@@ -146,4 +148,3 @@ case "$TARGET" in
     fi
     ;;
 esac
-[[ ! -f "$DELIVERY" ]] || uv run --project "$REPO" explainer delivery-report "$VOICE" $PUBLISH

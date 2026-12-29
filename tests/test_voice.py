@@ -11,10 +11,13 @@ from explainer.voice import (
     assemble,
     captions,
     collect,
+    go_back_to_takes,
     line_key,
+    load_takes,
     parse_script,
     retake,
     retake_keys,
+    save_takes,
     spoken_text,
     srt_time,
     tts,
@@ -220,6 +223,13 @@ def test_retake_keys_uses_original_line(tmp_path):
     items = [{"key": "a", "text": "oh lah muh.", "line": "Ollama."}, {"key": "b", "text": "Other."}]
     assert retake_keys(tmp_path, items, ["a"]) == ["Ollama."]
     assert json.loads((tmp_path / "retakes.json").read_text()) == {"Ollama.": 1}
+
+
+def test_a_new_take_skips_the_takes_that_were_given_up(tmp_path):
+    save_takes(tmp_path, {"One.": 3, "Two.": 1})
+    go_back_to_takes(tmp_path, {"One.": 1, "Two.": 1})
+    assert load_takes(tmp_path) == {"One.": 1, "Two.": 1}
+    assert retake(tmp_path, ".", ["One.", "Two."]) == [("One.", 4), ("Two.", 2)]
 
 
 @pytest.mark.parametrize("t, text", [(0, "00:00:00,000"), (1.2345, "00:00:01,234"), (3725.5, "01:02:05,500"), (59.9996, "00:01:00,000")])

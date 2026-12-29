@@ -144,7 +144,7 @@ voiceover:
 	$(if $(fresh),rm -f $(WORK)/voice/*.check.json $(WORK)/voice/*.wav,)
 	scripts/narrate.sh $(WORK)/script.md $(if $(publish),--publish,)
 ifeq ($(IS_REMOTION),)
-	$(call CLEANUP)
+	$(if $(keep),$(call CLEANUP),@if [ -f $(WORK)/voice/delivery.json ]; then echo "kept $(WORK)/, because some lines may not sound right; when you are happy with them, run the same command again to finish and delete it"; else scripts/cleanup.sh $(video); fi)
 endif
 
 voice-process:

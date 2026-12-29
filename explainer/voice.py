@@ -170,23 +170,38 @@ def queue(voice_dir, key, text, voice, take):
         pending.write_text(json.dumps(items, indent=1))
 
 
+def skipped_takes(voice_dir):
+    path = Path(voice_dir) / "skipped.json"
+    return json.loads(path.read_text()) if path.exists() else {}
+
+
+def go_back_to_takes(voice_dir, earlier):
+    takes = load_takes(voice_dir)
+    skipped = {text: takes[text] for text, take in earlier.items() if takes.get(text, 0) > take}
+    if skipped:
+        (Path(voice_dir) / "skipped.json").write_text(json.dumps(skipped_takes(voice_dir) | skipped, indent=1, ensure_ascii=False))
+        save_takes(voice_dir, takes | {text: earlier[text] for text in skipped})
+
+
+def new_takes(voice_dir, texts):
+    takes, skipped = load_takes(voice_dir), skipped_takes(voice_dir)
+    for text in texts:
+        takes[text] = max(takes.get(text, 0), skipped.get(text, 0)) + 1
+    if texts:
+        save_takes(voice_dir, takes)
+    return takes
+
+
 def retake(voice_dir, match, lines):
     needle = match.lower()
     hits = [t for t in lines if needle in t.lower()]
-    takes = load_takes(voice_dir)
-    for text in hits:
-        takes[text] = takes.get(text, 0) + 1
-    if hits:
-        save_takes(voice_dir, takes)
+    takes = new_takes(voice_dir, hits)
     return [(t, takes[t]) for t in hits]
 
 
 def retake_keys(voice_dir, items, keys):
-    takes = load_takes(voice_dir)
     texts = [item.get("line", item["text"]) for item in items if item["key"] in keys]
-    for text in texts:
-        takes[text] = takes.get(text, 0) + 1
-    save_takes(voice_dir, takes)
+    new_takes(voice_dir, texts)
     return texts
 
 

@@ -5,7 +5,7 @@ from pathlib import Path
 import numpy as np
 import soundfile as sf
 
-from explainer.voice import load_takes, save_takes
+from explainer.voice import go_back_to_takes, load_takes
 from explainer.words import align, cached_whisper, heard_words, parse_words
 
 FRAME = 0.01
@@ -105,15 +105,16 @@ def note_delivery(items, staged, voice_dir, passed):
             noted.pop(written(item), None)
         if item["key"] in found:
             noted[written(item)] = {"take": takes.get(written(item), 0), "engine": item["engine"], "problems": found[item["key"]]}
-    write_delivery(voice_dir, noted)
+    if noted:
+        write_delivery(voice_dir, noted)
+    else:
+        delivery_path(voice_dir).unlink(missing_ok=True)
     return [item["key"] for item in items if item["key"] in found and item["engine"] != "kokoro"]
 
 
 def keep_right_words(voice_dir, items=(), failed=()):
-    noted, takes = read_delivery(voice_dir), load_takes(voice_dir)
-    newer = {line: note["take"] for line, note in noted.items() if takes.get(line, 0) != note["take"]}
-    if newer:
-        save_takes(voice_dir, takes | newer)
+    noted = read_delivery(voice_dir)
+    go_back_to_takes(voice_dir, {line: note["take"] for line, note in noted.items()})
     return [item["key"] for item in items if item["key"] in failed and written(item) not in noted]
 
 
@@ -133,6 +134,6 @@ def delivery_report(voice_dir, name, publish=False):
             f"{len(noted)} line{' has' if len(noted) == 1 else 's have'} the right words but may not sound right:",
             *lines,
             f"The audio was kept, so you can go on. If a line sounds wrong when you listen to it, {advice}",
-            f"Fixing a line needs the working files in .work/{name}/, which are deleted at the end unless you add keep=1.",
+            f"Fixing a line needs the working files in .work/{name}/. The final render deletes them unless you add keep=1.",
         ]
     )

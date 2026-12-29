@@ -239,10 +239,12 @@ A line in `config.env` is `KEY=value`. The value can be in single or double quot
 
 ### `delivery.json` (lines that may not sound right)
 
-Two short-lived files with this name, both separate from the check records, so audio without a delivery result stays valid:
+Two files with this name, both separate from the check records, so audio without a delivery result stays valid:
 
 - **In the batch's checked folder,** `verify.py` writes `{key: [what was measured]}` for the lines with the right words but a delivery problem, and `{}` when there are none. If the file is missing, the GPU worker runs older code: narration goes on and says to run `make deploy-gpu`.
-- **In `voice/`,** only while `narrate.sh` runs, `accept.py` keeps `{line: {take, engine, problems}}`: the latest take of each such line that has the right words. The retakes, the fallback and the report at the end use it.
+- **In `voice/`,** `accept.py` keeps `{line: {take, engine, problems}}`: the latest take of each such line that has the right words. The retakes, the fallback and the report at the end use it. It exists only when the last run warned about a line; the next run starts by deleting it. While it exists, `make voiceover` and `make finish` keep the working files, so the lines can still be fixed.
+
+`voice/skipped.json` (`{line: take}`) holds the highest take given up because its words were wrong, so the next new take is a take nobody has heard.
 
 ### `pending.json` (narration batch)
 
@@ -457,7 +459,7 @@ To see what the check catches, faults were added to 30 real lines of each GPU vo
 
 A repeat is mostly missed because Whisper counts it as part of the last word. A cut is missed when the word had already faded, where little is lost. No faults were made for pace: its range is simply set outside everything measured.
 
-**What a warning does.** `verify.py` prints a `WARN` line with the measured values and still records the line as checked. With F5 and Chatterbox, `narrate.sh` gives it a new take together with the lines that failed, within `NARRATE_RETRIES`. After the last try the latest take with the right words is kept, even if a later take had wrong words. The same happens when a run stops early, for example because the GPU can't be reached. With Kokoro nothing is retried. The lines still warned about are listed at the end of the run, and the run succeeds. Lines that were already in `voice/` aren't measured again.
+**What a warning does.** `verify.py` prints a `WARN` line with the measured values and still records the line as checked. With F5 and Chatterbox, `narrate.sh` gives it a new take together with the lines that failed, within `NARRATE_RETRIES`. After the last try the latest take with the right words is kept, even if a later take had wrong words. The same happens when a run stops early, for example because the GPU can't be reached. With Kokoro nothing is retried. The lines still warned about are listed at the end of the run, which succeeds. Lines that were already in `voice/` aren't measured again.
 
 ## 6. Fine-tuning
 

@@ -307,7 +307,9 @@ def test_a_line_that_still_sounds_wrong_after_the_last_try_is_kept_and_reported(
     report = run.stdout.split(REPORT)[1]
     assert "This one is paused." in report and "2.0 s" in report and "make redo video=demo" in report
     assert len(project.logged("checked")) == 4
+    assert (project.voice / "delivery.json").exists()
     assert "all narration already cached" in project.narrate().stdout
+    assert not (project.voice / "delivery.json").exists()
 
 
 @LOCAL_GPU
@@ -360,6 +362,7 @@ def test_a_new_take_that_is_never_made_leaves_the_take_with_the_right_words(proj
     run = project.narrate(STOP="retake")
     assert run.returncode != 0 and "the GPU went away" in run.stderr
     assert project.takes() == {"This one is hesitant.": 0}
+    assert "This one is hesitant." in run.stdout.split(REPORT)[1]
     assert "all narration already cached" in project.narrate().stdout
 
 

@@ -37,8 +37,13 @@ for n in "$@"; do
     echo "=== $tag: done in $(elapsed $V0), voice-over only (total $(elapsed $T0)) ==="
     continue
   fi
+  keep="${KEEP:-}"
+  if [[ -z "$keep" && -f "$work/voice/delivery.json" ]]; then
+    keep=1
+    echo "keeping $work/, because some lines may not sound right (listed above); make render video=$n deletes it when you are happy"
+  fi
   echo "=== $tag: narration done in $(elapsed $V0); rendering${WHERE:+ ($WHERE)} ==="
-  if make render video="$n" ${FORMAT:+format=$FORMAT} ${QUALITY:+quality=$QUALITY} ${KEEP:+keep=1} ${WHERE:+where=$WHERE} 2>&1 | tee -a "$log"; then
+  if make render video="$n" ${FORMAT:+format=$FORMAT} ${QUALITY:+quality=$QUALITY} ${keep:+keep=1} ${WHERE:+where=$WHERE} 2>&1 | tee -a "$log"; then
     echo "=== $tag: done in $(elapsed $V0) (total $(elapsed $T0)) ==="
   else
     echo "=== $tag: RENDER FAILED (log: $log) ==="
