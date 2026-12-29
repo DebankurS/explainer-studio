@@ -5,7 +5,7 @@ import re
 from explainer.formats import FPS
 
 DRAFT_LINES = "EXPLAINER_DRAFT_LINES"
-DRAFT_REPORT = "EXPLAINER_DRAFT_REPORT"
+LINES_REPORT = "EXPLAINER_LINES_REPORT"
 
 
 def line_range(text):

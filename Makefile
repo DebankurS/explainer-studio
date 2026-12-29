@@ -9,6 +9,9 @@ SCENE_FILE = $(WORK)/$(video).py
 SCENE_CLASS = $(shell sed -n 's/^class \([A-Za-z0-9_]*\)(NarratedScene).*/\1/p' $(SCENE_FILE) 2>/dev/null | head -1)
 COMPUTE_SH = scripts/compute.sh
 IS_REMOTION = $(wildcard $(WORK)/package.json)
+IS_VOICEOVER = $(if $(IS_REMOTION),,$(wildcard $(WORK)/script.md))
+FINISHING = $(if $(IS_VOICEOVER), --finishing)
+ASSEMBLE = uv run explainer assemble $(WORK)/script.md
 MEDIA_DIR = --media_dir media
 REMOTION_ENTRY = $(WORK)/src/index.ts
 REMOTION_FLAGS = --config=$(WORK)/remotion.config.ts --public-dir=$(WORK)/public
@@ -94,16 +97,15 @@ draft:
 	uv run explainer draft $(video) $(if $(from),--lines="$(from)$(if $(to),-$(to),)",) $(if $(format),--$(format),)
 
 narrate:
-	@[ -n "$(video)" ] || { echo "usage: make narrate video=<name>"; exit 1; }
+	@[ -n "$(video)" ] || { echo "usage: make narrate video=<name> [publish=1] [fresh=1]"; exit 1; }
 	$(NEED_WORK)
 	@[ -z "$(IS_REMOTION)$(wildcard $(WORK)/script.md)" ] || { echo "$(WORK) is narrated from script.md: use make voiceover video=$(video)"; exit 1; }
-	$(if $(fresh),rm -f $(WORK)/voice/*.check.json $(WORK)/voice/*.wav,)
-	scripts/narrate.sh $(SCENE_FILE) $(SCENE_CLASS)
+	uv run explainer narrate $(video)$(if $(publish), --publish)$(if $(fresh), --fresh)
 
 names:
 	@[ -n "$(video)" ] || { echo "usage: make names video=<name>"; exit 1; }
 	$(NEED_WORK)
-	NAMES_ONLY=1 scripts/narrate.sh $(if $(or $(IS_REMOTION),$(wildcard $(WORK)/script.md)),$(WORK)/script.md,$(SCENE_FILE) $(SCENE_CLASS))
+	uv run explainer narrate $(video) --names-only
 
 render:
 	@[ -n "$(video)" ] || { echo "usage: make render video=<name> [format=landscape|vertical] [quality=1080|4k] [where=local|remote] [keep=1]"; exit 1; }
@@ -141,9 +143,10 @@ sheet:
 voiceover:
 	@[ -n "$(video)" ] || { echo "usage: make voiceover video=<name> [publish=1] [keep=1]"; exit 1; }
 	$(NEED_WORK)
-	$(if $(fresh),rm -f $(WORK)/voice/*.check.json $(WORK)/voice/*.wav,)
-	scripts/narrate.sh $(WORK)/script.md $(if $(publish),--publish,)
-ifeq ($(IS_REMOTION),)
+	@[ -f $(WORK)/script.md ] || { echo "$(WORK) has no script.md: use make narrate video=$(video)"; exit 1; }
+	uv run explainer narrate $(video)$(if $(publish), --publish)$(if $(fresh), --fresh)$(FINISHING)
+ifneq ($(IS_VOICEOVER),)
+	$(ASSEMBLE)
 	$(call CLEANUP)
 endif
 
@@ -185,15 +188,8 @@ migrate:
 redo:
 	@[ -n "$(video)" ] && [ -n "$(match)" ] || { echo "usage: make redo video=<name> match=\"<phrase>\" [publish=1]"; exit 1; }
 	$(NEED_WORK)
-	@if [ -f $(WORK)/script.md ]; then \
-		uv run explainer redo $(WORK) "$(match)" $(if $(publish),--publish,) && \
-		scripts/narrate.sh $(WORK)/script.md $(if $(publish),--publish,); \
-	else \
-		[ -f $(WORK)/voice/lines.json ] || (cd $(WORK) && $(TEX) uv run manim --dry_run --progress_bar none $(MEDIA_DIR) $(video).py $(SCENE_CLASS) > /dev/null); \
-		uv run explainer redo $(WORK) "$(match)" && \
-		scripts/narrate.sh $(SCENE_FILE) $(SCENE_CLASS) && \
-		echo "re-render to hear it in the video: make render video=$(video)"; \
-	fi
+	uv run explainer redo $(video) "$(match)"$(if $(publish), --publish)$(FINISHING)
+	$(if $(IS_VOICEOVER),$(ASSEMBLE))
 
 session:
 	@[ -n "$(name)" ] || { echo "usage: make session name=02_general [packs=\"core conversational numbers\"] [talk=4] [prompts=\"story explain\"]"; exit 1; }

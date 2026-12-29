@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
 import re
 import sys
 import traceback
@@ -12,18 +13,7 @@ from dataclasses import dataclass
 
 from explainer.result import Result
 
-INTERNAL = (
-    "collect",
-    "assemble",
-    "redo",
-    "retake-failed",
-    "words",
-    "level",
-    "terms",
-    "timings",
-    "finalize",
-    "format-args",
-)
+INTERNAL = ("assemble", "timings", "finalize", "format-args")
 
 
 class WrongUsage(Exception):
@@ -108,6 +98,46 @@ def run_draft(args):
     if args.live and args.lines:
         raise WrongUsage(args.command, "--live opens the whole video, so it doesn't take --lines.", "explainer draft --help")
     return draft(args.name or ask("Which video?", "<name>", args), lines=args.lines, fmt=args.format, live=args.live)
+
+
+def use_settings():
+    from explainer.config import unset_settings
+
+    os.environ.update(unset_settings())
+
+
+def narrate_options(parser):
+    parser.add_argument("name", nargs="?", metavar="<name>", help="the video's name")
+    parser.add_argument("--publish", action="store_true", help="use your publish voice for this video, from now on")
+    parser.add_argument("--fresh", action="store_true", help="make every line again")
+    parser.add_argument("--names-only", action="store_true", help="only check that every name has a pronunciation")
+    parser.add_argument("--finishing", action="store_true", help=argparse.SUPPRESS)
+
+
+def run_narrate(args):
+    if args.names_only and (args.publish or args.fresh):
+        raise WrongUsage("narrate", "--names-only narrates nothing, so it doesn't go with other options.", "explainer narrate --help")
+    video = args.name or ask("Which video?", "<name>", args)
+    use_settings()
+    from explainer.narrate import names_only, narrate
+
+    return names_only(video) if args.names_only else narrate(video, args.publish, args.fresh, args.finishing)
+
+
+def redo_options(parser):
+    parser.add_argument("name", nargs="?", metavar="<name>", help="the video's name")
+    parser.add_argument("phrase", nargs="?", metavar='"<phrase>"', help="words that the lines contain")
+    parser.add_argument("--publish", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--finishing", action="store_true", help=argparse.SUPPRESS)
+
+
+def run_redo(args):
+    video = args.name or ask("Which video?", "<name>", args)
+    phrase = args.phrase or ask("Which words do the lines contain?", '"<phrase>"', args, f'explainer redo {video} "<phrase>"')
+    use_settings()
+    from explainer.narrate import redo
+
+    return redo(video, phrase, args.publish, args.finishing)
 
 
 def style_name(text):
@@ -324,6 +354,8 @@ EVERYDAY = {
     "finish": Command("narrate and render one or more videos", names_option, not_ready, "make finish video={}"),
 }
 OTHERS = {
+    "narrate": Command("speak and check every line", narrate_options, run_narrate),
+    "redo": Command("give the lines with a phrase a new take", redo_options, run_redo, example=' gradient_descent "rate"'),
     "sheet": Command("make pictures of the newest render or draft, to check the layout", sheet_options, run_sheet),
     "setup": Command("get this computer ready to make videos", setup_options, run_setup, example=""),
 }
@@ -344,7 +376,7 @@ def summary(name):
 
 
 def command_lines(names):
-    return [f"  {f'explainer {name}{COMMANDS[name].example}':<36}{summary(name)}" for name in names]
+    return [f"  {f'explainer {name}{COMMANDS[name].example}':<40}{summary(name)}" for name in names]
 
 
 def voice_help():
@@ -368,8 +400,8 @@ def help_text():
             *command_lines(VOICE),
             "",
             "Options of every command:",
-            f"  {'--help':<36}explain the command",
-            f"  {'--json':<36}print the result as one JSON object",
+            f"  {'--help':<40}explain the command",
+            f"  {'--json':<40}print the result as one JSON object",
             "",
         ]
     )
