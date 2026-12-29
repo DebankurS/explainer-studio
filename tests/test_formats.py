@@ -1,5 +1,4 @@
 import json
-import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -47,6 +46,11 @@ def test_other_outputs_name_the_rest():
         ("x.4k.mp4", "make render video=x quality=4k"),
         ("x.vertical.4k.mp4", "make render video=x format=vertical quality=4k"),
     ]
+    assert other_outputs("x", "vertical", "1080", own="vertical") == [
+        ("x.mp4", "make render video=x format=landscape"),
+        ("x.4k.mp4", "make render video=x format=landscape quality=4k"),
+        ("x.vertical.4k.mp4", "make render video=x quality=4k"),
+    ]
 
 
 def test_format_args_command(capsys):
@@ -64,21 +68,15 @@ def test_format_args_rejects_other_values(option, value, choices, capsys):
 
 @pytest.fixture
 def make(tmp_path):
-    for name in ("Makefile", "scripts"):
-        (tmp_path / name).symlink_to(ROOT / name)
+    (tmp_path / "Makefile").symlink_to(ROOT / "Makefile")
     work = tmp_path / ".work" / "x"
     work.mkdir(parents=True)
     (work / "x.py").write_text("class X(NarratedScene):\n    pass\n")
 
     def run(*args):
         command = ["make", "-n", "video=x", *args]
-        env = {"PATH": f"{tmp_path / 'bin'}:/usr/bin:/bin:/usr/local/bin", "HOME": str(tmp_path)}
-        return subprocess.run(command, cwd=tmp_path, env=env, capture_output=True, text=True)
+        return subprocess.run(command, cwd=tmp_path, capture_output=True, text=True)
 
-    (tmp_path / "bin").mkdir()
-    uv = tmp_path / "bin" / "uv"
-    uv.write_text(f'#!/bin/sh\nshift 2\ncd "{ROOT}" && exec "{shutil.which("uv")}" run --no-sync explainer "$@"\n')
-    uv.chmod(0o755)
     return run
 
 
@@ -86,14 +84,6 @@ def make(tmp_path):
 @pytest.mark.parametrize(
     "args, expected",
     [
-        (["render"], ["manim -r 1920,1080 --frame_rate 30", "1080p30/X.mp4 output/x.mp4", "cleanup.sh x output/x.mp4"]),
-        (["render", "format=vertical"], ["manim -r 1080,1920 --frame_rate 30", "1920p30/X.mp4 output/x.vertical.mp4"]),
-        (["render", "quality=4k"], ["manim -r 3840,2160 --frame_rate 30", "output/x.4k.mp4"]),
-        (
-            ["render", "IS_REMOTION=1", "format=vertical", "quality=4k"],
-            ["""--props='{"format":"vertical"}' --scale=2""", "x.vertical.4k.mp4"],
-        ),
-        (["render", "where=remote", "format=vertical"], ['render x "X" vertical 1080', "--dry_run --progress_bar none -r 1080,1920"]),
         (["draft"], ["explainer draft x"]),
         (["draft", "format=vertical", "quality=4k"], ["explainer draft x  --vertical", "note: quality=4k"]),
     ],
@@ -119,71 +109,6 @@ def test_make_without_a_video_shows_the_usage(make, target):
     result = make(target, "video=")
     assert result.returncode == 0, result.stderr
     assert f"usage: make {target} video=<name>" in result.stdout
-
-
-@pytest.fixture
-def stubbed(tmp_path):
-    (tmp_path / "Makefile").symlink_to(ROOT / "Makefile")
-    (tmp_path / "scripts").mkdir()
-    (tmp_path / "scripts" / "finish.sh").symlink_to(ROOT / "scripts" / "finish.sh")
-    (tmp_path / "scripts" / "cleanup.sh").write_text('#!/bin/sh\necho "cleaned $1"\n')
-    for path in tmp_path.glob("scripts/*.sh"):
-        path.chmod(0o755)
-    voice = tmp_path / ".work" / "x" / "voice"
-    voice.mkdir(parents=True)
-    (voice.parent / "script.md").write_text("A line.\n")
-    return tmp_path
-
-
-@needs_make
-@pytest.mark.parametrize("warned", [False, True])
-def test_a_voice_over_keeps_its_files_while_a_line_may_not_sound_right(stubbed, warned):
-    if warned:
-        (stubbed / ".work/x/voice/delivery.json").write_text("{}")
-    (stubbed / "bin").mkdir()
-    (stubbed / "bin" / "uv").write_text('#!/bin/sh\necho "uv $*"\n')
-    (stubbed / "bin" / "uv").chmod(0o755)
-    env = {**os.environ, "PATH": f"{stubbed / 'bin'}:{os.environ['PATH']}"}
-    result = subprocess.run(["make", "voiceover", "video=x"], cwd=stubbed, env=env, capture_output=True, text=True)
-    assert result.returncode == 0, result.stderr
-    assert ("cleaned x" in result.stdout) != warned
-    assert ("kept .work/x/, because some lines may not sound right" in result.stdout) == warned
-
-
-@needs_make
-@pytest.mark.parametrize("warned", [False, True])
-@pytest.mark.parametrize("cached", [False, True])
-def test_finish_keeps_the_files_while_a_line_may_not_sound_right(stubbed, warned, cached):
-    (stubbed / ".work/x/package.json").write_text("{}")
-    (stubbed / "bin").mkdir()
-    for name, code in {"uv": "exit 0", "make": 'echo "make $*"' + ("; rm -f .work/x/voice/delivery.json" if cached else "")}.items():
-        (stubbed / "bin" / name).write_text(f"#!/bin/sh\n{code}\n")
-        (stubbed / "bin" / name).chmod(0o755)
-    if warned:
-        (stubbed / ".work/x/voice/delivery.json").write_text("{}")
-    env = {**os.environ, "PATH": f"{stubbed / 'bin'}:{os.environ['PATH']}", "KEEP": ""}
-    result = subprocess.run(["bash", "scripts/finish.sh", "x"], cwd=stubbed, env=env, capture_output=True, text=True)
-    assert result.returncode == 0, result.stderr
-    assert ("make render video=x keep=1" in result.stdout) == warned
-    assert ("keeping .work/x/" in result.stdout) == warned
-
-
-@needs_ffmpeg
-@pytest.mark.parametrize("remotion", [False, True])
-def test_finalize_rejects_the_wrong_size(tmp_path, monkeypatch, capsys, remotion):
-    monkeypatch.setattr(cli, "WORK", tmp_path)
-    (tmp_path / "x").mkdir()
-    if remotion:
-        (tmp_path / "x" / "package.json").write_text("{}")
-    mp4 = tmp_path / "x.vertical.mp4"
-    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=size=1920x1080:rate=30:duration=1", str(mp4)], check=True)
-    assert cli.main(["finalize", "x", str(mp4), "--format", "vertical"]) == 1
-    err = capsys.readouterr().err
-    assert "1920x1080" in err and "1080x1920" in err
-    assert ("src/Root.tsx" in err) == remotion
-    assert "wrong-size.mp4" in err
-    assert not mp4.exists() and (tmp_path / "x" / "wrong-size.mp4").exists()
-    assert not (tmp_path / "x.vertical.srt").exists()
 
 
 @pytest.mark.skipif(

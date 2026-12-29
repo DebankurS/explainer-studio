@@ -13,7 +13,7 @@ from dataclasses import dataclass
 
 from explainer.result import Result
 
-INTERNAL = ("assemble", "timings", "finalize", "format-args")
+INTERNAL = ("format-args",)
 
 
 class WrongUsage(Exception):
@@ -33,7 +33,6 @@ class Command:
     summary: str
     add_options: Callable
     run: Callable
-    use_instead: str | None = None
     example: str = " gradient_descent"
 
 
@@ -83,12 +82,16 @@ def line_numbers(text):
         raise argparse.ArgumentTypeError(str(error)) from None
 
 
+def shape_options(parser, what):
+    shape = parser.add_mutually_exclusive_group()
+    for fmt in ("vertical", "landscape"):
+        shape.add_argument(f"--{fmt}", dest="format", action="store_const", const=fmt, help=f"{what} {fmt}")
+
+
 def draft_options(parser):
     parser.add_argument("name", nargs="?", metavar="<name>", help="the video's name")
     parser.add_argument("--lines", type=line_numbers, metavar="12-15", help="draft only these narration lines, or one: --lines 12")
-    shape = parser.add_mutually_exclusive_group()
-    for fmt in ("vertical", "landscape"):
-        shape.add_argument(f"--{fmt}", dest="format", action="store_const", const=fmt, help=f"make this draft {fmt}")
+    shape_options(parser, "make this draft")
     parser.add_argument("--live", action="store_true", help="open the live preview instead (Remotion)")
 
 
@@ -138,6 +141,42 @@ def run_redo(args):
     from explainer.narrate import redo
 
     return redo(video, phrase, args.publish, args.finishing)
+
+
+def result_options(parser):
+    shape_options(parser, "make the result")
+    parser.add_argument("--4k", dest="quality", action="store_const", const="4k", default="1080", help="make it larger, in 4K")
+    parser.add_argument("--remote", action="store_true", help="render on the GPU worker")
+    parser.add_argument("--keep", action="store_true", help="keep the working files, for more changes")
+
+
+def render_options(parser):
+    parser.add_argument("name", nargs="?", metavar="<name>", help="the video's name")
+    result_options(parser)
+
+
+def run_render(args):
+    video = args.name or ask("Which video?", "<name>", args)
+    use_settings()
+    from explainer.render import render
+
+    return render(video, args.format, args.quality, args.remote, args.keep)
+
+
+def finish_options(parser):
+    parser.add_argument("names", nargs="*", metavar="<name>", help="the videos' names")
+    parser.add_argument("--publish", action="store_true", help="use your publish voice for these videos, from now on")
+    result_options(parser)
+    parser.add_argument("--fresh", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--mixed", action="store_true", help=argparse.SUPPRESS)
+
+
+def run_finish(args):
+    videos = args.names or ask("Which video?", "<name>", args).split()
+    use_settings()
+    from explainer.render import finish
+
+    return finish(videos, args.publish, args.format, args.quality, args.remote, args.keep, args.fresh, args.mixed)
 
 
 def style_name(text):
@@ -331,31 +370,15 @@ def run_voice_eval(args):
     return evaluate(args.version or ask("Which version?", "<version>", args), args.checkpoints, args.refs)
 
 
-def names_option(parser):
-    parser.add_argument("names", nargs="*", metavar="<name>", help="the videos' names")
-
-
-def not_ready(args):
-    names = [name for name in args.names if name]
-    shown = f'"{" ".join(names)}"' if len(names) > 1 else (names or ["<name>"])[0]
-    return Result(
-        False,
-        args.command,
-        names[0] if len(names) == 1 else None,
-        reason="not_ready",
-        message=f"explainer {args.command} isn't ready yet. Until it is, make does this.",
-        next=COMMANDS[args.command].use_instead.format(shown),
-    )
-
-
 EVERYDAY = {
     "new": Command("start a video", new_options, run_new),
     "draft": Command("make a quick preview", draft_options, run_draft),
-    "finish": Command("narrate and render one or more videos", names_option, not_ready, "make finish video={}"),
+    "finish": Command("narrate and render one or more videos", finish_options, run_finish),
 }
 OTHERS = {
     "narrate": Command("speak and check every line", narrate_options, run_narrate),
     "redo": Command("give the lines with a phrase a new take", redo_options, run_redo, example=' gradient_descent "rate"'),
+    "render": Command("make the final result", render_options, run_render),
     "sheet": Command("make pictures of the newest render or draft, to check the layout", sheet_options, run_sheet),
     "setup": Command("get this computer ready to make videos", setup_options, run_setup, example=""),
 }
@@ -370,13 +393,8 @@ VOICE = {
 COMMANDS = {**EVERYDAY, **OTHERS, **VOICE}
 
 
-def summary(name):
-    command = COMMANDS[name]
-    return command.summary + (f" (not ready yet: use make {name})" if command.use_instead else "")
-
-
 def command_lines(names):
-    return [f"  {f'explainer {name}{COMMANDS[name].example}':<40}{summary(name)}" for name in names]
+    return [f"  {f'explainer {name}{COMMANDS[name].example}':<40}{COMMANDS[name].summary}" for name in names]
 
 
 def voice_help():
@@ -421,7 +439,7 @@ def build_parser():
         parsers[name] = (steps if name in VOICE else commands).add_parser(
             name.removeprefix("voice "),
             allow_abbrev=False,
-            description=summary(name)[0].upper() + summary(name)[1:] + ".",
+            description=command.summary[0].upper() + command.summary[1:] + ".",
             epilog=f"example: explainer {name}{command.example}",
         )
         command.add_options(parsers[name])

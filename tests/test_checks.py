@@ -1,5 +1,4 @@
 import json
-import subprocess
 import sys
 from pathlib import Path
 
@@ -7,7 +6,7 @@ import numpy as np
 import pytest
 import soundfile as sf
 
-from explainer import checks, loudness, render_check
+from explainer import checks, loudness
 from explainer.checks import CHECK_VERSION, accept, is_checked, record_check, record_path
 from explainer.words import whisper_path, words_path
 
@@ -143,34 +142,3 @@ def test_a_stop_while_levelling_leaves_the_checked_line_whole(tmp_path, monkeypa
     monkeypatch.setattr(loudness.sf, "write", write)
     assert [key for key, _ in loudness.level_dir(tmp_path)] == ["a"]
     assert [p.name for p in tmp_path.glob("*.wav")] == ["a.wav"]
-
-
-@pytest.fixture
-def remotion(tmp_path):
-    work = tmp_path / "demo"
-    (work / "public").mkdir(parents=True)
-    lines = [{"index": i, "text": f"Line {key}.", "file": f"{key}.wav"} for i, key in enumerate("abc", 1)]
-    (work / "public" / "timeline.json").write_text(json.dumps(lines))
-    for key in "abc":
-        checked_wav(work / "voice" / f"{key}.wav")
-    return work
-
-
-def test_a_remotion_render_goes_ahead_when_every_line_is_checked(remotion):
-    command = [sys.executable, "-m", "explainer.render_check", str(remotion)]
-    run = subprocess.run(command, capture_output=True, text=True)
-    assert (run.returncode, run.stdout, run.stderr) == (0, "", "")
-
-
-def test_a_remotion_render_names_the_lines_without_checked_audio(remotion, capsys):
-    record_path(remotion / "voice" / "b.wav").unlink()
-    assert render_check.main([str(remotion)]) == 1
-    err = capsys.readouterr().err
-    assert "line 2: Line b." in err and "Line a." not in err and "Line c." not in err
-    assert "make voiceover video=demo" in err
-
-
-def test_a_remotion_render_needs_a_timeline(remotion, capsys):
-    (remotion / "public" / "timeline.json").unlink()
-    assert render_check.main([str(remotion)]) == 1
-    assert "make voiceover video=demo" in capsys.readouterr().err

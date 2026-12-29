@@ -1,19 +1,16 @@
 import json
-import shutil
-import subprocess
 import wave
 
 import numpy as np
 import pytest
 
-from explainer import cli, publish
+from explainer import publish
 from explainer.checks import record_check
 from explainer.voice import assemble, line_key, parse_script, spoken_text
 
 KOKORO = "kokoro:af_heart"
 PLAIN = "One two.\n\n[pause 1.5]\n\nThree four five.\n\nSix.\n"
 HEADED = "# Title\n\n## Intro\n\nOne two.\n\n[pause 1.5]\n\n### Detail\n\n## Middle part\nThree four five.\n\nSix.\n"
-needs_ffmpeg = pytest.mark.skipif(not (shutil.which("ffmpeg") and shutil.which("ffprobe")), reason="needs ffmpeg")
 
 
 def script_of(folder, text):
@@ -78,7 +75,7 @@ def test_a_script_edited_after_narration_keeps_the_chapters_it_can_place(tmp_pat
     timeline = timeline_of((0.5, 1, "A."), (2, 3, "B."), (4, 5, "C."))
     assert publish.script_chapters(parse_script(script), timeline) == at(("Intro", 0), ("End", 4))
     err = capsys.readouterr().err
-    assert "make voiceover" in err and "'New'" in err
+    assert "narrate it again" in err and "'New'" in err
 
 
 def test_repeated_lines_map_in_order(tmp_path):
@@ -121,57 +118,43 @@ def test_transcript_keeps_a_line_that_is_already_being_spoken_when_its_chapter_s
     assert publish.transcript_text(at(("Intro", 0), ("End", 2.5)), timeline_of((0, 1, "A."), (2, 3, "B."))) == "Intro\n\nA.\n\nB.\n\nEnd\n"
 
 
-def test_voice_over_files(tmp_path, monkeypatch, capsys):
-    monkeypatch.setattr("explainer.voice.WORK", tmp_path / "work")
-    monkeypatch.setattr(cli, "OUTPUT", tmp_path / "output")
-    monkeypatch.setattr(cli, "VOICE_MINE", KOKORO)
+def test_voice_over_files(tmp_path, capsys):
+    def publish_it(script):
+        _, _, seconds = assemble(script, KOKORO, script.parent / "voice", out)
+        publish.publish_voiceover(script, out, seconds)
+
     script = script_of(tmp_path / "work" / "demo", HEADED)
     narrate(script, tmp_path / "work" / "demo" / "voice")
     out = tmp_path / "output" / "demo"
-    assert cli.main(["assemble", str(script)]) == 0
+    publish_it(script)
     assert (out / "chapters.txt").read_text() == "0:00 Intro\n0:03 Middle part\n"
     assert (out / "transcript.txt").read_text() == "Intro\n\nOne two.\n\nMiddle part\n\nThree four five.\n\nSix.\n"
     assert "at least 3 chapters" in capsys.readouterr().err
     script.write_text(PLAIN)
-    assert cli.main(["assemble", str(script)]) == 0
+    publish_it(script)
     assert not (out / "chapters.txt").exists()
     assert (out / "transcript.txt").read_text() == "One two.\n\nThree four five.\n\nSix.\n"
     assert capsys.readouterr().err == ""
 
 
-def test_remotion_voiceover_writes_no_publish_files(tmp_path, monkeypatch):
-    monkeypatch.setattr("explainer.voice.WORK", tmp_path / "work")
-    monkeypatch.setattr(cli, "VOICE_MINE", KOKORO)
-    script = script_of(tmp_path / "work" / "demo", HEADED)
-    (script.parent / "package.json").write_text("{}")
-    narrate(script, script.parent / "voice")
-    assert cli.main(["assemble", str(script)]) == 0
-    assert not list((script.parent / "public").glob("*.txt"))
-
-
 @pytest.fixture
-def project(tmp_path, monkeypatch):
-    monkeypatch.setattr(cli, "WORK", tmp_path / "work")
+def project(tmp_path):
     work, mp4 = tmp_path / "work" / "demo", tmp_path / "output" / "demo.mp4"
     work.mkdir(parents=True)
     mp4.parent.mkdir()
-    subprocess.run(
-        ["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=size=1920x1080:rate=30:duration=15", "-pix_fmt", "yuv420p", str(mp4)],
-        check=True,
-    )
+    mp4.write_bytes(b"video")
     return work, mp4
 
 
 LINES = timeline_of((0.5, 4, "A."), (5, 9, "B."), (11, 14, "C."))
 
 
-@needs_ffmpeg
-def test_finalize_manim(project, capsys):
+def test_the_files_next_to_a_video_manim(project, capsys):
     work, mp4 = project
     before = mp4.read_bytes()
     (work / "timeline.json").write_text(json.dumps(LINES))
     (work / "chapters.json").write_text(json.dumps(at(("Intro", 0.4), ("End", 11))))
-    assert cli.main(["finalize", "demo", str(mp4)]) == 0
+    publish.publish_video(work, mp4, 15)
     assert sorted(p.name for p in mp4.parent.iterdir()) == ["demo.chapters.txt", "demo.mp4", "demo.srt", "demo.transcript.txt"]
     assert mp4.read_bytes() == before
     assert (mp4.parent / "demo.chapters.txt").read_text() == "0:00 Intro\n0:11 End\n"
@@ -180,32 +163,23 @@ def test_finalize_manim(project, capsys):
     assert len(warnings) == 1 and "'End'" in warnings[0]
 
 
-@needs_ffmpeg
-def test_finalize_remotion(project):
+def test_the_files_next_to_a_video_remotion(project):
     work, mp4 = project
     (work / "package.json").write_text("{}")
     script_of(work, "# T\n\n## Intro\n\nA.\n\nB.\n\n## End\n\nC.\n")
     (work / "public").mkdir()
     (work / "public" / "timeline.json").write_text(json.dumps(LINES))
-    assert cli.main(["finalize", "demo", str(mp4)]) == 0
+    publish.publish_video(work, mp4, 15)
     assert (mp4.parent / "demo.chapters.txt").read_text() == "0:00 Intro\n0:11 End\n"
     assert (mp4.parent / "demo.transcript.txt").read_text() == "Intro\n\nA.\n\nB.\n\nEnd\n\nC.\n"
     assert (mp4.parent / "demo.srt").exists()
 
 
-@needs_ffmpeg
-def test_finalize_without_chapters_removes_an_old_chapters_file(project, capsys):
+def test_the_files_next_to_a_video_without_chapters_removes_an_old_chapters_file(project, capsys):
     work, mp4 = project
     (mp4.parent / "demo.chapters.txt").write_text("0:00 Old\n")
     (work / "timeline.json").write_text(json.dumps(LINES))
     (work / "chapters.json").write_text("[]")
-    assert cli.main(["finalize", "demo", str(mp4)]) == 0
+    publish.publish_video(work, mp4, 15)
     assert sorted(p.name for p in mp4.parent.iterdir()) == ["demo.mp4", "demo.srt", "demo.transcript.txt"]
     assert capsys.readouterr().err == ""
-
-
-@needs_ffmpeg
-def test_finalize_fails_without_a_timeline(project, capsys):
-    _, mp4 = project
-    assert cli.main(["finalize", "demo", str(mp4)]) == 1
-    assert "timeline.json" in capsys.readouterr().err

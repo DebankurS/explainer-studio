@@ -20,7 +20,7 @@ def from_zero(chapters):
 def script_chapters(entries, timeline):
     script, spoken = [e["text"] for e in entries if "text" in e], [e["text"] for e in timeline]
     if script != spoken:
-        print("script.md changed after it was narrated: run make voiceover again to bring the video up to date", file=sys.stderr)
+        print("script.md changed after it was narrated: narrate it again to bring the video up to date", file=sys.stderr)
     blocks = SequenceMatcher(None, script, spoken, autojunk=False).get_matching_blocks()
     position = {block.a + i: block.b + i for block in blocks for i in range(block.size)}
     sections, line = [], 0

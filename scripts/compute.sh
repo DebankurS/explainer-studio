@@ -20,7 +20,7 @@ usage: scripts/compute.sh <verb> [args]
   fetch <version>                      copy evaluation samples back
   compare <name> <voice>...            score voices on one scale, into voice_kit/generated/eval/<name>/
   render <video> <scene_class or ""> [format] [quality]
-                                       render a narrated video on the host, copy the mp4 back to output/
+                                       render a narrated video on the host, copy the mp4 back to \$RENDER_OUT (default: output/)
 USAGE
   exit 1
 }
@@ -265,10 +265,11 @@ ssh_render() {
   ssh "$GPU_HOST" "mkdir -p $dir/.work/$video $dir/output"
   rsync -a "$REPO"/{pyproject.toml,uv.lock,README.md} "$GPU_HOST:$dir/"
   rsync -a --exclude __pycache__ "$REPO/explainer/" "$GPU_HOST:$dir/explainer/"
-  local skip=(--exclude /node_modules --exclude /out --exclude /media --exclude /sheets --exclude /draft.mp4 --exclude /wrong-size.mp4 --exclude '/*.log' --exclude __pycache__ --exclude pending.json)
+  local skip=(--exclude /node_modules --exclude /out --exclude /media --exclude /sheets --exclude /draft.mp4 --exclude /wrong-size.mp4 --exclude /rendered --exclude '/*.log' --exclude __pycache__ --exclude pending.json)
   [[ -f "$src/package.json" ]] && skip+=(--exclude /voice)
   rsync -a "${skip[@]}" "$src/" "$GPU_HOST:$dir/.work/$video/"
-  mkdir -p "$REPO/output"
+  local out="${RENDER_OUT:-$REPO/output}"
+  mkdir -p "$out"
   local tty=()
   [[ -t 0 ]] && tty=(-t)
   if [[ -f "$src/package.json" ]]; then
@@ -287,7 +288,7 @@ REMOTE
     ssh ${tty[@]+"${tty[@]}"} "$GPU_HOST" "bash $dir/render.sh $dir $video $name ${3:-landscape} $scale"
     stage_done render "$t"
     t=$(now)
-    rsync -a "$GPU_HOST:$dir/output/$name.mp4" "$REPO/output/"
+    rsync -a "$GPU_HOST:$dir/output/$name.mp4" "$out/"
     stage_done download "$t"
   else
     [[ -n "$scene" ]] || { echo "no NarratedScene class found in .work/$video/$video.py" >&2; exit 1; }
@@ -309,10 +310,9 @@ REMOTE
     ssh ${tty[@]+"${tty[@]}"} "$GPU_HOST" "$(ssh_env)${EXPLAINER_VOICE:+ export EXPLAINER_VOICE='$EXPLAINER_VOICE';}${EXPLAINER_PUBLISH_VOICE:+ export EXPLAINER_PUBLISH_VOICE='$EXPLAINER_PUBLISH_VOICE';} bash $dir/render.sh $dir $video $scene $name $size $fps $media"
     stage_done render "$t"
     t=$(now)
-    rsync -a "$GPU_HOST:$dir/output/$name.mp4" "$REPO/output/"
+    rsync -a "$GPU_HOST:$dir/output/$name.mp4" "$out/"
     stage_done download "$t"
   fi
-  echo "video: output/$name.mp4"
 }
 
 local_info() {

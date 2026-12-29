@@ -143,7 +143,7 @@ def test_vertical_is_saved_with_the_video(repo, new, style):
     assert code == 0
     saved = repo / ".work/topic/video.json"
     assert json.loads(saved.read_text(encoding="utf-8")) == {"format": "vertical"}
-    assert "add format=vertical to make render and make finish" in result["message"]
+    assert "format=" not in result["message"]
     assert "make draft" not in result["message"]
 
 

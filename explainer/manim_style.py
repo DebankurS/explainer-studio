@@ -113,13 +113,13 @@ class NarratedScene(Scene):
 
     def tear_down(self):
         super().tear_down()
+        if os.environ.get(LINES_REPORT):
+            lines = [{**line, "voice": voice} for line, voice in zip(self._narration_log, self._voices)]
+            Path(os.environ[LINES_REPORT]).write_text(json.dumps(lines), encoding="utf-8")
         if self._unchecked:
             narrate = f"Run make narrate video={self.voice_dir.parent.name}, then render again."
             print(f"{unchecked_text(self._unchecked)}\n{narrate}", file=sys.stderr)
             sys.exit(1)
-        if os.environ.get(LINES_REPORT):
-            lines = [{**line, "voice": voice} for line, voice in zip(self._narration_log, self._voices)]
-            Path(os.environ[LINES_REPORT]).write_text(json.dumps(lines), encoding="utf-8")
         if self._drafted:
             if self._drafted[1] > len(self._narration_log):
                 print(past_the_end(*self._drafted, len(self._narration_log)), file=sys.stderr)

@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 import soundfile as sf
 
-from explainer import cli, voice
+from explainer import voice
 from explainer.checks import record_check
 from explainer.voice import (
     assemble,
@@ -293,15 +293,6 @@ def test_assemble_names_every_line_without_checked_audio(tmp_path):
         assemble(script, KOKORO, voice_dir, tmp_path / "out")
     message = str(refused.value)
     assert "line 2: Two." in message and "line 3: Three." in message and "One." not in message
-
-
-def test_assemble_command_refuses_in_plain_words(tmp_path, monkeypatch, capsys):
-    monkeypatch.setattr(voice, "WORK", tmp_path / "work")
-    folder = tmp_path / "topic"
-    folder.mkdir()
-    assert cli.main(["assemble", str(write_script(folder, "Not narrated.\n"))]) == 1
-    err = capsys.readouterr().err
-    assert "line 1: Not narrated." in err and "make voiceover video=topic" in err
 
 
 def test_assemble_rejects_mixed_rates(tmp_path):

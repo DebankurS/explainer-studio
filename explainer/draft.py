@@ -1,15 +1,12 @@
-import shutil
-
 from explainer.config import ROOT
 from explainer.formats import format_args, saved_format
 from explainer.ranges import DRAFT_LINES, frame_range, past_the_end
 from explainer.result import Result
-from explainer.video import open_video, run_scene, run_tool, unlisted_names
+from explainer.video import open_video, remotion_project, remotion_tool, run_scene, run_tool, unlisted_names
 from explainer.voice import PRONUNCIATIONS_FILE, VOICE_MINE, VOICE_PUBLISH, draft_track, saved_voice
 from explainer.worker import Failed
 
 VOICES = (VOICE_MINE, VOICE_PUBLISH)
-REMOTION_CLI = "node_modules/@remotion/cli/remotion-cli.js"
 
 
 def chosen(timeline, lines):
@@ -36,13 +33,7 @@ def notes(timeline):
 
 
 def draft_remotion(video, work, lines, fmt, live):
-    node, cli = shutil.which("node"), ROOT / REMOTION_CLI
-    if not node:
-        raise Failed(
-            "node_missing", "Node.js isn't installed, and Remotion needs it.", "install Node.js 20.19 or newer, then run the command again"
-        )
-    if not cli.is_file():
-        raise Failed("packages_missing", "Remotion's packages aren't installed.", "run npm install in the folder of this project")
+    remotion = remotion_tool()
     script, public = work / "script.md", work / "public"
     timeline = draft_track(script, VOICES, work / "voice", public, saved_voice(work)) if script.is_file() else []
     if not timeline:
@@ -52,7 +43,7 @@ def draft_remotion(video, work, lines, fmt, live):
             f"write .work/{video}/script.md, one paragraph for each line, then draft again",
         )
     drafted = chosen(timeline, lines)
-    entry, project = str(work / "src/index.ts"), [f"--config={work / 'remotion.config.ts'}", f"--public-dir={public}"]
+    entry, *project = remotion_project(work)
     shape = fmt or saved_format(work)
     props = f"--props={format_args(video, shape)['props']}"
     if live:
@@ -61,14 +52,14 @@ def draft_remotion(video, work, lines, fmt, live):
         print("Opening the live preview. Press Ctrl+C to close it.", flush=True)
         given = [props] if fmt or shape != "landscape" else []
         try:
-            code = run_tool([node, str(cli), "studio", entry, *project, *given], cwd=ROOT, keyboard=True)
+            code = run_tool([*remotion, "studio", entry, *project, *given], cwd=ROOT, keyboard=True)
         except KeyboardInterrupt:
             code = 0
         return code, None, timeline, shape
     mp4 = work / "draft.mp4"
     frames = ["--frames={}-{}".format(*frame_range(timeline, *lines))] if lines else []
     small = ["--scale=0.25", "--jpeg-quality=60", "--log=error"]
-    code = run_tool([node, str(cli), "render", entry, "Video", str(mp4), *project, props, *frames, *small], cwd=ROOT)
+    code = run_tool([*remotion, "render", entry, "Video", str(mp4), *project, props, *frames, *small], cwd=ROOT)
     return code, mp4, drafted, shape
 
 
@@ -102,8 +93,9 @@ def make_draft(video, lines, fmt, live):
     said, names = notes(timeline)
     if lines and not remotion and any(line["file"] for line in timeline):
         said.insert(0, "A Manim draft of only some lines has no sound, even for lines that have audio.")
-    if shape == "vertical":
-        said.insert(0, "For a vertical result, also add format=vertical to make render or make finish.")
+    own = saved_format(work)
+    if shape != own:
+        said.insert(0, f"The video itself is {own}. For a {shape} result, also add format={shape} to make render or make finish.")
     what = "the whole video" if not lines else f"line {lines[0]}" if lines[0] == lines[1] else "lines {}-{}".format(*lines)
     message = "\n".join([f"Drafted {what}, {shape}.", *said])
     return Result(True, "draft", video, message=message, problems=names, files=[str(mp4)], next=f"make sheet video={video}")

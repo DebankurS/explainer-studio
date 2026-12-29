@@ -58,10 +58,12 @@ def test_progress_is_drawn_as_a_bar(capsys):
         ("manim", ["narrate", "publish=1", "fresh=1"], ["narrate demo --publish --fresh"]),
         ("manim", ["names"], ["narrate demo --names-only"]),
         ("manim", ["redo", "match=learning rate"], ['redo demo "learning rate"']),
+        ("remotion", ["narrate"], ["narrate demo"]),
+        ("voiceover", ["narrate"], ["narrate demo"]),
         ("remotion", ["voiceover", "publish=1"], ["narrate demo --publish"]),
         ("remotion", ["redo", "match=rate", "publish=1"], ['redo demo "rate" --publish']),
-        ("voiceover", ["voiceover", "fresh=1"], ["narrate demo --fresh --finishing", "assemble"]),
-        ("voiceover", ["redo", "match=rate"], ['redo demo "rate" --finishing', "assemble"]),
+        ("voiceover", ["voiceover", "fresh=1", "keep=1"], ["narrate demo --fresh --finishing", "render demo --keep"]),
+        ("voiceover", ["redo", "match=rate"], ['redo demo "rate" --finishing', "render demo --keep"]),
     ],
 )
 def test_the_make_targets_call_the_commands(tmp_path, style, words, commands):
@@ -70,7 +72,7 @@ def test_the_make_targets_call_the_commands(tmp_path, style, words, commands):
     done = subprocess.run(["make", "-n", *words, "video=demo", f"WORK={tmp_path}"], cwd=ROOT, capture_output=True, text=True)
     assert done.returncode == 0, done.stderr
     ran = [line.removeprefix("uv run explainer ").strip() for line in done.stdout.splitlines() if line.startswith("uv run explainer ")]
-    assert ran == [command.replace("assemble", f"assemble {tmp_path}/script.md") for command in commands]
+    assert ran == commands
 
 
 @pytest.mark.parametrize("windows", [False, True])

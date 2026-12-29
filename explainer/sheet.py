@@ -75,7 +75,7 @@ def sheet(video, every=None, file=None):
         if not mp4.is_file():
             return failed("no_video_file", f"There is no file {file}.", "check the path of the mp4")
     if mp4 is None and (work / "script.md").exists() and not (work / "package.json").exists():
-        return failed("no_pictures", f"{video} is a voice-over, so it has no pictures to show.", f"make voiceover video={video}")
+        return failed("no_pictures", f"{video} is a voice-over, so it has no pictures to show.", f"make finish video={video}")
     if mp4 is None:
         return failed("no_video_file", f"{video} hasn't been drafted or rendered yet.", f"make draft video={video}")
 

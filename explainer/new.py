@@ -139,6 +139,4 @@ def new(video, style, vertical=False):
     command = f"make {'voiceover' if style == 'voiceover' else 'draft'} video={video}"
     todo = "" if planned else f"write {'the scene' if style == 'manim' else 'your lines'} in .work/{video}/{source.name}, then run: "
     message = f"Started {video}, a {kind}."
-    if vertical:
-        message += "\nFor now, add format=vertical to make render and make finish: without it, the result is widescreen."
     return Result(True, "new", video, message=message, files=[str(source)], next=todo + command)

@@ -780,3 +780,50 @@ def test_wrong_worker_settings_stop_only_a_run_that_needs_audio(project):
     assert cached.returncode == 0 and "already done" in cached.shown, cached.shown
     project.write("The first line.", "The second line.")
     assert result_of(project.narrate("--json", GPU_HOST=""))["reason"] == "worker_not_usable"
+
+
+def finish(project, *words, **env):
+    return result_of(project.explainer(*words, "--json", **env))
+
+
+@KOKORO
+def test_finish_narrates_with_the_publish_voice_and_cleans_up(project):
+    project.write("The first line.", "The second line.")
+    result = finish(project, "finish", "demo", "--publish", PATH=without_bash(project))
+    assert result["ok"], result["message"]
+    assert set(voices(project)) == {"bf_emma"} and "kokoro:bf_emma" in result["message"]
+    assert (project.repo / "output/demo/voiceover.wav").stat().st_size and not project.voice.parent.exists()
+
+
+@KOKORO
+def test_finish_lists_doubtful_lines_every_time_and_only_render_deletes(project):
+    project.write("The first line.", "This one is paused.")
+    for _ in range(3):
+        result = finish(project, "finish", "demo")
+        [warning] = result["problems"]
+        assert result["ok"] and result["details"]["kept"] and warning["line"] == 2 and "2.0 s" in warning["warning"]
+        assert (project.voice / "delivery.json").exists() and "make render video=demo" in result["next"]
+    assert finish(project, "render", "demo")["ok"] and not project.voice.parent.exists()
+
+
+@KOKORO
+@pytest.mark.parametrize("problem", ["wrong", "check"])
+def test_a_narration_that_fails_or_stops_never_finishes_or_deletes(project, problem):
+    project.write("The first line.")
+    output = project.repo / "output/demo/voiceover.wav"
+    output.parent.mkdir(parents=True)
+    output.write_bytes(b"an earlier result")
+    run = project.explainer("finish", "demo", "--json", STOP=problem, NARRATE_RETRIES="0")
+    assert run.returncode == (1 if problem == "wrong" else -signal.SIGKILL)
+    assert "narration" in (project.voice.parent / "finish.log").read_text()
+    result = finish(project, "render", "demo")
+    assert (result["ok"], result["reason"]) == (False, "lines_missing")
+    assert (project.voice.parent / "script.md").exists() and output.read_bytes() == b"an earlier result"
+
+
+@SSH_ONLY
+def test_a_fresh_narration_that_stops_leaves_nothing_to_render(project):
+    project.write("The first line.")
+    assert project.narrate().returncode == 0
+    assert project.narrate("--fresh", STOP="wrong", NARRATE_RETRIES="0").returncode == 1
+    assert finish(project, "render", "demo")["reason"] == "lines_missing" and project.voice.exists()

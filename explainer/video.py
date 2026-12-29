@@ -1,6 +1,7 @@
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -14,11 +15,14 @@ from explainer.voice import saved_voice, unlisted_terms
 from explainer.worker import Failed
 
 MACTEX = Path("/Library/TeX/texbin")
+REMOTION_CLI = "node_modules/@remotion/cli/remotion-cli.js"
 SCENE = re.compile(r"^class (\w+)\([^)]*\bNarratedScene\b[^)]*\)", re.MULTILINE)
 
 
 def open_video(video):
     work = config.WORK / video
+    if is_video_name(video) and not work.is_dir() and (config.ROOT / "videos" / video).is_dir():
+        raise Failed("old_layout", f"videos/{video} is in the old layout.", "make migrate, then run the command again")
     if not is_video_name(video) or not work.is_dir():
         raise Failed(
             "no_such_video",
@@ -54,6 +58,21 @@ def unlisted_names(lines):
 def run_tool(command, cwd, settings=None, keyboard=False):
     env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1", **(settings or {})}
     return subprocess.run(command, cwd=cwd, env=env, stdin=None if keyboard else subprocess.DEVNULL, stdout=2).returncode
+
+
+def remotion_tool():
+    node, cli = shutil.which("node"), config.ROOT / REMOTION_CLI
+    if not node:
+        raise Failed(
+            "node_missing", "Node.js isn't installed, and Remotion needs it.", "install Node.js 20.19 or newer, then run the command again"
+        )
+    if not cli.is_file():
+        raise Failed("packages_missing", "Remotion's packages aren't installed.", "run npm install in the folder of this project")
+    return [node, str(cli)]
+
+
+def remotion_project(work):
+    return [str(work / "src/index.ts"), f"--config={work / 'remotion.config.ts'}", f"--public-dir={work / 'public'}"]
 
 
 def run_scene(video, work, options, settings=None):
