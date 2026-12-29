@@ -259,7 +259,7 @@ A line in `config.env` is `KEY=value`. The value can be in single or double quot
 Two files with this name, both separate from the check records, so audio without a delivery result stays valid:
 
 - **In the batch's checked folder,** `verify.py` writes `{key: [what was measured]}` for the lines with the right words but a delivery problem, and `{}` when there are none. If the file is missing, the GPU worker runs older code: narration goes on and says to run `make deploy-gpu`.
-- **In `voice/`,** `accept.py` keeps `{line: {take, engine, problems}}`: the latest take of each such line that has the right words. The retakes, the fallback and the report at the end use it. It exists only when the last run warned about a line; the next run starts by deleting it. While it exists, `make voiceover` and `make finish` keep the working files, so the lines can still be fixed.
+- **In `voice/`,** `accept.py` keeps `{line: {key, take, engine, problems, shown}}`: the latest take of each such line that has the right words. The retakes, the fallback and the report at the end use it. A note goes away when its line gets new audio or leaves the video (`key` no longer matches). `shown` is set when a run succeeds and lists the note; a later run with nothing new to make then takes it as accepted and removes it. So a failed run, a `redo` of another line or a new line never hides a warning. While it exists, `make voiceover` and `make finish` keep the working files, so the lines can still be fixed.
 
 `voice/skipped.json` (`{line: take}`) holds the highest take given up because its words were wrong, so the next new take is a take nobody has heard.
 
