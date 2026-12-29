@@ -112,7 +112,7 @@ explainer voice record 03_weekend freetalk_story
 
 The first records the next take that isn't recorded yet. The second records the take you name, also again.
 
-- **Choosing the mic:** the first time, it offers your system's default microphone ("Record from 'Your Mic'? [Y/n]"). Press Enter to accept, or `n` to pick another from a list. The choice is saved as `REC_DEVICE` in `config.env`, so later takes just start. Switch any time with `explainer voice record <session> --choose-mic`.
+- **Choosing the mic:** the first time, it offers your system's default microphone ("Record from 'Your Mic'? [Y/n]"). Press Enter to accept, or `n` to pick another from a list. The choice is saved as `REC_DEVICE` in `config.env`, so later takes just start. Switch any time with `explainer voice record <session> <take> --choose-mic`, which then records that take.
 - It shows the sentences (or the free-talk prompt) for the take. Press Enter, stay silent for 2 seconds while the meter says "stay silent", speak, then press Enter to stop. The live meter marks the -12 dB peak target with `|`.
 - It saves raw mono, 48 kHz, 24-bit WAV (no denoising or level changes), then **checks the take** and gives one of three results:
 

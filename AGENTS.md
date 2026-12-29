@@ -40,7 +40,7 @@ Work through these steps in order. Each 🔍 is a quality gate: a step is done o
    - 🔍 Run `explainer sheet <topic>` again, confirm the duration and the audio track, and fix any `chapters:` warning that matters for where the video will be published. For a voice-over, confirm the duration and the files.
 9. **Hand over.** Tell the user the output path, the files that came with it (`.chapters.txt`, `.transcript.txt` and `.srt` next to an mp4), the duration, whether `.work/<topic>/` was kept, and anything you weren't sure about. Open or play files only when asked.
 
-`explainer finish <topic>` does steps 7 and 8 in one go, and takes several videos: `explainer finish <topic> <topic>`. It refuses `--4k`, `--vertical`, `--landscape` and `--remote` when a voice-over is among them, so finish voice-overs separately. When lines may not sound right, it makes the result, lists them and keeps `.work/<topic>/`, every time, until you run `explainer render <topic>` on its own.
+`explainer finish <topic>` does steps 7 and 8 in one go, and takes several videos: `explainer finish <topic> <topic>`. It leaves out the look at the pictures after narrating, so add `--keep` unless you have already done that; otherwise nothing is left to fix. It refuses `--4k`, `--vertical`, `--landscape` and `--remote` when a voice-over is among them, so finish voice-overs separately. When lines may not sound right, it makes the result, lists them and keeps `.work/<topic>/`, every time, until you run `explainer render <topic>` on its own.
 
 ### Fix individual lines
 

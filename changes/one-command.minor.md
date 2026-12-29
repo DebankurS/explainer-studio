@@ -25,10 +25,11 @@
 | `make sheet video=x` | `explainer sheet x` |
 | `make names video=x` | `explainer narrate x --names-only` |
 | `make narrate video=x` | `explainer narrate x` |
-| `make redo video=x match="some words"` | `explainer redo x "some words"` |
-| `make voiceover video=x` | `explainer finish x`, or `explainer narrate x` and then `explainer render x` |
-| `make render video=x` | `explainer render x` |
-| `make finish video="x y"` | `explainer finish x y` |
+| `make redo video=x match="some words"` | `explainer redo x "some words"`; for a voice-over, then `explainer render x --keep` to update the result |
+| `make voiceover video=x`, for a Remotion video | `explainer narrate x`; it only narrates, as before |
+| `make voiceover video=x`, for a voice-over | `explainer finish x` |
+| `make render video=x` | `explainer render x`; it still deletes the working files, unless you add `--keep` |
+| `make finish video="x y"` | `explainer finish x y`; the same goes for its working files |
 | `make session name=02_general` | `explainer voice new 02_general` |
 | `make record session=02_general take=part1` | `explainer voice record 02_general part1` |
 | `make voice-process` | `explainer voice process` |

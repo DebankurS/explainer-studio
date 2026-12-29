@@ -46,7 +46,7 @@ def save_mic(name):
         shutil.copy(REPO / "config.example.env", CONFIG)
     lines = [line for line in read_text(CONFIG).splitlines() if not line.startswith("REC_DEVICE=")]
     CONFIG.write_text("\n".join(lines + [f"REC_DEVICE={name}"]) + "\n", encoding="utf-8")
-    print(f"saved REC_DEVICE={name} to config.env (change later with: explainer voice record ... --choose-mic)")
+    print(f"saved REC_DEVICE={name} to config.env (change later with: explainer voice record <session> <take> --choose-mic)")
 
 
 def input_devices(sd):
@@ -76,7 +76,7 @@ def find_device(sd, name):
     for i, d in input_devices(sd):
         if d["name"] == name:
             return i, d
-    sys.exit(f"microphone '{name}' not found; is it plugged in? (pick another with: explainer voice record ... --choose-mic)")
+    sys.exit(f"microphone '{name}' not found; is it plugged in? (pick another with: explainer voice record <session> <take> --choose-mic)")
 
 
 def device_notes(sd, index, info):
