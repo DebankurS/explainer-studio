@@ -303,7 +303,7 @@ def add_halves(tokens):
     for token in tokens:
         whole = next((t for t in reversed(out) if t.forms[0] not in ("and", "a")), None)
         words = [t.forms[0] for t in out[out.index(whole) + 1 :]] if whole else []
-        if whole and whole.number.isdigit() and "half" in token.forms and words in ([], ["and", "a"]):
+        if whole and whole.number.isdigit() and "half" in token.forms and words == ([] if token.raw == "1/2" else ["and", "a"]):
             del out[out.index(whole) :]
             digits = whole.number + ".5"
             token = Token(whole.start, token.end, whole.raw, (digit_words(digits),), number=digits)
