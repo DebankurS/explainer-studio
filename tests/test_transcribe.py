@@ -166,6 +166,7 @@ class FakeProcess:
 
 @pytest.fixture
 def fake_whisper(monkeypatch):
+    sounds.espeak()
     fake = FakeWhisper()
 
     def run(*args, **kwargs):
