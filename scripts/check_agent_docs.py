@@ -16,9 +16,8 @@ DOCS = [
     *sorted((ROOT / "skills").glob("*/SKILL.md")),
     *sorted((ROOT / ".claude/skills").glob("*/SKILL.md")),
 ]
-MAKEFILE = (ROOT / "Makefile").read_text()
-TARGETS = set(re.findall(r"^([a-z][\w-]*):", MAKEFILE, re.M))
-MAKE_VARS = set(re.findall(r"\$\(([a-z]\w*)\)", MAKEFILE))
+OTHER_DOCS = [ROOT / name for name in ("README.md", "CONTRIBUTING.md", "docs/STYLES.md", "docs/TECH_NOTES.md", "voice_kit/README.md")]
+TARGETS = set(re.findall(r"^([a-z][\w-]*):", (ROOT / "Makefile").read_text(), re.M))
 TOP_LEVEL = {p.name for p in ROOT.iterdir()}
 CLASSES = {
     node.name: {item.name for item in node.body if isinstance(item, ast.FunctionDef)}
@@ -32,9 +31,8 @@ EXPLAINER_OPTIONS = {
 }
 OWNERS = {"self": "NarratedScene", "line": "Line"}
 
-MAKE_CALL = re.compile(r"\bmake ([a-z][\w-]*)((?: +[a-z]\w*=(?:\"[^\"]*\"|\S+))*)")
-MAKE_ARG = re.compile(r"([a-z]\w*)=")
-EXPLAINER_CALL = re.compile(r"(?<![^\s(;&|])explainer +([a-z][\w-]*)([^;&|]*)")
+MAKE_CALL = re.compile(r"\bmake ([a-z][\w-]*)")
+EXPLAINER_CALL = re.compile(r"(?<![^\s(;&|])(?<!from )explainer +([a-z][\w-]*)([^;&|]*)")
 EXPLAINER_ARG = re.compile(r"(?<!\S)--[a-z0-9][\w-]*")
 METHOD = re.compile(r"\b(self|line)\.(\w+)")
 LINK = re.compile(r"\]\(([^)#\s]+)")
@@ -78,6 +76,8 @@ def check_explainer(name, rest):
         if step == "--help":
             return []
         name = f"voice {step}"
+    if name in app.INTERNAL:
+        return []
     if name not in app.COMMANDS:
         return [f"explainer {name!r} is not a public command"]
     return [f"explainer {name}: option {a!r} is not in its help" for a in EXPLAINER_ARG.findall(rest) if a not in EXPLAINER_OPTIONS[name]]
@@ -86,13 +86,7 @@ def check_explainer(name, rest):
 def check_line(doc, text, in_fence):
     problems = []
     for span in code_spans(text, in_fence):
-        for target, args in MAKE_CALL.findall(span):
-            if target not in TARGETS:
-                problems.append(f"make target {target!r} is not in the Makefile")
-                continue
-            problems += [
-                f"make {target}: argument {a!r} is never read by the Makefile" for a in MAKE_ARG.findall(args) if a not in MAKE_VARS
-            ]
+        problems += [f"make {target} is going away: name the explainer command" for target in MAKE_CALL.findall(span) if target in TARGETS]
         for name, rest in EXPLAINER_CALL.findall(span):
             problems += check_explainer(name, rest)
         for owner, name in METHOD.findall(span):
@@ -108,14 +102,14 @@ def check_line(doc, text, in_fence):
 
 def main():
     failures = []
-    for doc in DOCS:
+    for doc in [*DOCS, *OTHER_DOCS]:
         in_fence = False
         for number, text in enumerate(doc.read_text().splitlines(), 1):
             if text.lstrip().startswith("```"):
                 in_fence = not in_fence
                 continue
             failures += [f"{doc.relative_to(ROOT)}:{number}: {p}" for p in check_line(doc, text, in_fence)]
-    print("\n".join(failures) or f"agent docs ok ({len(DOCS)} files)")
+    print("\n".join(failures) or f"docs ok ({len(DOCS)} for agents, {len(OTHER_DOCS)} others)")
     sys.exit(1 if failures else 0)
 
 

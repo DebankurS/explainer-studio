@@ -22,7 +22,9 @@ SCENE = re.compile(r"^class (\w+)\([^)]*\bNarratedScene\b[^)]*\)", re.MULTILINE)
 def open_video(video):
     work = config.WORK / video
     if is_video_name(video) and not work.is_dir() and (config.ROOT / "videos" / video).is_dir():
-        raise Failed("old_layout", f"videos/{video} is in the old layout.", f"run: bash scripts/migrate.sh {video}, then run the command again")
+        raise Failed(
+            "old_layout", f"videos/{video} is in the old layout.", f"run: bash scripts/migrate.sh {video}, then run the command again"
+        )
     if not is_video_name(video) or not work.is_dir():
         raise Failed(
             "no_such_video",

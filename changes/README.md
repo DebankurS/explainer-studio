@@ -17,7 +17,7 @@ The text goes into the changelog exactly as you write it. Write for someone who 
 
 ```markdown
 ### Faster drafts
-- `make draft` renders only the scenes you changed since the last draft (#12). Before, it rendered the whole video each time.
+- `explainer draft` renders only the scenes you changed since the last draft (#12). Before, it rendered the whole video each time.
 ```
 
 - Start with a `###` heading, then bullets. `#` and `##` headings aren't allowed, because they would end the section.

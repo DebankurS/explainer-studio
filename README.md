@@ -23,11 +23,36 @@
 
 ---
 
+## Quick start
+
+Get a copy and set it up, once:
+
+```bash
+git clone https://github.com/DebankurS/explainer-studio.git && cd explainer-studio
+uv run explainer setup
+```
+
+Then make a video:
+
+```bash
+explainer new gradient_descent
+explainer draft gradient_descent
+explainer finish gradient_descent
+```
+
+1. **`new`** asks how you want to make the video, and starts it. It names the file to write your script or your scene in.
+2. **`draft`** makes a quick preview, so you can check the pictures. Repeat it as often as you like.
+3. **`finish`** speaks every line, checks it, and renders the video to `output/gradient_descent.mp4`. Then it deletes the working files; add `--keep` if you may still want changes.
+
+It all runs on a laptop, without a GPU. You need [uv](https://docs.astral.sh/uv/getting-started/installation/) and a few free tools; `setup` lists the ones you don't have, with the command that installs each. [Set up your computer](#set-up-your-computer) has the details.
+
+You can also [let a coding agent do all of it](#use-it-with-an-ai-agent), from the script to the finished video.
+
 ## Contents
 
 - [What it does](#what-it-does)
 - [How it works](#how-it-works)
-- [Quick start](#quick-start)
+- [Set up your computer](#set-up-your-computer)
 - [Use it with an AI agent](#use-it-with-an-ai-agent)
 - [Make your first video](#make-your-first-video)
 - [Your voice](#your-voice)
@@ -43,7 +68,7 @@
 - 🧩 **Works with any visual style.** Build animations in Manim, React scenes in Remotion, or export a voice-over track with a timeline and subtitles for slides, screen recordings, web animation, or a video editor.
 - ✅ **Checks every line.** Each generated line is transcribed with Whisper and compared with the script before it's used. The two are compared word by word: a missing "not", a different number, or any word that sounds different or is missing fails the line. Different spellings of the same sound ("cache" and "cash") pass, and so does a missing "the", "a", "an", "of" or "and". A line that fails gets up to two more tries by itself: new takes with a GPU voice (F5 or Chatterbox), slightly different speeds with Kokoro. If it still fails, you see which words differ and what to do. A line with the right words is also checked for long pauses, a pace far from normal, a last word that is cut off, and sound after the last word. A GPU voice makes a new take of such a line; if that doesn't help, or with Kokoro, the audio is kept and the line is listed for you to listen to. **What it can't catch:** a mistake Whisper hides by writing the word it expected, a name that is said wrong but sounds close to right, odd emphasis, and noise behind the words. Listen to the result before you publish it. Only lines that passed are kept, and the final render stops and names any line without checked audio.
 - ⏱️ **Times itself.** In Manim, animations wait for the narration, so editing a sentence re-times the video.
-- 📈 **Grows with you.** Record more sessions and retrain; model versions never break existing videos. If a voice you use changes, `make narrate` makes the affected lines again and says why.
+- 📈 **Grows with you.** Record more sessions and retrain; model versions never break existing videos. If a voice you use changes, `explainer narrate` makes the affected lines again and says why.
 
 <p align="center">
   <img src="docs/assets/preview.png" alt="Stills from the example attention video" width="100%">
@@ -74,13 +99,13 @@ https://github.com/user-attachments/assets/f9609d94-0af8-45fa-bf9f-603777584e02
 | | Role | Runs on |
 |---|---|---|
 | **Local machine** | scripts, rendering (by default), the starter voice, recording, transcription, verification | macOS, Linux, or Windows via WSL2 (Ubuntu). The voice recorder also runs natively on Windows. |
-| **GPU host** (optional) | your own voice: generation and fine-tuning; rendering, when you ask for it with `where=remote` | any Linux machine with an NVIDIA GPU—either this machine (`COMPUTE=local` in `config.env`) or over SSH (`GPU_HOST`, including a Windows PC running Linux in WSL2, tested in #13) |
+| **GPU host** (optional) | your own voice: generation and fine-tuning; rendering, when you ask for it with `--remote` | any Linux machine with an NVIDIA GPU—either this machine (`COMPUTE=local` in `config.env`) or over SSH (`GPU_HOST`, including a Windows PC running Linux in WSL2, tested in #13) |
 
-## Quick start
+## Set up your computer
 
 Everything up to a finished, narrated video works **on a laptop, with no GPU**. The starter voice (Kokoro) runs locally. Your own fine-tuned voice is an upgrade you can add later.
 
-Install the tools for your system:
+Install the tools for your system. Only Manim needs LaTeX (`mactex`, `texlive`), and only Remotion needs Node.js:
 
 | System | Command |
 |---|---|
@@ -93,34 +118,39 @@ The Remotion style also needs Node.js 20.19 or later (Homebrew's `node` on macOS
 **Windows (WSL2) notes:**
 - Install the NVIDIA driver on Windows only; WSL2 exposes it to Ubuntu automatically. Never install a Linux NVIDIA driver inside WSL. (RTX 50-series Blackwell GPUs need PyTorch 2.7+ with CUDA 12.8+; the GPU environments already pin PyTorch 2.15+cu132.)
 - Keep the clone inside the WSL Linux filesystem (`~/explainer-studio`), not `/mnt/c/...`, for filesystem speed.
-- To record natively on Windows, the Windows side needs its own uv and its own clone. Install uv in PowerShell (`winget install astral-sh.uv`), clone the repo a second time on a Windows drive (for example `C:\explainer-studio`), and run `uv run python voice_kit/record.py <session> <take>` there. Don't run uv from a `\\wsl$\...` path: its virtualenv doesn't work across that share. The Windows clone is only for recording. Copy the session folder into the WSL clone (inside WSL: `cp -r /mnt/c/explainer-studio/voice_kit/sessions/<session> voice_kit/sessions/`), then run `make record session=<session> take=<take> check=1` inside WSL. A WAV from any other Windows recorder (mono, 48 kHz, 24-bit) goes the same way.
-- Or record inside WSL2 through WSLg: `sudo apt install libportaudio2 pulseaudio-utils`, then `make record` as on Linux.
+- To record natively on Windows, the Windows side needs its own uv and its own clone. Install uv in PowerShell (`winget install astral-sh.uv`), clone the repo a second time on a Windows drive (for example `C:\explainer-studio`), and run `uv run python voice_kit/record.py <session> <take>` there. Don't run uv from a `\\wsl$\...` path: its virtualenv doesn't work across that share. The Windows clone is only for recording. Copy the session folder into the WSL clone (inside WSL: `cp -r /mnt/c/explainer-studio/voice_kit/sessions/<session> voice_kit/sessions/`), then run `explainer voice record <session> <take> --check` inside WSL. A WAV from any other Windows recorder (mono, 48 kHz, 24-bit) goes the same way.
+- Or record inside WSL2 through WSLg: `sudo apt install libportaudio2 pulseaudio-utils`, then `explainer voice record` as on Linux.
 
-Then:
+Then run `uv run explainer setup` in your copy of this repo. You can run it again at any time, and `explainer setup --check` only shows what is ready and what is missing. Setup:
+
+- installs the Python packages into the copy, in the versions of its lock file;
+- creates `config.env`, your settings (starter voice: Kokoro);
+- downloads Whisper, which checks the narration, and the Kokoro voice, about 2 GB, into `voice_kit/`;
+- lists the tools that are missing, with the command that installs each one;
+- adds the shortcut, so that you can type just `explainer`, in any folder.
+
+**What the shortcut installs:** one tiny program named `explainer`, as a uv tool called `explainer-launcher`. It has no packages of its own. It only starts the command in your copy of this repo, so the versions in the lock file always apply. Inside a copy where you ran setup, it uses that copy; anywhere else, the one where you ran setup last. In a copy where you never ran setup, it stops and tells you, so that a downloaded folder can't run its own code.
+
+- **`explainer` isn't found?** Put `uv run` in front, inside the copy: `uv run explainer draft my_topic`. Setup also tells you if the shortcut's folder isn't on your `PATH`.
+- **You moved or deleted that copy?** Run `uv run explainer setup` in the new place.
+- **To remove the shortcut,** run `uv tool uninstall explainer-launcher`.
+
+**Try it with an example,** a 6½-minute Manim video:
 
 ```bash
-git clone https://github.com/DebankurS/explainer-studio.git && cd explainer-studio
-make setup
-make models
 mkdir -p .work && cp -r examples/attention .work/
-make narrate video=attention
-make render video=attention
+explainer finish attention
 ```
-
-- `make setup` installs the dependencies and creates `config.env` (starter voice: Kokoro).
-- `make models` downloads Whisper (for verification) and the Kokoro voice, about 2 GB.
-- `make narrate` narrates the example video with the starter voice; every line is verified.
-- `make render` renders it at 1080p to `output/attention.mp4`, then deletes the working copy in `.work/attention/` (add `keep=1` to keep it).
 
 **Upgrade to your own voice** (optional): you need an NVIDIA GPU on Linux—either on this same machine or over SSH (your workstation, a Windows PC running Linux in WSL2, or a rented cloud GPU). Install `uv`, `rsync`, `ffmpeg` and a C compiler (`apt install rsync ffmpeg build-essential cmake` on Ubuntu). In `config.env`, set `COMPUTE=local` to run on this machine, or set `GPU_HOST` (that selects `COMPUTE=ssh`; for a non-default port, use a `Host` alias in `~/.ssh/config`). To run GPU jobs (narration engines, F5 training, and evaluation) inside `gpu/Dockerfile` instead of installing Python GPU environments on the host, also set `GPU_RUNTIME=docker` (uses the NVIDIA Container Toolkit on Linux, or Docker Desktop's WSL2 backend on Windows—Docker Desktop is free for personal use, education, and small businesses, paid for larger companies; Docker on macOS cannot reach Metal, so Macs keep running natively). Then:
 
 ```bash
-make deploy-gpu
+explainer setup --gpu
 ```
 
-- `make deploy-gpu` installs the voice engines and Whisper on the GPU host and checks the GPU. It also says which voice clips on the host it replaces. Lines generated there are also checked there, so narration barely uses your machine.
+This installs the voice engines and Whisper on the GPU host and checks the GPU. It also says which voice clips on the host it replaces. Lines generated there are also checked there, so narration barely uses your machine.
 
-**Render on the GPU host too** (optional): `make render video=<n> where=remote` copies the video and its narration to the host, renders it there and copies the mp4 back to `output/<n>.mp4`, so your laptop stays free. Rendering uses the CPU, not the GPU, so it isn't always faster; it frees your machine. The host (Linux, or Linux in WSL2 on Windows) needs:
+**Render on the GPU host too** (optional): `explainer render <name> --remote` copies the video and its narration to the host, renders it there and copies the mp4 back to `output/<name>.mp4`, so your laptop stays free. Rendering uses the CPU, not the GPU, so it isn't always faster; it frees your machine. The host (Linux, or Linux in WSL2 on Windows) needs:
 
 | Style | On the host |
 |---|---|
@@ -133,7 +163,7 @@ Then record, train, and switch. See [Your voice](#your-voice).
 
 ## Use it with an AI agent
 
-The repo is set up for AI coding agents. [`AGENTS.md`](AGENTS.md), which Claude Code, Codex, Cursor, Gemini CLI, and others read automatically, holds the workflow every video shares (planning, script, narration, hand-over) and points to a playbook for each style in [`docs/agents/`](docs/agents/): draft, frame check, then render, with a quality gate at each step.
+The repo is set up for AI coding agents. [`AGENTS.md`](AGENTS.md), which Claude Code, Codex, Cursor, Gemini CLI, and others read automatically, holds the workflow every video shares (plan, script, draft, narration, render), with a quality gate at each step. It points to a playbook for each style in [`docs/agents/`](docs/agents/).
 
 There are also two installable skills, packaged as a plugin for each agent: `make-explainer-video` and `record-voice-session` (recording your voice for a custom voice model). Install them the way your agent does:
 
@@ -148,9 +178,9 @@ There are also two installable skills, packaged as a plugin for each agent: `mak
 
 On Claude Code versions before 2.1.275, add the marketplace first: `/plugin marketplace add DebankurS/explainer-studio`, then `/plugin install explainer-studio@explainer-studio`.
 
-The plugin brings in both skills. Videos are still made in a clone of this repo (with `make setup` and `make models`), and the skills offer to clone it if you aren't in one.
+The plugin brings in both skills. Videos are still made in a clone of this repo (with `uv run explainer setup`), and the skills offer to clone it if you aren't in one.
 
-Then just ask. You don't need to know how the videos are made: the agent asks, one question at a time, how you'd like the topic explained and what you already know, then describes the whole video back to you. Once you say yes, it writes a script that builds up from what you're missing and passes quickly over what you know. What you tell it stays in `.work/<n>/baseline.md`, which is git-ignored and deleted after the final render.
+Then just ask. You don't need to know how the videos are made: the agent asks, one question at a time, how you'd like the topic explained and what you already know, then describes the whole video back to you. Once you say yes, it writes a script that builds up from what you're missing and passes quickly over what you know. What you tell it stays in `.work/<name>/baseline.md`, which is git-ignored and deleted after the final render.
 
 For example:
 
@@ -164,19 +194,41 @@ For example:
 
 ## Make your first video
 
-**Manim style:**
+The steps and the options are the same in every style:
 
 ```bash
-make new name=gradient_descent style=manim
-make draft video=gradient_descent
-make narrate video=gradient_descent
-make render video=gradient_descent
+explainer new gradient_descent --style manim
+explainer draft gradient_descent
+explainer sheet gradient_descent
+explainer narrate gradient_descent
+explainer render gradient_descent
 ```
 
-- `make new` scaffolds `.work/gradient_descent/gradient_descent.py`, in a hidden working folder.
-- `make draft` renders a small preview so you can check the layout. It works before you narrate: lines without audio are silent, and their lengths are estimated.
-- `make narrate` generates your voice for every line and verifies it.
-- `make render` produces the final 1080p video, `output/gradient_descent.mp4`, and deletes `.work/gradient_descent/` (`keep=1` keeps it for more changes).
+1. **`new`** creates `.work/gradient_descent/`, a hidden working folder. Without `--style`, it asks. For a video held upright, add `--vertical`.
+2. **Write the video** in that folder. What you write depends on the style:
+
+   | Style | You write | You get |
+   |---|---|---|
+   | `manim` | `gradient_descent.py`: Python animations, with the lines to say | `output/gradient_descent.mp4` |
+   | `remotion` | `script.md`: the lines, and `src/scenes.tsx`: React scenes | `output/gradient_descent.mp4` |
+   | `voiceover` | `script.md`: the lines | `output/gradient_descent/`: the sound, a timeline and subtitles, for pictures you make elsewhere |
+
+3. **`draft`** makes a small preview. It works before you narrate: lines without audio are silent, and their lengths are estimated. `--lines 12-15` previews only those lines.
+4. **`sheet`** makes pictures of the newest draft or render, to check the layout at a glance.
+5. **`narrate`** speaks every line and checks it. Only new and changed lines are made again.
+6. **`render`** makes the final result, then deletes the working folder. `--keep` keeps it, and `--4k` makes the video larger.
+
+A voice-over has no pictures, so it skips `draft` and `sheet`, and `render` doesn't take `--vertical`, `--4k` or `--remote`.
+
+**`finish` narrates and renders in one go,** also several videos: `explainer finish gradient_descent attention`.
+
+Good to know:
+
+- **You changed a line and didn't narrate it?** The render stops and names the line, so an old or silent line can't get into the result.
+- **A line may not sound right?** `finish` still makes the result, lists the line and keeps the working folder, also when you run it again. When you're happy, run `explainer render gradient_descent` on its own.
+- **A voice-over among several videos?** `finish` then refuses `--4k`, `--vertical`, `--landscape` and `--remote`. Finish the voice-overs in a command of their own.
+
+A Manim scene looks like this. Each `self.vo()` block is one narration line, and the animations in it play while the line is spoken:
 
 ```python
 from manim import *
@@ -190,23 +242,14 @@ class GradientDescentExplained(NarratedScene):
             self.play(Write(title), run_time=2)
 ```
 
-**Voice-over style (any visuals):**
-
-```bash
-make new name=product_demo style=voiceover
-make voiceover video=product_demo
-```
-
-Edit `.work/product_demo/script.md` (one paragraph per line), then `make voiceover` writes `voiceover.wav`, `timeline.json`, `subtitles.srt`, `captions.json`, `transcript.txt` and, if the script has `##` headings, `chapters.txt` to `output/product_demo/` and deletes `.work/product_demo/` (`keep=1` keeps it; it stays anyway while lines may not sound right).
-
-More on both, and on adding new styles: [`docs/STYLES.md`](docs/STYLES.md).
+In `script.md`, each paragraph is one line, and each `##` heading starts a chapter. More on every style, and on adding new ones: [`docs/STYLES.md`](docs/STYLES.md).
 
 ## Your voice
 
-1. **Record** a session: `make session name=02_general`, then `make record …` for each take. It's mostly unscripted free talk, about 10 minutes, with a live meter and a quality check after every take.
-2. **Process** it with `make voice-process`: denoise, transcribe, and cut it into verified clips.
-3. **Train** on the GPU host with `make train version=v1`: fine-tune F5-TTS, about 30 minutes on a 16 GB GPU. `make train-status version=v1` shows progress.
-4. **Choose** a checkpoint: `make train-eval version=v1 ckpts="…"` exports them, compares them with the original F5 model on sentences kept out of training, and copies the samples back; listen, then set `EXPLAINER_VOICE` in `config.env`. To compare it with other engines on one scale, run `uv run explainer voice eval --voices <voice> <voice>...` ([how to read the table](voice_kit/README.md#4-pick-the-best-checkpoint)).
+1. **Record** a session: `explainer voice new 02_general`, then `explainer voice record 02_general` for each take. It's mostly unscripted free talk, about 10 minutes, with a live meter and a quality check after every take.
+2. **Process** it with `explainer voice process`: denoise, transcribe, and cut it into verified clips.
+3. **Train** on the GPU host with `explainer voice train v1`: fine-tune F5-TTS, about 30 minutes on a 16 GB GPU. `explainer voice status v1` shows progress.
+4. **Choose** a checkpoint: `explainer voice eval v1` lists them, and with `--checkpoints 1800 2400` exports those, compares them with the original F5 model on sentences kept out of training, and copies the samples back; listen, then set `EXPLAINER_VOICE` in `config.env`. To compare it with other engines on one scale, run `explainer voice eval --voices <voice> <voice>...` ([how to read the table](voice_kit/README.md#4-pick-the-best-checkpoint)).
 
 Every new recording session can feed a new model version. The full guide is [`voice_kit/README.md`](voice_kit/README.md).
 
@@ -216,38 +259,40 @@ Every new recording session can feed a new model version. The full guide is [`vo
 | `mine:ft3000:s02+s05:tuned` | F5-TTS fine-tuned on your voice | GPU host | personal and non-commercial videos in your voice |
 | `chatterbox:s02+s05` | Chatterbox zero-shot clone of your voice | GPU host | published or monetised videos in your voice |
 
-Set `EXPLAINER_VOICE` (default voice) and `EXPLAINER_PUBLISH_VOICE` (used with `publish=1`) in `config.env`. `make narrate` and `make voiceover` with `publish=1` save the publish voice with the video, so you give it once. A one-off override also works, before or after the command: `EXPLAINER_VOICE=kokoro:bm_george make narrate video=my_topic` or `make narrate video=my_topic EXPLAINER_VOICE=kokoro:bm_george`.
+Set `EXPLAINER_VOICE` (default voice) and `EXPLAINER_PUBLISH_VOICE` (used with `--publish`) in `config.env`. `explainer narrate` and `explainer finish` save the publish voice with the video, so you give `--publish` once. To use another voice for one command, put it in front: `EXPLAINER_VOICE=kokoro:bm_george explainer narrate my_topic`.
 
 Two more engines, **Orpheus 3B** (LoRA fine-tuning) and **Dia 1.6B** (zero-shot cloning), are installed as experiments and not yet evaluated. See [`voice_kit/engines/`](voice_kit/engines/).
 
 ## Commands
 
+Every command has `--help`, and `--json` prints its result for a program to read.
+
+**Making videos**
+
 | Command | What it does |
 |---|---|
-| `make setup` | install dependencies, create `config.env` |
-| `make models [training=1]` | download Whisper and the Kokoro starter voice (plus the denoiser for training, which is otherwise downloaded when a recording first needs it) |
-| `make deploy-gpu` | set up or update the compute backend (`COMPUTE` in `config.env`) |
-| `make new name=<n> style=manim\|remotion\|voiceover` | scaffold a new video (without `style=`, it asks) |
-| `make draft video=<n> [from=12 to=15] [format=vertical]` | quick preview (Manim: 480p; Remotion: quarter size), of the whole video or only those narration lines, before or after narrating |
-| `make narrate video=<n> [publish=1]` | generate and verify narration, in any style |
-| `make render video=<n> [format=vertical] [quality=4k] [where=remote] [keep=1]` | final render to `output/<n>.mp4` (a voice-over: to `output/<n>/`), 1920×1080 at 30 fps unless the video was started as vertical or you ask for [vertical or 4K](docs/STYLES.md#vertical-and-4k), with its chapters, transcript and subtitles next to it, here or on the GPU host; then deletes `.work/<n>/` unless `keep=1` |
-| `make finish video="<n> <n>" [format=vertical] [quality=4k] [where=remote] [publish=1] [fresh=1] [keep=1]` | narrate, verify and render several videos in one go, with progress, timings and a log per video (`.work/<n>/finish.log`, kept when a video fails); keeps `.work/<n>/` when lines may not sound right, until you run `make render` |
-| `make studio video=<n>` | live Remotion Studio preview, before or after narrating |
-| `make sheet video=<n> [every=5]` | contact sheets of the newest render or draft (in `.work/<n>/sheets/`, or a temporary folder once the working files are gone), plus its duration and audio |
-| `make migrate [video=<n>]` | move videos from the older `videos/` and `build/` folders into `.work/` and `output/`; narration that has no record of being checked is made again the next time you narrate |
-| `make redo video=<n> match="<phrase>"` | new take (new seed) of just the lines containing the phrase; both styles |
-| `make narrate video=<n> fresh=1` | regenerate every line |
-| `make names video=<n>` | list names in the script with no pronunciation entry, without narrating (the agent fills these in) |
-| `make voiceover video=<n> [publish=1] [keep=1]` | voice-over track, timeline with word times, subtitles, and word-level captions (a voice-over video's `.work/<n>/` is then deleted unless `keep=1` or lines may not sound right) |
-| `make session name=<n> [packs=… talk=…]` | new recording session script: mostly free-talk prompts plus short packs |
-| `make record session=<n> take=<id>` | record one take from your mic: live meter, then a quality check that blocks takes too noisy to clean (`check=1` checks an existing file) |
-| `make voice-process` | recording sessions → training clips; unchanged sessions are skipped (`fresh=1` rebuilds them all) |
-| `make train version=v2 [epochs=300]` | fine-tune your voice on the GPU host (runs in the background) |
-| `make train-status version=v2` | GPU usage, progress, saved checkpoints |
-| `make train-eval version=v2 ckpts="1800 3000"` | export checkpoints, score them against zero-shot F5 on held-out sentences, then copy the samples back |
-| `make check` | every code check (lint, format, imports, shell syntax, ShellCheck, tests, plugin manifests, agent docs), with a list of the ones that failed |
+| `explainer new <name> [--style manim\|remotion\|voiceover] [--vertical]` | starts a video (without `--style`, it asks) |
+| `explainer draft <name> [--lines 12-15] [--vertical\|--landscape]` | makes a quick preview, of the whole video or only those lines. `--live` opens Remotion's live preview instead |
+| `explainer finish <name> [<name>…] [--publish]` | narrates and renders one or more videos, with the options of `render`. When a video fails, its log is `.work/<name>/finish.log` |
+| `explainer sheet <name>` | makes pictures of the newest render or draft, to check the layout |
+| `explainer narrate <name> [--publish] [--fresh]` | speaks and checks every line. `--publish` uses your publish voice from now on, and `--fresh` makes every line again |
+| `explainer narrate <name> --names-only` | lists names that have no pronunciation yet, and narrates nothing |
+| `explainer redo <name> "<phrase>"` | gives the lines with a phrase a new take |
+| `explainer render <name> [--vertical\|--landscape] [--4k] [--remote] [--keep]` | makes the final result, 1920×1080 at 30 fps unless the video is [vertical or 4K](docs/STYLES.md#vertical-and-4k), with its chapters, transcript and subtitles. `--remote` renders on the GPU host, and `--keep` keeps the working files |
+| `explainer setup [--check] [--gpu]` | gets this computer ready, or only shows what is missing (`--check`), or sets up the GPU worker (`--gpu`) |
 
-**Typing just `explainer`:** the `make` targets above call a command named `explainer`. `uv run explainer setup` adds a shortcut for it that works in any folder and uses the package versions in this repo's lock file. Inside a copy of the repo where you ran setup, it uses that copy; anywhere else, the one where you ran setup last. In a copy where you never ran setup, it stops and tells you, so that a downloaded folder can't run its own code. If you move or delete that copy, the shortcut stops working; run `uv run explainer setup` in the new place to repair it. When a command prints a `make` command as the next step, run that one inside the copy. To remove it, run `uv tool uninstall explainer-launcher`.
+**Making your own voice**
+
+| Command | What it does |
+|---|---|
+| `explainer voice new <session>` | starts a recording session: mostly free talk, plus short texts to read |
+| `explainer voice record <session> [<take>]` | records the next take, or the one you name, with a live meter. Then it checks the take, and blocks one that is too noisy to clean |
+| `explainer voice process` | turns recordings into checked clips; unchanged sessions are skipped |
+| `explainer voice train <version> [--epochs 300]` | fine-tunes your voice on the GPU host, in the background |
+| `explainer voice status [<version>]` | shows how training is going, and the saved checkpoints |
+| `explainer voice eval <version> [--checkpoints 1800 2400]` | scores checkpoints on sentences kept out of training, and copies the samples back |
+
+**`make` still works, until the end of February 2027.** Each `make` command prints the `explainer` command to use instead. The [changelog](CHANGELOG.md) lists them all.
 
 ## Project layout
 
@@ -256,17 +301,17 @@ explainer/          the Python package
   voice.py          voice core: voices, narration cache, scripts, voice-over assembly (any style)
   manim_style.py    NarratedScene for the Manim style
   config.py         reads config.env; the .work/ and output/ paths
-  new.py            starts a video, for `make new`
-  draft.py          previews for `make draft` and `make studio`
-  narrate.py        narration for `make narrate`, `voiceover`, `names` and `redo`
-  render.py         final results for `make render` and `make finish`, and the cleanup after them
+  new.py            starts a video, for `explainer new`
+  draft.py          previews for `explainer draft`
+  narrate.py        narration for `explainer narrate` and `explainer redo`
+  render.py         final results for `explainer render` and `explainer finish`, and the cleanup after them
   video.py          a video's folder, style and scene, for the commands above
-  sheet.py          contact sheets for `make sheet`
-  setup.py          downloads the models for `make models`, and checks what this computer has
+  sheet.py          contact sheets for `explainer sheet`
+  setup.py          gets this computer ready for `explainer setup`, and checks what it has
   shortcut.py       adds the `explainer` shortcut
-  worker.py         runs scripts/compute.sh, for `make deploy-gpu`
-  voice_model.py    recording, training and scoring a voice, for `make record`, `make train` and the others
-  app.py, result.py the `explainer` command that the Makefile calls, and what it returns
+  worker.py         runs scripts/compute.sh, for `explainer setup --gpu`
+  voice_model.py    recording, training and scoring a voice, for `explainer voice`
+  app.py, result.py the `explainer` command, and what it returns
   cli.py            its internal step for scripts/compute.sh
 launcher/           the shortcut itself: runs `explainer` inside a copy of this repo
 .work/              hidden working folder per video while you make it: script, scene code, narration, drafts, logs (git-ignored)
@@ -274,8 +319,8 @@ output/             finished videos, <name>.mp4, and voice-over tracks, <name>/ 
 examples/           reference sources; copy one into .work/ to build it
   attention/        transformer attention (Manim)
   hello_voiceover/  script → voice-over track
-templates/          starters used by `make new`
-scripts/            compute.sh (GPU job dispatcher), migrate.sh
+templates/          starters used by `explainer new`
+scripts/            compute.sh (GPU job dispatcher), dev.py (tasks for people who work on this repo), migrate.sh
 voice_kit/          recording sessions, clip processing, training and narration scripts
 gpu/                uv environments for the GPU host (F5-TTS, Chatterbox, Orpheus, Dia)
 docs/               STYLES.md, TECH_NOTES.md, assets
@@ -283,17 +328,9 @@ package.json        npm workspace over .work/*, so Remotion videos share one nod
 tsconfig.json       lets Remotion, run from the repo root, compile each video's remotion.config.ts
 ```
 
-Each video's working files live in `.work/<n>/` only until its final render succeeds; then that folder is deleted and only `output/` remains, so changing a finished video means making it again. `keep=1` on `make render`, `make voiceover` or `make finish` keeps them; a failed render deletes nothing. `make voiceover` and `make finish` also keep them when they list lines that may not sound right.
+Each video's working files live in `.work/<name>/` only until its final render succeeds; then that folder is deleted and only `output/` remains, so changing a finished video means making it again. `--keep` keeps them; a failed render deletes nothing.
 
-Videos made with 0.7.x live in `videos/<n>/` and `build/<n>/`, and older ones kept everything (narration, `media/`, `out/`, `public/`, `node_modules/`) in `videos/<n>/`. Run `make migrate` once to move them into `.work/<n>/` and `output/`; it moves files, skips anything whose destination already exists, removes the emptied `videos/` and `build/`, and reinstalls the shared `node_modules/` for Remotion videos, moving each video's own copy to the Trash (macOS) or deleting it (elsewhere). Those versions kept no record of which lines passed the check, so the next `make narrate` or `make voiceover` generates the narration again, once.
-
-To build an example, copy it into `.work/` and narrate and render it with whatever voice you have set up:
-
-```bash
-mkdir -p .work && cp -r examples/attention .work/
-make narrate video=attention
-make render video=attention
-```
+**Videos from version 0.7 or older** live in `videos/<name>/` and `build/<name>/`. Move them once, with `bash scripts/migrate.sh`, before the end of February 2027, when that script goes away too. It moves files into `.work/<name>/` and `output/`, skips anything whose destination already exists, removes the emptied `videos/` and `build/`, and reinstalls the shared `node_modules/` for Remotion videos, moving each video's own copy to the Trash (macOS) or deleting it (elsewhere). Those versions kept no record of which lines passed the check, so the next `explainer narrate` makes the narration again, once.
 
 ## Licences
 
@@ -334,4 +371,4 @@ Only clone voices you have consent to use: your own, or someone who has explicit
 
 ## Contributing
 
-Issues and pull requests are welcome. See [`CONTRIBUTING.md`](CONTRIBUTING.md). Run `make check` before opening a PR.
+Issues and pull requests are welcome. See [`CONTRIBUTING.md`](CONTRIBUTING.md). Run `uv run python scripts/dev.py check` before opening a PR.

@@ -1,6 +1,6 @@
 # Script playbook
 
-For the subagent that writes a video's narration. Read `.work/<topic>/baseline.md` first: it holds the viewer, the video they agreed to, and what they know. Write the narration to `.work/<topic>/narration.md`, then report the outline in your reply. Create no scenes and run no `make` commands.
+For the subagent that writes a video's narration. Read `.work/<topic>/baseline.md` first: it holds the viewer, the video they agreed to, and what they know. Write the narration to `.work/<topic>/narration.md`, then report the outline in your reply. Create no scenes and run no `explainer` commands.
 
 ## Structure
 

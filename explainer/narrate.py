@@ -52,7 +52,9 @@ def add_words(voice_dir):
     if not todo:
         print("word timings up to date")
     elif not whisper_available():
-        print(f"{len(todo)} lines without word timings; whisper-cli or its model is missing (run: uv run explainer setup), so word times are estimated")
+        print(
+            f"{len(todo)} lines without word timings; whisper-cli or its model is missing (run: uv run explainer setup), so word times are estimated"
+        )
     else:
         for wav, text in todo:
             ensure_words(wav, text, sf.info(str(wav)).duration)

@@ -19,7 +19,7 @@ def problems(text, in_fence=False):
     [
         "Run `explainer sheet <topic>`.",
         "Run `uv run explainer sheet <topic> --json`.",
-        "`explainer --help`, the explainer studio, `make draft video=explainer`",
+        "`explainer --help`, the explainer studio, `make install`, `from explainer import tts`",
         "`explainer/voice.py`",
         "Run `explainer voice train <version> --epochs 5`, then `explainer voice status`.",
         "`explainer voice --help`",
@@ -42,6 +42,7 @@ def test_real_commands_pass(text):
         ("`explainer voice status --epochs 5`", "'--epochs'"),
         ("`explainer sheet x --every 5`", "'--every'"),
         ("`explainer sheet x --json && explainer bogus`", "'bogus'"),
+        ("`make draft video=x`", "make draft is going away"),
     ],
 )
 def test_wrong_commands_are_reported(text, problem):

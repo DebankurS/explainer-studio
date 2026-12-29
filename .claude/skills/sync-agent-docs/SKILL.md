@@ -7,7 +7,7 @@ metadata:
 
 # Sync the agent docs
 
-The agent docs are `AGENTS.md` (`CLAUDE.md` is a symlink to it), `docs/agents/*.md` and `skills/*/SKILL.md`. `scripts/check_agent_docs.py` already catches dead make targets, `explainer` commands, arguments, paths and scene methods. This pass catches the drift a script can't see: changed behaviour, defaults and numbers.
+The agent docs are `AGENTS.md` (`CLAUDE.md` is a symlink to it), `docs/agents/*.md` and `skills/*/SKILL.md`. `scripts/check_agent_docs.py` already catches old `make` commands, dead `explainer` commands, arguments, paths and scene methods. This pass catches the drift a script can't see: changed behaviour, defaults and numbers.
 
 Pick the mode first:
 
@@ -24,7 +24,7 @@ Pick the mode first:
 3. **Keep the shape.** Apply to every line the PR adds or touches in the agent docs:
    - `AGENTS.md` holds only what every task needs; what one path needs lives in that path's playbook.
    - Each instruction lives in one file, and other files point to it. The skill points to `AGENTS.md` and restates nothing.
-   - A line that repeats a one-command lookup (`make help`, `config.env`) or something the agent does by default gets deleted.
+   - A line that repeats a one-command lookup (`explainer --help`, `config.env`) or something the agent does by default gets deleted.
 4. **Verify and report.**
-   - Fix mode: `make check` passes. Tell the user each doc you changed, with the behaviour behind it.
+   - Fix mode: `uv run python scripts/dev.py check` passes. Tell the user each doc you changed, with the behaviour behind it.
    - Review mode: `python3 scripts/check_agent_docs.py` passes or its failures are in your comment. Write one comment listing each stale line as `file:line`, what changed in the code, and the replacement text. Post it with `gh pr comment`, or return it when the run asks for structured output. When nothing is stale, post nothing. Either way, end with a one-line verdict: in sync, or how many lines are stale.

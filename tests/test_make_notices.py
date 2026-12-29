@@ -47,7 +47,7 @@ CASES = [
         "explainer narrate one --fresh, explainer narrate two --fresh, then explainer finish one two --keep",
     ),
     ("manim", "redo", 'explainer redo <name> "<phrase>"'),
-    ("manim", "redo video=attention match=\"it's a rate, see\"", 'explainer redo attention "it\'s a rate, see"'),
+    ("manim", 'redo video=attention match="it\'s a rate, see"', 'explainer redo attention "it\'s a rate, see"'),
     ("manim", "redo video=attention match=rate publish=1", 'explainer narrate attention --publish, then explainer redo attention "rate"'),
     ("voiceover", "redo video=attention match=rate", 'explainer redo attention "rate", then explainer render attention --keep'),
     ("manim", "session name=02_a", "explainer voice new 02_a"),
@@ -73,8 +73,16 @@ CASES = [
     ("manim", "review-evals", f"{SCRIPT} review-evals"),
     ("manim", "migrate", None),
 ]
+OLD_COMMAND = re.compile(rf"\bmake (?:{'|'.join(TARGETS)})\b(?!-)")
+MAY_NAME_MAKE = ("CHANGELOG.md", "changes/", "Makefile", "tests/", "scripts/review/evals/cases/")
+AUDIO_WOULD_BE_MADE_AGAIN = {
+    ("voice_kit/engines/kokoro_gen.py", "make models"),
+    ("voice_kit/sessions/02_general/script.md", "make record"),
+    ("voice_kit/take_check.py", "make voice-process"),
+}
+REVIEWER_WOULD_NEED_NEW_TEST_RUNS = {("scripts/review/prompts/review.md", "make check")}
 
-pytestmark = pytest.mark.skipif(not shutil.which("make"), reason="needs make")
+needs_make = pytest.mark.skipif(not shutil.which("make"), reason="needs make")
 
 
 @pytest.fixture
@@ -106,6 +114,7 @@ def commands_in(notice):
     return [part.removeprefix("then ") for part in re.split(r", (?=then |explainer )", notice)]
 
 
+@needs_make
 @pytest.mark.parametrize(("style", "words", "use"), CASES)
 def test_a_target_says_what_to_use_instead(make, style, words, use):
     notice = f"make {words.split()[0]} is going away. Use: {use}" if use else MIGRATE
@@ -133,11 +142,15 @@ def test_the_new_command_exists(command):
     assert all(word in shown for word in words if word.startswith("--"))
 
 
+@needs_make
 def test_without_the_shortcut_the_notice_names_a_command_that_works(make):
     (make.programs / "explainer").unlink()
-    assert make("manim", "draft video=attention").stderr.splitlines()[0] == "make draft is going away. Use: uv run explainer draft attention"
+    assert (
+        make("manim", "draft video=attention").stderr.splitlines()[0] == "make draft is going away. Use: uv run explainer draft attention"
+    )
 
 
+@needs_make
 @pytest.mark.parametrize(
     ("words", "missing"),
     [("draft", "video="), ("new", "name="), ("redo video=attention", "match="), ("record session=a", "take="), ("train", "version=")],
@@ -145,3 +158,13 @@ def test_without_the_shortcut_the_notice_names_a_command_that_works(make):
 def test_a_missing_option_is_named(make, words, missing):
     done = make("manim", words)
     assert done.returncode and f"{missing} is missing" in done.stderr
+
+
+def test_no_doc_or_message_names_a_make_command():
+    listed = subprocess.run(["git", "ls-files"], cwd=ROOT, capture_output=True, text=True, check=True).stdout.splitlines()
+    found = set()
+    for name in listed:
+        if name.startswith(MAY_NAME_MAKE) or (ROOT / name).is_symlink():
+            continue
+        found |= {(name, old) for old in OLD_COMMAND.findall((ROOT / name).read_text(encoding="utf-8", errors="ignore"))}
+    assert found == AUDIO_WOULD_BE_MADE_AGAIN | REVIEWER_WOULD_NEED_NEW_TEST_RUNS
