@@ -75,7 +75,7 @@ One run does these steps in order: collect the lines, check the voice and the na
 - **Each batch starts in an empty folder,** `voice_kit/generated/<n>_raw/`, so audio of an earlier batch is never used by accident. Only lines that pass the check move into `voice/`.
 - **On a GPU worker, each try has a folder of its own,** `generated/<n>-<time>-<random>/`, because two computers can narrate videos with the same name at once. One call generates and checks it, and only checked audio is copied back. The folder is deleted afterwards, also after a failure or Ctrl+C, once what still runs in it has been stopped.
 - **`run_pending.sh` and `check_pending.sh` are sent with each narration,** so a worker with older copies can't ignore what they are asked, such as the number of the try. They find the worker's `voice_kit/` through `VOICE_KIT`, and without it in their own folder.
-- **With `--remote`,** neither Kokoro nor Whisper starts on this computer. A line without a transcript, from an earlier version, gets estimated word times.
+- **With `--remote`,** neither Kokoro nor Whisper starts on this computer, and Manim doesn't start to collect lines. The dry run is a job of its own in the `cpu` lane, and the narration queues after it with a new ticket. It gets the chosen voice in `EXPLAINER_VIDEO_VOICE`, because `video.json` has a new publish voice only once the run can start. A line without a transcript, from an earlier version, gets estimated word times.
 - **The publish voice** is read from `video.json` in every later step, so a change to `config.env` doesn't switch the voice of a video. A scene that sets `VOICE` keeps that voice; if the video has a publish voice, narration then stops, because the video would mix voices or miss the licence that the publish voice was chosen for.
 - **`--fresh`** drops the check records only once the GPU worker has answered, and old audio stays until a new take has passed. `redo` puts the take numbers back if the run can't start.
 - **Narration never writes to `output/`.** Rendering does.
@@ -268,7 +268,7 @@ Manim matches glyphs to characters one to one, and can switch off `liga` but not
 
 `explainer draft <n> --remote` uses the same kind of folder, the same tool checks and the same lane, with the sizes of a local draft. A Remotion track is still assembled here.
 
-How a Manim scene runs there, for a draft or a render:
+How a Manim scene runs there, for a draft, a render, or the dry run that collects the lines for `narrate`, `redo` or `finish`:
 
 - **`run_scene()` in `video.py` runs a Manim scene there** when it gets an `OnWorker`, which holds the name of the job, the command that does the same here, and the stopwatch. It returns the exit code, the scene's name and its lines, as it does without one. `timeline.json`, `chapters.json` and the mp4 end up where Manim would have put them here.
 - **Files are copied back after a failure too,** and only then does `compute.sh` fail with the scene's exit code, so a range past the end gives the same message as here.
@@ -282,12 +282,12 @@ Every narration, render and remote draft ends with a line of timings and adds on
 
 | Field | Meaning |
 |---|---|
-| `at`, `video`, `kind`, `status` | when, which video, `narrate`, `render` or `draft`, and the exit code |
+| `at`, `video`, `kind`, `status` | when, which video, `narrate`, `render`, `draft` or `names` (`--names-only` with a Manim scene on the worker), and the exit code |
 | `engine`, `compute` | the voice engine, and where the GPU work ran; null when not used |
 | `attempts`, `total` | tries, and seconds in total |
 | `stages` | each with `stage`, `seconds`, `attempt`, and `lines` for a stage that works line by line |
 
-Kokoro on this computer reports `generate`, `transcribe`, `trim` and `verify`. A GPU worker reports `generate` and `check`, which covers the last three and the word times, and over SSH also `transfer`. A remote render of a Remotion video reports `upload`, `render` (with installing packages) and `download`. A remote draft and a remote Manim render report `upload`, `prepare` (installing packages), `draw` and `download`. All report `wait` when another job on the worker was before them. Shell scripts add their stages to the file named in `EXPLAINER_TIMINGS`.
+Kokoro on this computer reports `generate`, `transcribe`, `trim` and `verify`. A GPU worker reports `generate` and `check`, which covers the last three and the word times, and over SSH also `transfer`. A remote render of a Remotion video reports `upload`, `render` (with installing packages) and `download`. A remote draft and a remote Manim render report `upload`, `prepare` (installing packages), `draw` and `download`, and so does a Manim dry run there, instead of `collect`. All report `wait` when another job on the worker was before them. Shell scripts add their stages to the file named in `EXPLAINER_TIMINGS`.
 
 ## Your own voice
 

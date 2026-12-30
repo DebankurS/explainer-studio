@@ -111,12 +111,12 @@ A voice-over's text files are in its folder. A video's are next to it, with its 
 
 | Command | With `--remote` | The machine needs |
 |---|---|---|
-| `narrate`, `redo` | makes and checks the audio there, also with Kokoro. A Manim scene still runs here first, to collect its lines | `explainer setup --gpu`, once |
+| `narrate`, `redo` | makes and checks the audio there, also with Kokoro, and first runs a Manim scene there to read its lines | `explainer setup --gpu`, once; for Manim also the tools below |
 | `render` | renders there and copies the mp4 back. It uses that machine's CPU, so it isn't always faster | the tools below |
 | `finish` | both | both |
 | `draft` | draws the draft there and copies it back, also with that machine's CPU | the tools below |
 
-If the machine is only set up for rendering, narrate here and then use `render --remote`. To render or draft, it needs Python 3 for every style, and:
+If the machine is only set up for rendering, narrate here and then use `render --remote`. To render, draft or run a scene, it needs Python 3 for every style, and:
 
 | Style | On Ubuntu 24.04 |
 |---|---|
@@ -125,7 +125,9 @@ If the machine is only set up for rendering, narrate here and then use `render -
 
 Each job uses a new folder in `~/explainer-render` there (`RENDER_DIR` in `config.env`), which is deleted afterwards.
 
-A remote draft or render needs no LaTeX, Node.js or Remotion packages on this computer, but narrating a Manim video still runs its scene here. A remote draft ends up where a local draft would be, so `explainer sheet` finds it. `--live` always opens here.
+With `--remote`, a draft, a render or a narration needs no LaTeX, Node.js or Remotion packages on this computer. Without it, narrating a Manim video runs its scene here. A remote draft ends up where a local draft would be, so `explainer sheet` finds it. `--live` always opens here.
+
+With `--remote`, narrating a Manim video always needs the machine, even when no line is new, because the scene has to run to give its lines. If the machine is off, the command stops and shows the one that does the same here. `narrate --names-only` takes `--remote` too.
 
 ## Adding a new style
 
