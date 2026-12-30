@@ -3,6 +3,10 @@ ifeq ($(shell command -v uv),)
 $(error uv is required: https://docs.astral.sh/uv/getting-started/installation/)
 endif
 EXPLAINER := $(if $(shell command -v explainer),explainer,uv run explainer)
+ifeq ($(where),local)
+export EXPLAINER_REMOTE := no
+EXPLAINER := EXPLAINER_REMOTE=no $(EXPLAINER)
+endif
 DEV = uv run python scripts/dev.py
 NOTICE = @printf '%s\n' '$(subst ','\'',make $@ is going away. Use: $(USE))' >&2
 NEED = @[ -n "$($(1))" ] || { echo "$(1)= is missing" >&2; exit 1; }

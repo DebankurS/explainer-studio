@@ -19,7 +19,7 @@ What someone changing the code needs and can't see in the code itself: file form
 | 3 | Collect the lines: from `script.md`, or from a dry run of the Manim scene | `narrate.py`, with `script.py`, or `video.py` and `manim_style.py` |
 | 4 | Check the voice and the names, and turn names into their spoken form | `narrate.py`, `voice.py`, `pronunciations.json` |
 | 5 | Find the lines that need audio: new ones, and those whose voice changed | `voice.py` (`tts()`), `voice_kit/changed.py`, `voice_kit/made_by.py` |
-| 6 | Speak them, on this computer or on the GPU worker | `voice_kit/engines/kokoro_gen.py`; or `worker.py`, `scripts/compute.sh`, `voice_kit/run_pending.sh` and the engine it picks in `voice_kit/engines/`, or `voice_kit/narrate.py` for F5. Kokoro runs there only with `--remote` |
+| 6 | Speak them, on this computer or on the GPU worker | `voice_kit/engines/kokoro_gen.py`; or `worker.py`, `scripts/compute.sh`, `voice_kit/run_pending.sh` and the engine it picks in `voice_kit/engines/`, or `voice_kit/narrate.py` for F5. Kokoro runs there only with `--remote` or `EXPLAINER_REMOTE=yes` |
 | 7 | Transcribe, cut off a leaked reference, compare with the script, measure pauses and pace | `voice_kit/transcribe.py`, `voice_kit/trim_leak.py` and `voice_kit/verify.py` (on the worker through `voice_kit/check_pending.sh`), with `words.py`, `delivery.py`, and `line_match.py` (which uses `line_tokens.py`, `spoken_numbers.py` and `sounds.py`) |
 | 8 | Keep the lines that passed, and try the others again | `voice_kit/accept.py`, `checks.py`, `narrate.py` |
 | 9 | Level the sound, time the words, and build the track for Remotion or a voice-over | `loudness.py`, `words.py`, `script.py` |
@@ -75,7 +75,7 @@ One run does these steps in order: collect the lines, check the voice and the na
 - **Each batch starts in an empty folder,** `voice_kit/generated/<n>_raw/`, so audio of an earlier batch is never used by accident. Only lines that pass the check move into `voice/`.
 - **On a GPU worker, each try has a folder of its own,** `generated/<n>-<time>-<random>/`, because two computers can narrate videos with the same name at once. One call generates and checks it, and only checked audio is copied back. The folder is deleted afterwards, also after a failure or Ctrl+C, once what still runs in it has been stopped.
 - **`run_pending.sh` and `check_pending.sh` are sent with each narration,** so a worker with older copies can't ignore what they are asked, such as the number of the try. They find the worker's `voice_kit/` through `VOICE_KIT`, and without it in their own folder.
-- **With `--remote`,** neither Kokoro nor Whisper starts on this computer, and Manim doesn't start to collect lines. The dry run is a job of its own in the `cpu` lane, and the narration queues after it with a new ticket. It gets the chosen voice in `EXPLAINER_VIDEO_VOICE`, because `video.json` has a new publish voice only once the run can start. A line without a transcript, from an earlier version, gets estimated word times.
+- **With `--remote` or `EXPLAINER_REMOTE=yes`,** neither Kokoro nor Whisper starts on this computer, and Manim doesn't start to collect lines. The dry run is a job of its own in the `cpu` lane, and the narration queues after it with a new ticket. It gets the chosen voice in `EXPLAINER_VIDEO_VOICE`, because `video.json` has a new publish voice only once the run can start. A line without a transcript, from an earlier version, gets estimated word times.
 - **The publish voice** is read from `video.json` in every later step, so a change to `config.env` doesn't switch the voice of a video. A scene that sets `VOICE` keeps that voice; if the video has a publish voice, narration then stops, because the video would mix voices or miss the licence that the publish voice was chosen for.
 - **`--fresh`** drops the check records only once the GPU worker has answered, and old audio stays until a new take has passed. `redo` puts the take numbers back if the run can't start.
 - **Narration never writes to `output/`.** Rendering does.
@@ -171,7 +171,7 @@ This record says that `<key>.wav` passed the check. A line without a valid recor
 
 - **Compared once in each `explainer narrate`.** A line with any difference, or without `made_by`, is made again under the same key, and the run says why. Drafts and renders don't compare.
 - **Whole files count,** so an unrelated edit to an engine script listed in `voice_kit/made_by.py`, or to a lock file in `gpu/`, also makes that engine's lines again. That is the safe side: no setting can be forgotten.
-- **The GPU worker is asked what it uses** when the lines are made there: with a GPU voice, or with `--remote`. If a clip, script, lock file or revision here differs from the worker's, the run stops and asks for `explainer setup --gpu`, because new audio would still use the old one. Checkpoints aren't compared that way, because only the worker's copy is used.
+- **The GPU worker is asked what it uses** when the lines are made there: with a GPU voice, or with `--remote` or `EXPLAINER_REMOTE=yes`. If a clip, script, lock file or revision here differs from the worker's, the run stops and asks for `explainer setup --gpu`, because new audio would still use the old one. Checkpoints aren't compared that way, because only the worker's copy is used.
 - **Before each try, the worker is asked again,** once it is the narration's turn. A setup or a new export may have changed the voice while it waited, and the new audio would be recorded as made by the old one. If anything differs from `made_by.json`, which was written before the wait, the run stops with exit code 75 from `compute.sh` and makes nothing.
 - **Kokoro's lines count as the same wherever they were made,** because both computers use the same model files, script and packages. `uv.lock` and `gpu/uv.lock` must therefore have the same versions of `kokoro-onnx` and `onnxruntime`; a test checks it.
 - **When the worker is off,** everything except the trained voice is compared with the files here. Lines that need no new audio are reused, with a message about what couldn't be checked. If one does need new audio, the run stops.
@@ -329,7 +329,7 @@ The recorder writes the raw sound to disk while you speak, so a crash still leav
 
 ### Voice engines
 
-- **Kokoro** runs on this computer, or on the GPU worker's CPU with `--remote`. Each process uses exactly 2 threads, because its output depends on the number of threads; only the number of processes adapts to the computer, so that speed changes and sound doesn't. `KOKORO_JOBS` sets that number on this computer; the worker chooses its own. Different processors can still give slightly different audio.
+- **Kokoro** runs on this computer, or on the GPU worker's CPU with `--remote` or `EXPLAINER_REMOTE=yes`. Each process uses exactly 2 threads, because its output depends on the number of threads; only the number of processes adapts to the computer, so that speed changes and sound doesn't. `KOKORO_JOBS` sets that number on this computer; the worker chooses its own. Different processors can still give slightly different audio.
 - **F5** often starts a line with the end of its reference. The first three words of the line are looked for among the first 12 heard words, and if they start later with a similarity of at least 0.8, everything before them is cut. Silence added to a reference doesn't help, because F5 strips it.
 - **Chatterbox** prepares a reference once and keeps it until a line needs another. Its inaudible watermark needs `pkg_resources`, hence `setuptools<81`.
 
@@ -356,6 +356,7 @@ The recorder writes the raw sound to disk while you speak, so a crash still leav
 
 ## The GPU worker
 
+- **`Options` in `render.py` keeps what was typed apart from where the work runs.** `remote` is a typed `--remote`, `setting` is `EXPLAINER_REMOTE=yes`, and `there` is either. Only `remote` can cause a refusal or appear in a suggested command. Text that says how to work here instead comes from `here()`, because leaving out `--remote` doesn't help while the setting is on. `video_commands.py` reads the setting, so a function called from Python uses the worker only when it is told to.
 - **`scripts/compute.sh` prints text for people.** `explainer` copies it to standard error, and its last line becomes the `problem` of a failure.
 - **Names of voices and versions are checked before they reach the worker,** because they end up in a remote command without quotes.
 - **The newest version** of a voice is the one trained last, not the one with the highest number.

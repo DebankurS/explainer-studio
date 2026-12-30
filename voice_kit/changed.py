@@ -101,7 +101,7 @@ def couldnt_check(unknown, why):
     return f"Couldn't check whether {what} changed, because {why}. If you {did}, {WHAT_TO_DO[why]} and narrate again."
 
 
-def main(pending_path, voice_dir, worker="", fresh=""):
+def main(pending_path, voice_dir, worker="", fresh="", here=""):
     pending = Path(pending_path)
     items = json.loads(pending.read_text())
     now, why = every_voice(items, repo=True), MISSING
@@ -114,8 +114,9 @@ def main(pending_path, voice_dir, worker="", fresh=""):
     for reason, count in reasons.items():
         print(f"{count} line{'' if count == 1 else 's'} again: {reason}", flush=True)
     if todo and why in (OFF, NO_ANSWER):
-        here = " Or leave out --remote to make it on this computer." if items[0]["engine"] in LOCAL_ENGINES else ""
-        sys.exit(f"New audio is needed, but {why}. {WHAT_TO_DO[why].capitalize()}, then narrate again.{here} Nothing was narrated.")
+        instead = f"make it on this computer once: {here}." if here else "leave out --remote to make it on this computer."
+        instead = f" Or {instead}" if items[0]["engine"] in LOCAL_ENGINES else ""
+        sys.exit(f"New audio is needed, but {why}. {WHAT_TO_DO[why].capitalize()}, then narrate again.{instead} Nothing was narrated.")
     if unknown:
         print(couldnt_check(unknown, why), flush=True)
     (Path(voice_dir) / "made_by.json").write_text(json.dumps(now, indent=1))
@@ -126,4 +127,4 @@ def main(pending_path, voice_dir, worker="", fresh=""):
 
 
 if __name__ == "__main__":
-    main(*sys.argv[1:5])
+    main(*sys.argv[1:6])

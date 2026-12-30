@@ -4,6 +4,7 @@ import threading
 import time
 import traceback
 from contextlib import contextmanager, redirect_stderr, redirect_stdout, suppress
+from dataclasses import replace
 
 from explainer.narrate import narrate
 from explainer.render import Options, Rendering, check_worker, no_pictures
@@ -46,7 +47,7 @@ def announce(text):
 
 def finish_one(video, options, voiceover, tag, publish, fresh, keep):
     try:
-        job = Rendering(video, Options() if voiceover else options)
+        job = Rendering(video, Options() if voiceover else options, keep)
     except Failed as error:
         return stopped("finish", video, error)
     log, failure = job.work / "finish.log", None
@@ -55,6 +56,7 @@ def finish_one(video, options, voiceover, tag, publish, fresh, keep):
             announce(f"{tag}: narration")
             narrated = narrate(video, publish, fresh, finishing=True, keep_warnings=True, options=options)
             if narrated.ok:
+                job.keep = keep or bool(narrated.problems)
                 announce(f"{tag}: rendering")
                 job.run()
         except Failed as error:
@@ -93,7 +95,7 @@ def finish_commands(videos, voiceovers, options, flags):
     spoken = [video for video in videos if video in voiceovers and options.for_pictures()]
     pictures = [video for video in videos if video not in spoken]
     groups = [(pictures, options.typed()), (spoken, options.place())]
-    return ", then ".join(" ".join(["explainer finish", *names, *typed, *flags]) for names, typed in groups if names)
+    return [" ".join(["explainer finish", *names, *typed, *flags]) for names, typed in groups if names]
 
 
 def summary(results, voiceovers, options, flags):
@@ -106,7 +108,7 @@ def summary(results, voiceovers, options, flags):
         if not result.ok:
             problems.append({"video": result.video, "failed": result.message.splitlines()[0], "next": result.next})
         problems += [{"video": result.video, **problem} for problem in result.problems]
-    again = finish_commands([result.video for result in failed], voiceovers, options, flags)
+    again = ", then ".join(finish_commands([result.video for result in failed], voiceovers, options, flags))
     return Result(
         not failed,
         "finish",
@@ -119,14 +121,15 @@ def summary(results, voiceovers, options, flags):
     )
 
 
-def finish(videos, publish=False, fmt=None, quality="1080", remote=False, keep=False, fresh=False, mixed=False):
-    videos, options, start = list(dict.fromkeys(videos)), Options(fmt, quality, remote), time.monotonic()
+def finish(videos, publish=False, fmt=None, quality="1080", remote=False, keep=False, fresh=False, mixed=False, setting=False):
+    videos, options, start = list(dict.fromkeys(videos)), Options(fmt, quality, remote, setting), time.monotonic()
+    flags = [f"--{name}" for name, given in (("publish", publish), ("fresh", fresh), ("keep", keep)) if given]
     voiceovers = [video for video in videos if is_voiceover(video)]
     try:
         if voiceovers and options.for_pictures() and not mixed:
             raise no_pictures(voiceovers, options.for_pictures(), alone=len(videos) == 1)
-        if options.remote:
-            check_worker("finish it")
+        if options.there:
+            check_worker(options, "finish it", *finish_commands(videos, voiceovers, replace(options, remote=False), flags))
     except Failed as error:
         return stopped("finish", videos[0] if len(videos) == 1 else None, error)
     results = []
@@ -141,5 +144,4 @@ def finish(videos, publish=False, fmt=None, quality="1080", remote=False, keep=F
         announce(f"{tag}: {'done' if result.ok else 'FAILED'} ({minutes}m{seconds:02d}s so far)")
         if len(videos) > 1:
             print(result.as_text(), file=sys.stderr, flush=True)
-    flags = [f"--{name}" for name, given in (("publish", publish), ("fresh", fresh), ("keep", keep)) if given]
     return results[0] if len(results) == 1 else summary(results, voiceovers, options, flags)

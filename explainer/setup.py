@@ -141,7 +141,18 @@ def worker():
     return done.stdout.strip().removeprefix("compute: "), None
 
 
-def voices(worker_shown):
+def remote(worker_shown):
+    try:
+        on = config.always_remote(config.CONFIG_FILE)
+    except ValueError as error:
+        return False, [problem(str(error), EVERY_VIDEO, f"set {config.REMOTE} to yes or no in config.env")]
+    if on and not worker_shown.startswith("ssh"):
+        what = f"{config.REMOTE}=yes needs a GPU worker over SSH, and the worker is: {worker_shown.partition(' (')[0]}"
+        return False, [problem(what, EVERY_VIDEO, f"set GPU_HOST in config.env, or {config.REMOTE}=no")]
+    return on, []
+
+
+def voices(worker_shown, always_there=False):
     from explainer.voice import LOCAL_ENGINES, STARTER_VOICE, voice_item
 
     settings = config.load_config(config.CONFIG_FILE)
@@ -157,7 +168,7 @@ def voices(worker_shown):
             lines.append(f"{label}: {voice} (not a voice)")
             problems.append(problem(f"{key}={voice} isn't a voice", needed_for, f"set it in config.env, for example {key}={STARTER_VOICE}"))
             continue
-        lines.append(f"{label}: {voice} (runs on {'this computer' if local else 'the GPU worker'})")
+        lines.append(f"{label}: {voice} (runs on {'this computer' if local and not always_there else 'the GPU worker'})")
         if not local and not worker_shown.startswith(("ssh", "local")):
             fix = f"set GPU_HOST in config.env, or use a voice that runs here: {key}={STARTER_VOICE}"
             problems.append(problem(f"{voice} needs a GPU worker, and none is set up for narration", needed_for, fix))
@@ -199,13 +210,15 @@ def setup(check=False, training=False, models_only=False):
     if not models_only:
         installed, missing = tools()
         worker_shown, wrong = worker()
-        voice_lines, unusable = voices(worker_shown)
+        always_there, wrong_setting = remote(worker_shown)
+        voice_lines, unusable = voices(worker_shown, always_there)
         shortcut_shown, broken = shortcut(config.ROOT, again, check)
-        problems += [*missing, *unusable, *([wrong] if wrong else [])]
+        problems += [*missing, *unusable, *wrong_setting, *([wrong] if wrong else [])]
         problems += [problem(broken[0], SHORTCUT, broken[1])] if broken else []
         start = start if broken or shortcut_shown.startswith("none") else "explainer"
+        always = f", for every command that can use it ({config.REMOTE}=yes)" if always_there else ""
         lines = [f"Settings: {settings}", *lines, f"Tools: {', '.join(installed) or 'none yet'}"]
-        lines += [*voice_lines, f"GPU worker: {worker_shown}", *wsl2(), f"Shortcut: {shortcut_shown}"]
+        lines += [*voice_lines, f"GPU worker: {worker_shown}{always}", *wsl2(), f"Shortcut: {shortcut_shown}"]
     ok, summary = headline(problems)
     if models_only:
         summary = "The models are ready." if ok else "Some models aren't ready."

@@ -7,7 +7,7 @@ import traceback
 from contextlib import redirect_stdout
 
 from explainer.command import WrongUsage
-from explainer.result import Result
+from explainer.result import Failed, Result, stopped
 from explainer.video_commands import EVERYDAY, OTHERS
 from explainer.voice_commands import VOICE
 
@@ -102,6 +102,8 @@ def execute(argv):
         return result, 0 if result.ok else 1
     except WrongUsage as error:
         return error.result, 2
+    except Failed as error:
+        return stopped(args.command, None, error), 1
     except KeyboardInterrupt:
         return Result(
             False, args and args.command, reason="stopped", message="Stopped before it was done.", next="run the command again"
