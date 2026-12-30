@@ -273,7 +273,7 @@ Manim matches glyphs to characters one to one, and can switch off `liga` but not
 `explainer render <n> --remote` renders on the SSH host of the voices. Rendering uses the CPU, not the GPU.
 
 - **Each render gets a new folder** on the host, `<n>-<timestamp>-<pid>` in `RENDER_DIR` (default `~/explainer-render`), so nothing left by an earlier one can affect it. Only the download caches of uv and npm stay. The folder is deleted afterwards, also after a failure or Ctrl+C, once what still runs in it has been stopped.
-- **Renders [wait their turn](#jobs-wait-their-turn)** in the `cpu` lane, so one can run next to a narration with a GPU voice, but not next to one with Kokoro. The worker needs Python 3 for that, but not `explainer setup --gpu`.
+- **Renders [wait their turn](#jobs-wait-their-turn)** in the `cpu` lane, so up to three run at once, next to a narration with a GPU voice. The worker needs Python 3 for that, but not `explainer setup --gpu`.
 - **`package-lock.json` isn't copied.** One written on macOS lists only the macOS builds of some packages (npm/cli#4828), so a Linux install from it fails. The versions in `package.json` are exact instead.
 - **`npm install` first prefers its cache** and tries online when that fails, because npm's cached list of versions can be too old.
 - **Nothing is narrated there.** The voice settings are passed on so that a scene finds the same audio.
@@ -376,14 +376,19 @@ The recorder writes the raw sound to disk while you speak, so a crash still leav
 - **Python scripts for the worker must be copied there.** `setup` over SSH has a fixed list of files, so a new script in `voice_kit/` has to be added to it.
 - **Whisper is built on the worker** from the pinned source, with CUDA when `nvcc` is found. Another `whisper-cli` on its `PATH` isn't used.
 - **With Docker,** the image holds the environments and Whisper, and `voice_kit/` is mounted into it. Containers run as the calling user, so files in it don't belong to root. The Hugging Face cache is a volume that stays.
+- **The image's Whisper is built for the GPUs of its worker.** A build can't see them, so setup reads their types with `nvidia-smi` and passes them as `CUDA_ARCHITECTURES`. After a change of card, run `explainer setup --gpu` again.
+- **A worker over SSH without a GPU works with Docker too,** slowly. Containers get `--gpus all` only if `nvidia-smi -L` works there, because Docker refuses it otherwise, and setup builds Whisper without CUDA, whose driver library is missing there. Training always asks for the GPU, unless `VK_DEVICE=cpu`, so Docker refuses to start it there: its container runs in the background, where nobody would see it stop.
+- **Whisper starts about 4 seconds slower in a new container,** once per job, because the driver's compute cache is deleted with it.
+- **`check_pending.sh` uses the image's Whisper in a container.** One that was built on the worker itself is visible there in `voice_kit/`, but its libraries aren't.
 - **Ctrl+C while recording** belongs to the recorder, which stops a take with it, so `explainer` ignores it until the recorder ends.
 
 ### Jobs wait their turn
 
 `scripts/worker_queue.py` runs each render, draft, narration, training, scoring, comparison and setup on the worker, also on a local one. `compute.sh` sends it along with every job, so it uses only Python's standard library and works on a worker that was never set up.
 
-- **Two lanes, one job at a time in each:** `cpu` for renders, drafts and narrations with Kokoro, `gpu` for narrations with a GPU voice, training, scoring and comparing. `info`, `made-by`, `status`, `versions` and copying results back never wait.
-- **Setup takes both lanes,** because it replaces files that any job may be using. It waits for `cpu` first and keeps it while it waits for `gpu`. Nothing else takes two lanes, so jobs can't wait for each other in a circle. Behind a long training, the jobs of the `cpu` lane therefore wait for the setup too. This computer copies the files once the job has started on the worker, which waits for them and then installs.
+- **Two lanes:** `cpu` for renders, drafts and narrations with Kokoro, `gpu` for narrations with a GPU voice, training, scoring and comparing. `info`, `made-by`, `status`, `versions` and copying results back never wait.
+- **Up to three jobs of the `cpu` lane run at once,** one for every four processor cores and 10 GB of memory, because a Manim scene keeps fewer than two cores busy, but a Remotion render in 4K uses over 7 GB. They still start in order. The `gpu` lane has one place. `CPU_JOBS` in `worker_queue.py` is the limit. A job of an older version doesn't say whether it is a setup, so nothing starts next to it.
+- **Setup takes both lanes, alone,** because it replaces files that any job may be using. It waits for `cpu` first and keeps it while it waits for `gpu`. Nothing else takes two lanes, so jobs can't wait for each other in a circle. Behind a long training, the jobs of the `cpu` lane therefore wait for the setup too. This computer copies the files once the job has started on the worker, which waits for them and then installs.
 - **`explainer voice train` queues twice,** once for setup and once for training. Setup has given up its lanes by then, so the two can't block each other.
 - **Training outlives its runner** (`--background`). Once it has started, the runner leaves its processes and its ticket alone. Without Docker, the training inherits the lock; with Docker, a `docker wait` that goes on in the background holds it. The ticket ends with the last process that holds it, or with the container, and the next job removes the file. A client that is lost during the preparation still stops everything.
 - **Whisper checks Kokoro's lines on the GPU if 3 GB of its memory is free,** measured with `nvidia-smi` when the check starts, and on the CPU otherwise. The job stays in the `cpu` lane, so it never waits for training. On the CPU a line takes about 13 seconds instead of half a second.

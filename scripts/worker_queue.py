@@ -27,6 +27,9 @@ NOTHING = "nothing"
 GPU_SHARE = 0.8
 MEMORY_GB = 8
 MEMORY_SHARE = 0.5
+CPU_JOBS = 3
+CORES_FOR_A_JOB = 4
+GB_FOR_A_JOB = 10
 PROC = Path(os.environ.get("WORKER_QUEUE_PROC", "/proc"))
 SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
 
@@ -63,6 +66,24 @@ def docker(*words):
     return subprocess.run(["docker", *words], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=DOCKER_ANSWERS)
 
 
+def places(lane):
+    if lane != "cpu":
+        return 1
+    asked = os.environ.get("WORKER_QUEUE_PLACES")
+    if asked:
+        return int(asked)
+    try:
+        memory = int(memory_gb("MemTotal")[0] / GB_FOR_A_JOB)
+    except (OSError, ValueError, KeyError):
+        memory = 1
+    return max(1, min(CPU_JOBS, (os.cpu_count() or 1) // CORES_FOR_A_JOB, memory))
+
+
+def memory_gb(*names):
+    sizes = dict(re.findall(r"^(\w+): +(\d+) kB$", (PROC / "meminfo").read_text(), flags=re.M))
+    return [int(sizes[name]) / 1024**2 for name in names]
+
+
 def container_runs(name):
     try:
         return bool(name) and docker("inspect", "-f", "{{.State.Running}}", name).stdout.strip() == "true"
@@ -83,8 +104,8 @@ def is_live(path):
 
 
 class Ticket:
-    def __init__(self, lane, what, container):
-        self.about = {"what": what, "container": container}
+    def __init__(self, lane, what, container, alone=False):
+        self.about = {"what": what, "container": container, "alone": alone}
         self.paths, self.locks = [], []
         self.queue_in(lane)
 
@@ -117,6 +138,11 @@ class Ticket:
                     found.append(read_json(path))
         return found
 
+    def has_to_wait_for(self, ahead):
+        if self.about["alone"] or any(job.get("alone", True) for job in ahead):
+            return bool(ahead)
+        return len(ahead) >= places(self.path.parent.name)
+
     def remove(self):
         with alone():
             for path in self.paths:
@@ -146,7 +172,7 @@ def wait_for_turn(ticket, client):
     reason, said = None, 0
     while True:
         ahead = ticket.ahead()
-        if not ahead:
+        if not ticket.has_to_wait_for(ahead):
             return reason is not None
         now = len(ahead), ahead[0].get("what"), bool(ahead[0].get("started"))
         if now != reason or time.monotonic() - said >= SAY_AGAIN:
@@ -197,8 +223,7 @@ def processor_is_busy():
 
 def memory_is_full():
     try:
-        sizes = dict(re.findall(r"^(\w+): +(\d+) kB$", (PROC / "meminfo").read_text(), flags=re.M))
-        free, total = (int(sizes[name]) / 1024**2 for name in ("MemAvailable", "MemTotal"))
+        free, total = memory_gb("MemAvailable", "MemTotal")
         return free < min(MEMORY_GB, total * MEMORY_SHARE)
     except (OSError, ValueError, KeyError):
         return False
@@ -374,7 +399,7 @@ def main():
     for number in SIGNALS:
         signal.signal(number, lose)
     try:
-        ticket = Ticket(args.lane.split(",")[0], args.what, args.container)
+        ticket = Ticket(args.lane.split(",")[0], args.what, args.container, alone="," in args.lane)
         return supervise(ticket, args)
     except Lost as lost:
         return lost.code
