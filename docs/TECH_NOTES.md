@@ -363,6 +363,10 @@ The recorder writes the raw sound to disk while you speak, so a crash still leav
 - **Python scripts for the worker must be copied there.** `setup` over SSH has a fixed list of files, so a new script in `voice_kit/` has to be added to it.
 - **Whisper is built on the worker** from the pinned source, with CUDA when `nvcc` is found. Another `whisper-cli` on its `PATH` isn't used.
 - **With Docker,** the image holds the environments and Whisper, and `voice_kit/` is mounted into it. Containers run as the calling user, so files in it don't belong to root. The Hugging Face cache is a volume that stays.
+- **The image's Whisper is built for the GPUs of its worker.** A build can't see them, so setup reads their types with `nvidia-smi` and passes them as `CUDA_ARCHITECTURES`. After a change of card, run `explainer setup --gpu` again.
+- **A worker without a GPU works with Docker too,** slowly. Containers get `--gpus all` only if `nvidia-smi -L` works there, because Docker refuses it otherwise, and setup builds Whisper without CUDA, whose driver library is missing there. Training still refuses to start.
+- **Whisper starts about 4 seconds slower in a new container,** once per job, because the driver's compute cache is deleted with it.
+- **`check_pending.sh` uses the image's Whisper in a container.** One that was built on the worker itself is visible there in `voice_kit/`, but its libraries aren't.
 - **Ctrl+C while recording** belongs to the recorder, which stops a take with it, so `explainer` ignores it until the recorder ends.
 
 ### Jobs wait their turn

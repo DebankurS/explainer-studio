@@ -123,8 +123,9 @@ stages: generate 1, check 1
 + voice_kit/generated/scene_raw/checked/from_check_pending.sh.wav
 
 == narrate [local-docker]
-$ (in ..) python3 'REPO/scripts/worker_queue.py' --lane gpu --what 'narration of scene' --folder 'REPO/voice_kit/generated/scene-TIME-RANDOM' --container explainer_scene-TIME-RANDOM --uses f5 nice bash -c 'cd REPO/voice_kit && docker run --rm --gpus all --user $(id -u):$(id -g) -e HOME=/tmp -v "$PWD:/workspace" -v REPO/explainer:/workspace/explainer:ro -v explainer-hf-cache:/cache/huggingface -w /workspace --name explainer_scene-TIME-RANDOM explainer-gpu:latest nice bash -c '"'"'/opt/vk/venv/bin/python made_by.py < generated/scene-TIME-RANDOM/pending.json > generated/scene-TIME-RANDOM/made_by_now.json && /opt/vk/venv/bin/python -c '"'"'\'"'"''"'"'import json, sys; before, now = (json.load(open(path)) for path in sys.argv[1:]); sys.exit(75 * any(before.get(voice) != made_by for voice, made_by in now.items()))'"'"'\'"'"''"'"' generated/scene-TIME-RANDOM/made_by.json generated/scene-TIME-RANDOM/made_by_now.json && export VOICE_KIT=. && ./run_pending.sh generated/scene-TIME-RANDOM/pending.json generated/scene-TIME-RANDOM/raw 0 && echo && echo NARRATION GENERATED && ./check_pending.sh generated/scene-TIME-RANDOM/pending.json generated/scene-TIME-RANDOM/raw generated/scene-TIME-RANDOM/checked gpu'"'"''
+$ (in ..) python3 'REPO/scripts/worker_queue.py' --lane gpu --what 'narration of scene' --folder 'REPO/voice_kit/generated/scene-TIME-RANDOM' --container explainer_scene-TIME-RANDOM --uses f5 nice bash -c 'cd REPO/voice_kit && docker run --rm $(PATH=$PATH:/usr/lib/wsl/lib nvidia-smi -L > /dev/null 2>&1 && echo --gpus all) --user $(id -u):$(id -g) -e HOME=/tmp -v "$PWD:/workspace" -v REPO/explainer:/workspace/explainer:ro -v explainer-hf-cache:/cache/huggingface -w /workspace --name explainer_scene-TIME-RANDOM explainer-gpu:latest nice bash -c '"'"'/opt/vk/venv/bin/python made_by.py < generated/scene-TIME-RANDOM/pending.json > generated/scene-TIME-RANDOM/made_by_now.json && /opt/vk/venv/bin/python -c '"'"'\'"'"''"'"'import json, sys; before, now = (json.load(open(path)) for path in sys.argv[1:]); sys.exit(75 * any(before.get(voice) != made_by for voice, made_by in now.items()))'"'"'\'"'"''"'"' generated/scene-TIME-RANDOM/made_by.json generated/scene-TIME-RANDOM/made_by_now.json && export VOICE_KIT=. && ./run_pending.sh generated/scene-TIME-RANDOM/pending.json generated/scene-TIME-RANDOM/raw 0 && echo && echo NARRATION GENERATED && ./check_pending.sh generated/scene-TIME-RANDOM/pending.json generated/scene-TIME-RANDOM/raw generated/scene-TIME-RANDOM/checked gpu'"'"''
 $ nvidia-smi --query-gpu=memory.free,memory.total --format=csv,noheader,nounits
+$ nvidia-smi -L
 $ [docker run here] --name explainer_scene-TIME-RANDOM explainer-gpu:latest
 $ HOME=/tmp (in voice_kit) python made_by.py
   < [{"key": "a"}]
@@ -177,7 +178,8 @@ stages: generate 1, check 1
 + voice_kit/generated/scene_raw/checked/from_check_pending.sh.wav
 
 == narrate, with Kokoro [local-docker]
-$ (in ..) python3 'REPO/scripts/worker_queue.py' --lane cpu --what 'narration of scene' --folder 'REPO/voice_kit/generated/scene-TIME-RANDOM' --container explainer_scene-TIME-RANDOM nice bash -c 'cd REPO/voice_kit && docker run --rm --gpus all --user $(id -u):$(id -g) -e HOME=/tmp -v "$PWD:/workspace" -v REPO/explainer:/workspace/explainer:ro -v explainer-hf-cache:/cache/huggingface -w /workspace --cpu-shares 256 --name explainer_scene-TIME-RANDOM explainer-gpu:latest nice bash -c '"'"'/opt/vk/venv/bin/python made_by.py < generated/scene-TIME-RANDOM/pending.json > generated/scene-TIME-RANDOM/made_by_now.json && /opt/vk/venv/bin/python -c '"'"'\'"'"''"'"'import json, sys; before, now = (json.load(open(path)) for path in sys.argv[1:]); sys.exit(75 * any(before.get(voice) != made_by for voice, made_by in now.items()))'"'"'\'"'"''"'"' generated/scene-TIME-RANDOM/made_by.json generated/scene-TIME-RANDOM/made_by_now.json && export VOICE_KIT=. && ./run_pending.sh generated/scene-TIME-RANDOM/pending.json generated/scene-TIME-RANDOM/raw 2 && echo && echo NARRATION GENERATED && ./check_pending.sh generated/scene-TIME-RANDOM/pending.json generated/scene-TIME-RANDOM/raw generated/scene-TIME-RANDOM/checked cpu'"'"''
+$ (in ..) python3 'REPO/scripts/worker_queue.py' --lane cpu --what 'narration of scene' --folder 'REPO/voice_kit/generated/scene-TIME-RANDOM' --container explainer_scene-TIME-RANDOM nice bash -c 'cd REPO/voice_kit && docker run --rm $(PATH=$PATH:/usr/lib/wsl/lib nvidia-smi -L > /dev/null 2>&1 && echo --gpus all) --user $(id -u):$(id -g) -e HOME=/tmp -v "$PWD:/workspace" -v REPO/explainer:/workspace/explainer:ro -v explainer-hf-cache:/cache/huggingface -w /workspace --cpu-shares 256 --name explainer_scene-TIME-RANDOM explainer-gpu:latest nice bash -c '"'"'/opt/vk/venv/bin/python made_by.py < generated/scene-TIME-RANDOM/pending.json > generated/scene-TIME-RANDOM/made_by_now.json && /opt/vk/venv/bin/python -c '"'"'\'"'"''"'"'import json, sys; before, now = (json.load(open(path)) for path in sys.argv[1:]); sys.exit(75 * any(before.get(voice) != made_by for voice, made_by in now.items()))'"'"'\'"'"''"'"' generated/scene-TIME-RANDOM/made_by.json generated/scene-TIME-RANDOM/made_by_now.json && export VOICE_KIT=. && ./run_pending.sh generated/scene-TIME-RANDOM/pending.json generated/scene-TIME-RANDOM/raw 2 && echo && echo NARRATION GENERATED && ./check_pending.sh generated/scene-TIME-RANDOM/pending.json generated/scene-TIME-RANDOM/raw generated/scene-TIME-RANDOM/checked cpu'"'"''
+$ nvidia-smi -L
 $ [docker run here] --cpu-shares 256 --name explainer_scene-TIME-RANDOM explainer-gpu:latest
 $ HOME=/tmp (in voice_kit) python made_by.py
   < [{"key": "a"}]
@@ -204,6 +206,7 @@ $ (in voice_kit) uv run python made_by.py
   < [{"key": "a"}]
 
 == made-by [local-docker]
+$ nvidia-smi -L
 $ [docker run here] -i explainer-gpu:latest
 $ HOME=/tmp (in voice_kit) python made_by.py
   < [{"key": "a"}]
@@ -229,8 +232,9 @@ $ nvidia-smi --query-gpu=memory.free,memory.total --format=csv,noheader,nounits
 $ VK_COMMIT=c0ff1e voice_kit/train.sh v2 300
 
 == train [local-docker]
-$ (in ..) python3 'REPO/scripts/worker_queue.py' --lane gpu --what 'training of v2' --folder 'REPO/voice_kit/generated/train-v2-TIME-RANDOM' --container explainer_train_mine_v2 --uses training --background nice bash -c 'cd REPO/voice_kit && docker run --rm --gpus all --user $(id -u):$(id -g) -e HOME=/tmp -v "$PWD:/workspace" -v REPO/explainer:/workspace/explainer:ro -v explainer-hf-cache:/cache/huggingface -w /workspace -d --name explainer_train_mine_v2 -e VK_TRAIN_FG=1 -e VK_COMMIT=c0ff1e explainer-gpu:latest ./train.sh v2 300 && { nohup docker wait explainer_train_mine_v2 > /dev/null 2>&1 < /dev/null & }'
+$ (in ..) python3 'REPO/scripts/worker_queue.py' --lane gpu --what 'training of v2' --folder 'REPO/voice_kit/generated/train-v2-TIME-RANDOM' --container explainer_train_mine_v2 --uses training --background nice bash -c 'cd REPO/voice_kit && docker run --rm $(PATH=$PATH:/usr/lib/wsl/lib nvidia-smi -L > /dev/null 2>&1 && echo --gpus all) --user $(id -u):$(id -g) -e HOME=/tmp -v "$PWD:/workspace" -v REPO/explainer:/workspace/explainer:ro -v explainer-hf-cache:/cache/huggingface -w /workspace -d --name explainer_train_mine_v2 -e VK_TRAIN_FG=1 -e VK_COMMIT=c0ff1e explainer-gpu:latest ./train.sh v2 300 && { nohup docker wait explainer_train_mine_v2 > /dev/null 2>&1 < /dev/null & }'
 $ nvidia-smi --query-gpu=memory.free,memory.total --format=csv,noheader,nounits
+$ nvidia-smi -L
 $ [docker run here] -d --name explainer_train_mine_v2 explainer-gpu:latest
 $ HOME=/tmp VK_COMMIT=c0ff1e VK_TRAIN_FG=1 voice_kit/train.sh v2 300
 $ docker wait explainer_train_mine_v2
@@ -276,8 +280,9 @@ $ VK_DATASET=mine_v2 VK_REFS=s02+s05 (in voice_kit) uv run python export_trained
 $ VK_DATASET=mine_v2 VK_REFS=s02+s05 (in voice_kit) uv run python eval_ckpts.py trained_100 trained_200
 
 == eval [local-docker]
-$ (in ..) python3 'REPO/scripts/worker_queue.py' --lane gpu --what 'scoring of v2' --folder 'REPO/voice_kit/generated/eval-v2-TIME-RANDOM' --container explainer_eval-v2-TIME-RANDOM --uses f5 nice bash -c 'cd REPO/voice_kit && docker run --rm --gpus all --user $(id -u):$(id -g) -e HOME=/tmp -v "$PWD:/workspace" -v REPO/explainer:/workspace/explainer:ro -v explainer-hf-cache:/cache/huggingface -w /workspace --name explainer_eval-v2-TIME-RANDOM -e VK_DATASET=mine_v2 -e VK_REFS=s02+s05 explainer-gpu:latest bash -c '"'"'/opt/vk/venv/bin/python export_trained.py 100 200 && /opt/vk/venv/bin/python eval_ckpts.py trained_100 trained_200'"'"''
+$ (in ..) python3 'REPO/scripts/worker_queue.py' --lane gpu --what 'scoring of v2' --folder 'REPO/voice_kit/generated/eval-v2-TIME-RANDOM' --container explainer_eval-v2-TIME-RANDOM --uses f5 nice bash -c 'cd REPO/voice_kit && docker run --rm $(PATH=$PATH:/usr/lib/wsl/lib nvidia-smi -L > /dev/null 2>&1 && echo --gpus all) --user $(id -u):$(id -g) -e HOME=/tmp -v "$PWD:/workspace" -v REPO/explainer:/workspace/explainer:ro -v explainer-hf-cache:/cache/huggingface -w /workspace --name explainer_eval-v2-TIME-RANDOM -e VK_DATASET=mine_v2 -e VK_REFS=s02+s05 explainer-gpu:latest bash -c '"'"'/opt/vk/venv/bin/python export_trained.py 100 200 && /opt/vk/venv/bin/python eval_ckpts.py trained_100 trained_200'"'"''
 $ nvidia-smi --query-gpu=memory.free,memory.total --format=csv,noheader,nounits
+$ nvidia-smi -L
 $ [docker run here] --name explainer_eval-v2-TIME-RANDOM explainer-gpu:latest
 $ HOME=/tmp VK_DATASET=mine_v2 VK_REFS=s02+s05 (in voice_kit) python export_trained.py 100 200
 $ HOME=/tmp VK_DATASET=mine_v2 VK_REFS=s02+s05 (in voice_kit) python eval_ckpts.py trained_100 trained_200
@@ -316,8 +321,9 @@ $ nvidia-smi --query-gpu=memory.free,memory.total --format=csv,noheader,nounits
 $ (in voice_kit) uv run python compare_voices.py duel chatterbox:s02+s05 kokoro:af_heart
 
 == compare [local-docker]
-$ (in ..) python3 'REPO/scripts/worker_queue.py' --lane gpu --what 'comparison of 2 voices' --folder 'REPO/voice_kit/generated/compare-TIME-RANDOM' --container explainer_compare-TIME-RANDOM --uses chatterbox nice bash -c 'cd REPO/voice_kit && docker run --rm --gpus all --user $(id -u):$(id -g) -e HOME=/tmp -v "$PWD:/workspace" -v REPO/explainer:/workspace/explainer:ro -v explainer-hf-cache:/cache/huggingface -w /workspace --name explainer_compare-TIME-RANDOM explainer-gpu:latest python compare_voices.py duel chatterbox:s02+s05 kokoro:af_heart'
+$ (in ..) python3 'REPO/scripts/worker_queue.py' --lane gpu --what 'comparison of 2 voices' --folder 'REPO/voice_kit/generated/compare-TIME-RANDOM' --container explainer_compare-TIME-RANDOM --uses chatterbox nice bash -c 'cd REPO/voice_kit && docker run --rm $(PATH=$PATH:/usr/lib/wsl/lib nvidia-smi -L > /dev/null 2>&1 && echo --gpus all) --user $(id -u):$(id -g) -e HOME=/tmp -v "$PWD:/workspace" -v REPO/explainer:/workspace/explainer:ro -v explainer-hf-cache:/cache/huggingface -w /workspace --name explainer_compare-TIME-RANDOM explainer-gpu:latest python compare_voices.py duel chatterbox:s02+s05 kokoro:af_heart'
 $ nvidia-smi --query-gpu=memory.free,memory.total --format=csv,noheader,nounits
+$ nvidia-smi -L
 $ [docker run here] --name explainer_compare-TIME-RANDOM explainer-gpu:latest
 $ HOME=/tmp (in voice_kit) python compare_voices.py duel chatterbox:s02+s05 kokoro:af_heart
 $ docker kill explainer_compare-TIME-RANDOM
@@ -501,8 +507,9 @@ stages: generate 1, check 1
 + voice_kit/generated/scene_raw/checked/from_check_pending.sh.wav
 
 == narrate, with settings [local-docker]
-$ VK_DEVICE=cuda VK_REFS=s01 (in ..) python3 'REPO/scripts/worker_queue.py' --lane gpu --what 'narration of scene' --folder 'REPO/voice_kit/generated/scene-TIME-RANDOM' --container explainer_scene-TIME-RANDOM --uses f5 nice bash -c 'cd REPO/voice_kit && docker run --rm --gpus all --user $(id -u):$(id -g) -e HOME=/tmp -v "$PWD:/workspace" -v REPO/explainer:/workspace/explainer:ro -v explainer-hf-cache:/cache/huggingface -w /workspace -e VK_DEVICE=cuda -e VK_REFS=s01 --name explainer_scene-TIME-RANDOM own:1 nice bash -c '"'"'/opt/vk/venv/bin/python made_by.py < generated/scene-TIME-RANDOM/pending.json > generated/scene-TIME-RANDOM/made_by_now.json && /opt/vk/venv/bin/python -c '"'"'\'"'"''"'"'import json, sys; before, now = (json.load(open(path)) for path in sys.argv[1:]); sys.exit(75 * any(before.get(voice) != made_by for voice, made_by in now.items()))'"'"'\'"'"''"'"' generated/scene-TIME-RANDOM/made_by.json generated/scene-TIME-RANDOM/made_by_now.json && export VOICE_KIT=. && ./run_pending.sh generated/scene-TIME-RANDOM/pending.json generated/scene-TIME-RANDOM/raw 0 && echo && echo NARRATION GENERATED && ./check_pending.sh generated/scene-TIME-RANDOM/pending.json generated/scene-TIME-RANDOM/raw generated/scene-TIME-RANDOM/checked gpu'"'"''
+$ VK_DEVICE=cuda VK_REFS=s01 (in ..) python3 'REPO/scripts/worker_queue.py' --lane gpu --what 'narration of scene' --folder 'REPO/voice_kit/generated/scene-TIME-RANDOM' --container explainer_scene-TIME-RANDOM --uses f5 nice bash -c 'cd REPO/voice_kit && docker run --rm $(PATH=$PATH:/usr/lib/wsl/lib nvidia-smi -L > /dev/null 2>&1 && echo --gpus all) --user $(id -u):$(id -g) -e HOME=/tmp -v "$PWD:/workspace" -v REPO/explainer:/workspace/explainer:ro -v explainer-hf-cache:/cache/huggingface -w /workspace -e VK_DEVICE=cuda -e VK_REFS=s01 --name explainer_scene-TIME-RANDOM own:1 nice bash -c '"'"'/opt/vk/venv/bin/python made_by.py < generated/scene-TIME-RANDOM/pending.json > generated/scene-TIME-RANDOM/made_by_now.json && /opt/vk/venv/bin/python -c '"'"'\'"'"''"'"'import json, sys; before, now = (json.load(open(path)) for path in sys.argv[1:]); sys.exit(75 * any(before.get(voice) != made_by for voice, made_by in now.items()))'"'"'\'"'"''"'"' generated/scene-TIME-RANDOM/made_by.json generated/scene-TIME-RANDOM/made_by_now.json && export VOICE_KIT=. && ./run_pending.sh generated/scene-TIME-RANDOM/pending.json generated/scene-TIME-RANDOM/raw 0 && echo && echo NARRATION GENERATED && ./check_pending.sh generated/scene-TIME-RANDOM/pending.json generated/scene-TIME-RANDOM/raw generated/scene-TIME-RANDOM/checked gpu'"'"''
 $ nvidia-smi --query-gpu=memory.free,memory.total --format=csv,noheader,nounits
+$ nvidia-smi -L
 $ [docker run here] --name explainer_scene-TIME-RANDOM own:1
 $ HOME=/tmp VK_DEVICE=cuda VK_REFS=s01 (in voice_kit) python made_by.py
   < [{"key": "a"}]
@@ -529,6 +536,7 @@ $ VK_DEVICE=cuda VK_REFS=s01 (in voice_kit) uv run python made_by.py
   < [{"key": "a"}]
 
 == made-by, with settings [local-docker]
+$ nvidia-smi -L
 $ [docker run here] -i own:1
 $ HOME=/tmp VK_DEVICE=cuda VK_REFS=s01 (in voice_kit) python made_by.py
   < [{"key": "a"}]
@@ -554,8 +562,9 @@ $ nvidia-smi --query-gpu=memory.free,memory.total --format=csv,noheader,nounits
 $ VK_COMMIT=c0ff1e VK_DEVICE=cuda VK_REFS=s01 voice_kit/train.sh v2 300
 
 == train, with settings [local-docker]
-$ VK_DEVICE=cuda VK_REFS=s01 (in ..) python3 'REPO/scripts/worker_queue.py' --lane gpu --what 'training of v2' --folder 'REPO/voice_kit/generated/train-v2-TIME-RANDOM' --container explainer_train_mine_v2 --uses training --background nice bash -c 'cd REPO/voice_kit && docker run --rm --gpus all --user $(id -u):$(id -g) -e HOME=/tmp -v "$PWD:/workspace" -v REPO/explainer:/workspace/explainer:ro -v explainer-hf-cache:/cache/huggingface -w /workspace -e VK_DEVICE=cuda -e VK_REFS=s01 -d --name explainer_train_mine_v2 -e VK_TRAIN_FG=1 -e VK_COMMIT=c0ff1e own:1 ./train.sh v2 300 && { nohup docker wait explainer_train_mine_v2 > /dev/null 2>&1 < /dev/null & }'
+$ VK_DEVICE=cuda VK_REFS=s01 (in ..) python3 'REPO/scripts/worker_queue.py' --lane gpu --what 'training of v2' --folder 'REPO/voice_kit/generated/train-v2-TIME-RANDOM' --container explainer_train_mine_v2 --uses training --background nice bash -c 'cd REPO/voice_kit && docker run --rm $(PATH=$PATH:/usr/lib/wsl/lib nvidia-smi -L > /dev/null 2>&1 && echo --gpus all) --user $(id -u):$(id -g) -e HOME=/tmp -v "$PWD:/workspace" -v REPO/explainer:/workspace/explainer:ro -v explainer-hf-cache:/cache/huggingface -w /workspace -e VK_DEVICE=cuda -e VK_REFS=s01 -d --name explainer_train_mine_v2 -e VK_TRAIN_FG=1 -e VK_COMMIT=c0ff1e own:1 ./train.sh v2 300 && { nohup docker wait explainer_train_mine_v2 > /dev/null 2>&1 < /dev/null & }'
 $ nvidia-smi --query-gpu=memory.free,memory.total --format=csv,noheader,nounits
+$ nvidia-smi -L
 $ [docker run here] -d --name explainer_train_mine_v2 own:1
 $ HOME=/tmp VK_COMMIT=c0ff1e VK_DEVICE=cuda VK_REFS=s01 VK_TRAIN_FG=1 voice_kit/train.sh v2 300
 $ docker wait explainer_train_mine_v2
@@ -582,8 +591,9 @@ $ VK_DATASET=mine_v2 VK_DEVICE=cuda VK_REFS=s01 (in voice_kit) uv run python exp
 $ VK_DATASET=mine_v2 VK_DEVICE=cuda VK_REFS=s01 (in voice_kit) uv run python eval_ckpts.py trained_100 trained_200
 
 == eval, with settings [local-docker]
-$ VK_DEVICE=cuda VK_REFS=s01 (in ..) python3 'REPO/scripts/worker_queue.py' --lane gpu --what 'scoring of v2' --folder 'REPO/voice_kit/generated/eval-v2-TIME-RANDOM' --container explainer_eval-v2-TIME-RANDOM --uses f5 nice bash -c 'cd REPO/voice_kit && docker run --rm --gpus all --user $(id -u):$(id -g) -e HOME=/tmp -v "$PWD:/workspace" -v REPO/explainer:/workspace/explainer:ro -v explainer-hf-cache:/cache/huggingface -w /workspace -e VK_DEVICE=cuda -e VK_REFS=s01 --name explainer_eval-v2-TIME-RANDOM -e VK_DATASET=mine_v2 -e VK_REFS=s01 own:1 bash -c '"'"'/opt/vk/venv/bin/python export_trained.py 100 200 && /opt/vk/venv/bin/python eval_ckpts.py trained_100 trained_200'"'"''
+$ VK_DEVICE=cuda VK_REFS=s01 (in ..) python3 'REPO/scripts/worker_queue.py' --lane gpu --what 'scoring of v2' --folder 'REPO/voice_kit/generated/eval-v2-TIME-RANDOM' --container explainer_eval-v2-TIME-RANDOM --uses f5 nice bash -c 'cd REPO/voice_kit && docker run --rm $(PATH=$PATH:/usr/lib/wsl/lib nvidia-smi -L > /dev/null 2>&1 && echo --gpus all) --user $(id -u):$(id -g) -e HOME=/tmp -v "$PWD:/workspace" -v REPO/explainer:/workspace/explainer:ro -v explainer-hf-cache:/cache/huggingface -w /workspace -e VK_DEVICE=cuda -e VK_REFS=s01 --name explainer_eval-v2-TIME-RANDOM -e VK_DATASET=mine_v2 -e VK_REFS=s01 own:1 bash -c '"'"'/opt/vk/venv/bin/python export_trained.py 100 200 && /opt/vk/venv/bin/python eval_ckpts.py trained_100 trained_200'"'"''
 $ nvidia-smi --query-gpu=memory.free,memory.total --format=csv,noheader,nounits
+$ nvidia-smi -L
 $ [docker run here] --name explainer_eval-v2-TIME-RANDOM own:1
 $ HOME=/tmp VK_DATASET=mine_v2 VK_DEVICE=cuda VK_REFS=s01 (in voice_kit) python export_trained.py 100 200
 $ HOME=/tmp VK_DATASET=mine_v2 VK_DEVICE=cuda VK_REFS=s01 (in voice_kit) python eval_ckpts.py trained_100 trained_200
@@ -616,8 +626,9 @@ $ nvidia-smi --query-gpu=memory.free,memory.total --format=csv,noheader,nounits
 $ VK_DEVICE=cuda VK_REFS=s01 (in voice_kit) uv run python compare_voices.py duel chatterbox:s02+s05 kokoro:af_heart
 
 == compare, with settings [local-docker]
-$ VK_DEVICE=cuda VK_REFS=s01 (in ..) python3 'REPO/scripts/worker_queue.py' --lane gpu --what 'comparison of 2 voices' --folder 'REPO/voice_kit/generated/compare-TIME-RANDOM' --container explainer_compare-TIME-RANDOM --uses chatterbox nice bash -c 'cd REPO/voice_kit && docker run --rm --gpus all --user $(id -u):$(id -g) -e HOME=/tmp -v "$PWD:/workspace" -v REPO/explainer:/workspace/explainer:ro -v explainer-hf-cache:/cache/huggingface -w /workspace -e VK_DEVICE=cuda -e VK_REFS=s01 --name explainer_compare-TIME-RANDOM own:1 python compare_voices.py duel chatterbox:s02+s05 kokoro:af_heart'
+$ VK_DEVICE=cuda VK_REFS=s01 (in ..) python3 'REPO/scripts/worker_queue.py' --lane gpu --what 'comparison of 2 voices' --folder 'REPO/voice_kit/generated/compare-TIME-RANDOM' --container explainer_compare-TIME-RANDOM --uses chatterbox nice bash -c 'cd REPO/voice_kit && docker run --rm $(PATH=$PATH:/usr/lib/wsl/lib nvidia-smi -L > /dev/null 2>&1 && echo --gpus all) --user $(id -u):$(id -g) -e HOME=/tmp -v "$PWD:/workspace" -v REPO/explainer:/workspace/explainer:ro -v explainer-hf-cache:/cache/huggingface -w /workspace -e VK_DEVICE=cuda -e VK_REFS=s01 --name explainer_compare-TIME-RANDOM own:1 python compare_voices.py duel chatterbox:s02+s05 kokoro:af_heart'
 $ nvidia-smi --query-gpu=memory.free,memory.total --format=csv,noheader,nounits
+$ nvidia-smi -L
 $ [docker run here] --name explainer_compare-TIME-RANDOM own:1
 $ HOME=/tmp VK_DEVICE=cuda VK_REFS=s01 (in voice_kit) python compare_voices.py duel chatterbox:s02+s05 kokoro:af_heart
 $ docker kill explainer_compare-TIME-RANDOM
@@ -678,7 +689,7 @@ sent before it stopped: 5
 exit code 7
 
 == narrate, failing [local-docker]
-sent before it stopped: 8
+sent before it stopped: 9
 > generating locally
 > warning: about to stop
 > the narration on the worker failed (exit 7); its last output:
@@ -692,12 +703,17 @@ sent before it stopped: 1
 exit code 3
 
 == made-by, failing [local-docker]
-sent before it stopped: 2
+sent before it stopped: 3
 > warning: about to stop
 exit code 3
 
-== train, failing [ssh ssh-docker local-docker]
+== train, failing [ssh ssh-docker]
 sent before it stopped: 4
+> warning: about to stop
+exit code 9
+
+== train, failing [local-docker]
+sent before it stopped: 5
 > warning: about to stop
 exit code 9
 
@@ -728,7 +744,7 @@ sent before it stopped: 3
 exit code 5
 
 == eval, failing [local-docker]
-sent before it stopped: 6
+sent before it stopped: 7
 > warning: about to stop
 exit code 5
 
@@ -743,7 +759,7 @@ sent before it stopped: 3
 exit code 4
 
 == compare, failing [local-docker]
-sent before it stopped: 6
+sent before it stopped: 7
 > warning: about to stop
 exit code 4
 
@@ -793,7 +809,7 @@ stages: generate 1, check 1
 exit code 8
 
 == narrate, failing in the check [local-docker]
-sent before it stopped: 9
+sent before it stopped: 10
 > generating locally
 >   generate  ██████████████████████████████ 1/1
 > warning: about to stop
@@ -833,8 +849,9 @@ $ nvidia-smi --query-gpu=memory.free,memory.total --format=csv,noheader,nounits
 $ VK_COMMIT=c0ff1e voice_kit/train.sh v2 100
 
 == train, for 100 epochs [local-docker]
-$ (in ..) python3 'REPO/scripts/worker_queue.py' --lane gpu --what 'training of v2' --folder 'REPO/voice_kit/generated/train-v2-TIME-RANDOM' --container explainer_train_mine_v2 --uses training --background nice bash -c 'cd REPO/voice_kit && docker run --rm --gpus all --user $(id -u):$(id -g) -e HOME=/tmp -v "$PWD:/workspace" -v REPO/explainer:/workspace/explainer:ro -v explainer-hf-cache:/cache/huggingface -w /workspace -d --name explainer_train_mine_v2 -e VK_TRAIN_FG=1 -e VK_COMMIT=c0ff1e explainer-gpu:latest ./train.sh v2 100 && { nohup docker wait explainer_train_mine_v2 > /dev/null 2>&1 < /dev/null & }'
+$ (in ..) python3 'REPO/scripts/worker_queue.py' --lane gpu --what 'training of v2' --folder 'REPO/voice_kit/generated/train-v2-TIME-RANDOM' --container explainer_train_mine_v2 --uses training --background nice bash -c 'cd REPO/voice_kit && docker run --rm $(PATH=$PATH:/usr/lib/wsl/lib nvidia-smi -L > /dev/null 2>&1 && echo --gpus all) --user $(id -u):$(id -g) -e HOME=/tmp -v "$PWD:/workspace" -v REPO/explainer:/workspace/explainer:ro -v explainer-hf-cache:/cache/huggingface -w /workspace -d --name explainer_train_mine_v2 -e VK_TRAIN_FG=1 -e VK_COMMIT=c0ff1e explainer-gpu:latest ./train.sh v2 100 && { nohup docker wait explainer_train_mine_v2 > /dev/null 2>&1 < /dev/null & }'
 $ nvidia-smi --query-gpu=memory.free,memory.total --format=csv,noheader,nounits
+$ nvidia-smi -L
 $ [docker run here] -d --name explainer_train_mine_v2 explainer-gpu:latest
 $ HOME=/tmp VK_COMMIT=c0ff1e VK_TRAIN_FG=1 voice_kit/train.sh v2 100
 $ docker wait explainer_train_mine_v2
@@ -915,8 +932,9 @@ stages: generate 1, check 1
 + voice_kit/generated/two words_raw/checked/from_check_pending.sh.wav
 
 == narrate, with spaces [local-docker]
-$ VK_DEVICE=a gpu VK_REFS=s 1 (in ..) python3 'REPO/scripts/worker_queue.py' --lane gpu --what 'narration of two_words' --folder 'REPO/voice_kit/generated/two_words-TIME-RANDOM' --container explainer_two_words-TIME-RANDOM --uses f5 nice bash -c 'cd REPO/voice_kit && docker run --rm --gpus all --user $(id -u):$(id -g) -e HOME=/tmp -v "$PWD:/workspace" -v REPO/explainer:/workspace/explainer:ro -v explainer-hf-cache:/cache/huggingface -w /workspace -e VK_DEVICE=a\ gpu -e VK_REFS=s\ 1 --name explainer_two_words-TIME-RANDOM own\ image nice bash -c '"'"'/opt/vk/venv/bin/python made_by.py < generated/two_words-TIME-RANDOM/pending.json > generated/two_words-TIME-RANDOM/made_by_now.json && /opt/vk/venv/bin/python -c '"'"'\'"'"''"'"'import json, sys; before, now = (json.load(open(path)) for path in sys.argv[1:]); sys.exit(75 * any(before.get(voice) != made_by for voice, made_by in now.items()))'"'"'\'"'"''"'"' generated/two_words-TIME-RANDOM/made_by.json generated/two_words-TIME-RANDOM/made_by_now.json && export VOICE_KIT=. && ./run_pending.sh generated/two_words-TIME-RANDOM/pending.json generated/two_words-TIME-RANDOM/raw 0 && echo && echo NARRATION GENERATED && ./check_pending.sh generated/two_words-TIME-RANDOM/pending.json generated/two_words-TIME-RANDOM/raw generated/two_words-TIME-RANDOM/checked gpu'"'"''
+$ VK_DEVICE=a gpu VK_REFS=s 1 (in ..) python3 'REPO/scripts/worker_queue.py' --lane gpu --what 'narration of two_words' --folder 'REPO/voice_kit/generated/two_words-TIME-RANDOM' --container explainer_two_words-TIME-RANDOM --uses f5 nice bash -c 'cd REPO/voice_kit && docker run --rm $(PATH=$PATH:/usr/lib/wsl/lib nvidia-smi -L > /dev/null 2>&1 && echo --gpus all) --user $(id -u):$(id -g) -e HOME=/tmp -v "$PWD:/workspace" -v REPO/explainer:/workspace/explainer:ro -v explainer-hf-cache:/cache/huggingface -w /workspace -e VK_DEVICE=a\ gpu -e VK_REFS=s\ 1 --name explainer_two_words-TIME-RANDOM own\ image nice bash -c '"'"'/opt/vk/venv/bin/python made_by.py < generated/two_words-TIME-RANDOM/pending.json > generated/two_words-TIME-RANDOM/made_by_now.json && /opt/vk/venv/bin/python -c '"'"'\'"'"''"'"'import json, sys; before, now = (json.load(open(path)) for path in sys.argv[1:]); sys.exit(75 * any(before.get(voice) != made_by for voice, made_by in now.items()))'"'"'\'"'"''"'"' generated/two_words-TIME-RANDOM/made_by.json generated/two_words-TIME-RANDOM/made_by_now.json && export VOICE_KIT=. && ./run_pending.sh generated/two_words-TIME-RANDOM/pending.json generated/two_words-TIME-RANDOM/raw 0 && echo && echo NARRATION GENERATED && ./check_pending.sh generated/two_words-TIME-RANDOM/pending.json generated/two_words-TIME-RANDOM/raw generated/two_words-TIME-RANDOM/checked gpu'"'"''
 $ nvidia-smi --query-gpu=memory.free,memory.total --format=csv,noheader,nounits
+$ nvidia-smi -L
 $ [docker run here] --name explainer_two_words-TIME-RANDOM 'own image'
 $ HOME=/tmp VK_DEVICE=a gpu VK_REFS=s 1 (in voice_kit) python made_by.py
   < [{"key": "a"}]
@@ -936,8 +954,9 @@ $ nvidia-smi --query-gpu=memory.free,memory.total --format=csv,noheader,nounits
 $ VK_COMMIT=c0ff1e VK_DEVICE=a gpu VK_REFS=s 1 voice_kit/train.sh 'v 2' '1 0'
 
 == train, with spaces [local-docker]
-$ VK_DEVICE=a gpu VK_REFS=s 1 (in ..) python3 'REPO/scripts/worker_queue.py' --lane gpu --what 'training of v_2' --folder 'REPO/voice_kit/generated/train-v_2-TIME-RANDOM' --container 'explainer_train_mine_v 2' --uses training --background nice bash -c 'cd REPO/voice_kit && docker run --rm --gpus all --user $(id -u):$(id -g) -e HOME=/tmp -v "$PWD:/workspace" -v REPO/explainer:/workspace/explainer:ro -v explainer-hf-cache:/cache/huggingface -w /workspace -e VK_DEVICE=a\ gpu -e VK_REFS=s\ 1 -d --name explainer_train_mine_v\ 2 -e VK_TRAIN_FG=1 -e VK_COMMIT=c0ff1e own\ image ./train.sh v\ 2 1\ 0 && { nohup docker wait explainer_train_mine_v\ 2 > /dev/null 2>&1 < /dev/null & }'
+$ VK_DEVICE=a gpu VK_REFS=s 1 (in ..) python3 'REPO/scripts/worker_queue.py' --lane gpu --what 'training of v_2' --folder 'REPO/voice_kit/generated/train-v_2-TIME-RANDOM' --container 'explainer_train_mine_v 2' --uses training --background nice bash -c 'cd REPO/voice_kit && docker run --rm $(PATH=$PATH:/usr/lib/wsl/lib nvidia-smi -L > /dev/null 2>&1 && echo --gpus all) --user $(id -u):$(id -g) -e HOME=/tmp -v "$PWD:/workspace" -v REPO/explainer:/workspace/explainer:ro -v explainer-hf-cache:/cache/huggingface -w /workspace -e VK_DEVICE=a\ gpu -e VK_REFS=s\ 1 -d --name explainer_train_mine_v\ 2 -e VK_TRAIN_FG=1 -e VK_COMMIT=c0ff1e own\ image ./train.sh v\ 2 1\ 0 && { nohup docker wait explainer_train_mine_v\ 2 > /dev/null 2>&1 < /dev/null & }'
 $ nvidia-smi --query-gpu=memory.free,memory.total --format=csv,noheader,nounits
+$ nvidia-smi -L
 $ [docker run here] -d --name 'explainer_train_mine_v 2' 'own image'
 $ HOME=/tmp VK_COMMIT=c0ff1e VK_DEVICE=a gpu VK_REFS=s 1 VK_TRAIN_FG=1 voice_kit/train.sh 'v 2' '1 0'
 $ docker wait 'explainer_train_mine_v 2'
@@ -956,8 +975,9 @@ $ VK_DATASET=mine_v 2 VK_DEVICE=a gpu VK_REFS=s 1 (in voice_kit) uv run python e
 $ VK_DATASET=mine_v 2 VK_DEVICE=a gpu VK_REFS=s 1 (in voice_kit) uv run python eval_ckpts.py 'trained_1 0' 'trained_it'"'"'s'
 
 == eval, with spaces [local-docker]
-$ VK_DEVICE=a gpu VK_REFS=s 1 (in ..) python3 'REPO/scripts/worker_queue.py' --lane gpu --what 'scoring of v_2' --folder 'REPO/voice_kit/generated/eval-v_2-TIME-RANDOM' --container explainer_eval-v_2-TIME-RANDOM --uses f5 nice bash -c 'cd REPO/voice_kit && docker run --rm --gpus all --user $(id -u):$(id -g) -e HOME=/tmp -v "$PWD:/workspace" -v REPO/explainer:/workspace/explainer:ro -v explainer-hf-cache:/cache/huggingface -w /workspace -e VK_DEVICE=a\ gpu -e VK_REFS=s\ 1 --name explainer_eval-v_2-TIME-RANDOM -e VK_DATASET=mine_v\ 2 -e VK_REFS=s\ 1 own\ image bash -c '"'"'/opt/vk/venv/bin/python export_trained.py 1\ 0 it\'"'"'\'"'"''"'"'s && /opt/vk/venv/bin/python eval_ckpts.py trained_1\ 0 trained_it\'"'"'\'"'"''"'"'s'"'"''
+$ VK_DEVICE=a gpu VK_REFS=s 1 (in ..) python3 'REPO/scripts/worker_queue.py' --lane gpu --what 'scoring of v_2' --folder 'REPO/voice_kit/generated/eval-v_2-TIME-RANDOM' --container explainer_eval-v_2-TIME-RANDOM --uses f5 nice bash -c 'cd REPO/voice_kit && docker run --rm $(PATH=$PATH:/usr/lib/wsl/lib nvidia-smi -L > /dev/null 2>&1 && echo --gpus all) --user $(id -u):$(id -g) -e HOME=/tmp -v "$PWD:/workspace" -v REPO/explainer:/workspace/explainer:ro -v explainer-hf-cache:/cache/huggingface -w /workspace -e VK_DEVICE=a\ gpu -e VK_REFS=s\ 1 --name explainer_eval-v_2-TIME-RANDOM -e VK_DATASET=mine_v\ 2 -e VK_REFS=s\ 1 own\ image bash -c '"'"'/opt/vk/venv/bin/python export_trained.py 1\ 0 it\'"'"'\'"'"''"'"'s && /opt/vk/venv/bin/python eval_ckpts.py trained_1\ 0 trained_it\'"'"'\'"'"''"'"'s'"'"''
 $ nvidia-smi --query-gpu=memory.free,memory.total --format=csv,noheader,nounits
+$ nvidia-smi -L
 $ [docker run here] --name explainer_eval-v_2-TIME-RANDOM 'own image'
 $ HOME=/tmp VK_DATASET=mine_v 2 VK_DEVICE=a gpu VK_REFS=s 1 (in voice_kit) python export_trained.py '1 0' 'it'"'"'s'
 $ HOME=/tmp VK_DATASET=mine_v 2 VK_DEVICE=a gpu VK_REFS=s 1 (in voice_kit) python eval_ckpts.py 'trained_1 0' 'trained_it'"'"'s'
@@ -970,8 +990,9 @@ $ nvidia-smi --query-gpu=memory.free,memory.total --format=csv,noheader,nounits
 $ VK_DEVICE=a gpu VK_REFS=s 1 (in voice_kit) uv run python compare_voices.py 'a duel' 'chatterbox:s 2' '$HOME;*'
 
 == compare, with spaces [local-docker]
-$ VK_DEVICE=a gpu VK_REFS=s 1 (in ..) python3 'REPO/scripts/worker_queue.py' --lane gpu --what 'comparison of 2 voices' --folder 'REPO/voice_kit/generated/compare-TIME-RANDOM' --container explainer_compare-TIME-RANDOM --uses chatterbox nice bash -c 'cd REPO/voice_kit && docker run --rm --gpus all --user $(id -u):$(id -g) -e HOME=/tmp -v "$PWD:/workspace" -v REPO/explainer:/workspace/explainer:ro -v explainer-hf-cache:/cache/huggingface -w /workspace -e VK_DEVICE=a\ gpu -e VK_REFS=s\ 1 --name explainer_compare-TIME-RANDOM own\ image python compare_voices.py a\ duel chatterbox:s\ 2 \$HOME\;\*'
+$ VK_DEVICE=a gpu VK_REFS=s 1 (in ..) python3 'REPO/scripts/worker_queue.py' --lane gpu --what 'comparison of 2 voices' --folder 'REPO/voice_kit/generated/compare-TIME-RANDOM' --container explainer_compare-TIME-RANDOM --uses chatterbox nice bash -c 'cd REPO/voice_kit && docker run --rm $(PATH=$PATH:/usr/lib/wsl/lib nvidia-smi -L > /dev/null 2>&1 && echo --gpus all) --user $(id -u):$(id -g) -e HOME=/tmp -v "$PWD:/workspace" -v REPO/explainer:/workspace/explainer:ro -v explainer-hf-cache:/cache/huggingface -w /workspace -e VK_DEVICE=a\ gpu -e VK_REFS=s\ 1 --name explainer_compare-TIME-RANDOM own\ image python compare_voices.py a\ duel chatterbox:s\ 2 \$HOME\;\*'
 $ nvidia-smi --query-gpu=memory.free,memory.total --format=csv,noheader,nounits
+$ nvidia-smi -L
 $ [docker run here] --name explainer_compare-TIME-RANDOM 'own image'
 $ HOME=/tmp VK_DEVICE=a gpu VK_REFS=s 1 (in voice_kit) python compare_voices.py 'a duel' 'chatterbox:s 2' '$HOME;*'
 $ docker kill explainer_compare-TIME-RANDOM
