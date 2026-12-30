@@ -86,7 +86,7 @@ def spelled(word):
 def title_of(name):
     words = name.replace("_", " ").split()
     title = " ".join(map(spelled, words))
-    return title if not words or spelled(words[0]) != words[0] else title[0].upper() + title[1:]
+    return title if not words or words[0].casefold() in spellings() else title[0].upper() + title[1:]
 
 
 def set_titles(entries, numbered):
