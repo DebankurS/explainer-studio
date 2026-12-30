@@ -118,6 +118,12 @@ sys.exit(code)
 
 REALPATH = "import os, sys\nprint(os.path.realpath(sys.argv[-1]))"
 UNAME = "print('Linux')"
+NVIDIA = """
+import os, sys
+from pathlib import Path
+gpu = Path(os.environ["STATE"]) / "gpu"
+sys.exit(print(gpu.read_text()) if gpu.exists() else 1)
+"""
 
 
 def program(path, code):
@@ -159,7 +165,15 @@ class Project:
         fake_worker(self.host / "voice_kit")
         shutil.copytree(self.repo / "explainer", self.host / "voice_kit" / "explainer")
         (self.host / "voice_kit" / "generated").mkdir()
-        programs = {"uv": UV, "whisper-cli": WHISPER, "ssh": SSH, "rsync": RSYNC, "realpath": REALPATH, "uname": UNAME}
+        programs = {
+            "uv": UV,
+            "whisper-cli": WHISPER,
+            "ssh": SSH,
+            "rsync": RSYNC,
+            "realpath": REALPATH,
+            "uname": UNAME,
+            "nvidia-smi": NVIDIA,
+        }
         for name, code in programs.items():
             program(folder / "bin" / name, code)
         clean = {
@@ -181,6 +195,7 @@ class Project:
             "EXPLAINER_WHISPER_MODEL": str(self.state / "model"),
             "HOME": str(folder / "home"),
             "COMPUTE": compute,
+            "WORKER_QUEUE_PROC": str(folder / "proc"),
         }
         if compute == "ssh":
             self.env["GPU_HOST"] = "gpu"
@@ -365,6 +380,24 @@ def test_a_narration_waits_for_the_job_before_it_and_says_so(project):
     assert "QUEUE" not in run.shown and project.finished() == ["The first line."]
     [timings] = [json.loads(line) for line in (project.voice.parent / "timings.jsonl").read_text().splitlines()]
     assert [stage["seconds"] > 2 for stage in timings["stages"] if stage["stage"] == "wait"] == [True]
+
+
+@pytest.mark.parametrize("project", ["ssh", "local"], indirect=True)
+@pytest.mark.parametrize(
+    ("env", "enough"), [({}, 6), ({"VK_DEVICE": "cpu"}, 3), ({"EXPLAINER_VOICE": "mine:s02"}, 4)], ids=["chatterbox", "cpu", "f5"]
+)
+def test_a_narration_waits_until_its_engine_has_enough_gpu_memory_and_says_so(project, env, enough):
+    project.write("The first line.")
+    gpu = project.state / "gpu"
+    gpu.write_text(f"{enough * 1024 - 1}, 16384")
+    with ThreadPoolExecutor() as pool:
+        narrating = pool.submit(project.narrate, **env)
+        time.sleep(6)
+        assert not narrating.done() and not project.logged("spoken")
+        gpu.with_name("new").write_text(f"{enough * 1024}, 16384")
+        gpu.with_name("new").replace(gpu)
+        run = narrating.result()
+    assert run.returncode == 0 and "waiting on the worker: busy with other programs (not enough free GPU memory)\n" in run.stderr, run.shown
 
 
 @pytest.mark.parametrize("project", ["ssh"], indirect=True)

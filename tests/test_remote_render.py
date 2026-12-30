@@ -4,6 +4,8 @@ import shutil
 import signal
 import subprocess
 import sys
+import time
+from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 import pytest
@@ -107,6 +109,22 @@ def test_renders_wait_their_turn_and_a_stopped_one_lets_the_next_one_start(proje
     assert (tmp_path / "result-third/demo.vertical.mp4").read_bytes() == b"from the worker"
     assert [line.split("\t")[0] for line in (tmp_path / "timings").read_text().splitlines()] == ["upload", "wait", "render", "download"]
     assert until(lambda: left(project) == [] and tickets(project) == [])
+
+
+def test_a_render_has_a_low_priority_and_says_that_the_worker_is_busy(project, tmp_path):
+    program(
+        tmp_path / "bin" / "npm", 'import os\nfrom pathlib import Path\n(Path(os.environ["STATE"]) / "nice").write_text(str(os.nice(0)))'
+    )
+    load = tmp_path / "proc" / "loadavg"
+    load.parent.mkdir()
+    load.write_text("9999 1 1 1/1 1")
+    shown = tmp_path / "shown"
+    with shown.open("w") as file:
+        render = start(project, tmp_path / "result", file)
+    assert until(lambda: "waiting on the worker: busy with other programs (its processor is busy)\n" in shown.read_text())
+    load.write_text("0 1 1 1/1 1")
+    assert render.wait(timeout=30) == 0
+    assert int((project.state / "nice").read_text()) == min(os.nice(0) + 10, 19 if os.uname().sysname == "Linux" else 20)
 
 
 def test_a_render_and_a_narration_run_at_the_same_time(project, tmp_path):
@@ -223,6 +241,20 @@ def test_a_remotion_draft_is_drawn_on_the_worker(drafts, shape):
     assert "1 line has no audio yet" in result(run)["message"]
     assert stages(drafts) == ["upload", "prepare", "draw", "download"] and "draft timings: upload" in run.stderr
     assert left(drafts) == [] and tickets(drafts) == []
+
+
+def test_a_draft_waits_for_a_busy_worker_and_says_so(drafts, tmp_path):
+    load = tmp_path / "proc" / "loadavg"
+    load.parent.mkdir()
+    load.write_text("9999 1 1 1/1 1")
+    with ThreadPoolExecutor() as pool:
+        drafting = pool.submit(drafts.explainer, "draft", "demo", "--remote", "--json")
+        time.sleep(6)
+        assert not drafting.done() and not (drafts.state / "asked").exists()
+        load.write_text("0 1 1 1/1 1")
+        run = drafting.result()
+    assert result(run)["ok"] and "waiting on the worker: busy with other programs (its processor is busy)\n" in run.stderr
+    assert stages(drafts) == ["upload", "wait", "prepare", "draw", "download"]
 
 
 def test_only_some_lines_of_a_remotion_draft_are_drawn_on_the_worker(drafts):
