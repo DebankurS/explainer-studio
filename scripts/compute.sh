@@ -83,7 +83,7 @@ run_in_turn() {
   fi
   on_worker "command -v python3 > /dev/null || { echo 'error: Python 3 is not installed on the worker' >&2; exit 1; }; \
 python3 $queue --lane $lane --what '$what' --folder $JOB_FOLDER${container:+ --container $container} bash -c $(quoted "$job")" \
-    -o ServerAliveInterval=15 < <(stay_in_touch)
+    -o ServerAliveInterval=15 -o ServerAliveCountMax=8 < <(stay_in_touch)
 }
 
 clean_up_job() {

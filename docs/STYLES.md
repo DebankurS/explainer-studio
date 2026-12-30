@@ -107,7 +107,7 @@ A voice-over's text files are in its folder. A video's are next to it, with its 
 
 ## Rendering on the GPU worker
 
-`--remote` renders on the machine in `GPU_HOST` ([how to set it up](../voice_kit/README.md#set-up-the-gpu-worker)) and copies the mp4 back, so this computer stays free. It uses that machine's CPU, so it isn't always faster. That machine needs:
+`--remote` renders on the machine in `GPU_HOST` ([how to set it up](../voice_kit/README.md#set-up-the-gpu-worker)) and copies the mp4 back, so this computer stays free. It uses that machine's CPU, so it isn't always faster. Renders there [wait their turn](TECH_NOTES.md#jobs-wait-their-turn). That machine needs Python 3 for every style, and:
 
 | Style | On Ubuntu 24.04 |
 |---|---|

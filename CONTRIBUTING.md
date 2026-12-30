@@ -14,7 +14,7 @@ You don't need a GPU or a voice model for most of the project: `explainer draft 
 
 ## Conventions
 
-- **Python environments:** uv only (`uv add`, `uv run`). No pip, no `requirements.txt`, and no bare `python3` in scripts. Versions are pinned: 3.13 for the main project, 3.12 for the GPU engines (`requires-python` in each `pyproject.toml`).
+- **Python environments:** uv only (`uv add`, `uv run`). No pip, no `requirements.txt`, and no bare `python3` in scripts. The one exception is `scripts/worker_queue.py`: it runs with the worker's own `python3` (3.8 or later, standard library only), because a worker that only renders Remotion videos has no uv. Versions are pinned: 3.13 for the main project, 3.12 for the GPU engines (`requires-python` in each `pyproject.toml`).
 - **Style:** `uv run python scripts/dev.py format` (Ruff, 140 columns). Code is written without comments; explain the why in commit messages and docs.
 - **Manim text:** use `Text(..., disable_ligatures=True)`, and `MathTex` for math.
 - **Narration:** spell symbols as they're spoken ("W Q", not "W_Q"), and write names as they're written ("vLLM"). How a voice says a name goes into `explainer/pronunciations.json`, never into one script.
