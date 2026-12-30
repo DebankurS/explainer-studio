@@ -30,11 +30,37 @@ else:
     print("true")
 """
 
+NVIDIA = """
+import os, sys, time
+from pathlib import Path
+home = Path(os.environ["HOME"])
+if (home / "hangs").exists():
+    (home / "asked").write_text(f"{os.getpid()} nvidia-smi")
+    time.sleep(60)
+if not (home / "gpu").exists():
+    sys.exit("no devices were found")
+print((home / "gpu").read_text())
+"""
+
 
 class Worker:
     def __init__(self, home):
         self.home, self.jobs = home, []
         self.queue = home / ".cache/explainer-queue"
+        (home / "proc").mkdir()
+        program(home / "bin/nvidia-smi", NVIDIA)
+
+    def is_busy(self, gpu=None, load=None, memory=None):
+        facts = {
+            "gpu": gpu and "\n".join(f"{free}, {total}" for free, total in gpu),
+            "proc/loadavg": load is not None and f"{load} 0.50 0.40 2/900 12345\n",
+            "proc/meminfo": memory
+            and "MemTotal: {1} kB\nMemFree: 1 kB\nMemAvailable: {0} kB\n".format(*(int(size * 1024**2) for size in memory)),
+        }
+        for name, text in facts.items():
+            if text:
+                (self.home / "new").write_text(text)
+                (self.home / "new").replace(self.home / name)
 
     def start(self, command, what="render of demo", lane="cpu", options=()):
         errors = self.home / f"errors-{len(self.jobs)}"
@@ -42,7 +68,12 @@ class Worker:
             job = subprocess.Popen(
                 [sys.executable, QUEUE, "--lane", lane, "--what", what, *options, "bash", "-c", command],
                 cwd=self.home,
-                env={**os.environ, "HOME": str(self.home), "PATH": f"{self.home / 'bin'}:{os.environ['PATH']}"},
+                env={
+                    **os.environ,
+                    "HOME": str(self.home),
+                    "PATH": f"{self.home / 'bin'}:{os.environ['PATH']}",
+                    "WORKER_QUEUE_PROC": str(self.home / "proc"),
+                },
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
                 stderr=shown,
@@ -305,9 +336,14 @@ def test_a_background_container_keeps_its_place_and_is_never_killed_by_the_queue
     assert ended(narration) == 0
 
 
+NO_CHECK = ["--uses", "nothing"]
+
+
 def test_a_job_in_both_lanes_waits_for_each_and_holds_both(worker):
     render, narration = worker.running("render", lane="cpu"), worker.running("narration", lane="gpu")
-    setup = worker.waiting("touch installed; while [ ! -e go ]; do sleep 0.1; done", what="setup of the worker", lane="cpu,gpu")
+    setup = worker.waiting(
+        "touch installed; while [ ! -e go ]; do sleep 0.1; done", what="setup of the worker", lane="cpu,gpu", options=NO_CHECK
+    )
     assert len(worker.tickets("gpu")) == 1
     render.stdin.close()
     assert until(lambda: len(worker.tickets("gpu")) == 2)
@@ -323,13 +359,13 @@ def test_a_job_in_both_lanes_waits_for_each_and_holds_both(worker):
 
 
 def test_jobs_in_both_lanes_never_block_each_other(worker):
-    jobs = [worker.start("sleep 0.2", lane=lane) for lane in ("cpu,gpu", "gpu", "cpu,gpu", "cpu", "cpu,gpu", "gpu")]
+    jobs = [worker.start("sleep 0.2", lane=lane, options=NO_CHECK) for lane in ("cpu,gpu", "gpu", "cpu,gpu", "cpu", "cpu,gpu", "gpu")]
     assert [ended(job) for job in jobs] == [0] * len(jobs)
 
 
 @pytest.mark.parametrize("who", ["the client", "the runner", "its other half"])
 def test_a_killed_job_in_both_lanes_frees_both(worker, who):
-    setup = worker.running(lane="cpu,gpu")
+    setup = worker.running(lane="cpu,gpu", options=NO_CHECK)
     pids = worker.written("job")
     if who == "the client":
         setup.stdin.close()
@@ -337,6 +373,147 @@ def test_a_killed_job_in_both_lanes_frees_both(worker, who):
         os.kill(setup.pid if who == "the runner" else other_half(setup), signal.SIGKILL)
     assert ended(setup) != 0 and gone(pids)
     assert ended(worker.start("true", lane="cpu")) == ended(worker.start("true", lane="gpu")) == 0
+
+
+GB = 1024
+FULL_GPU, FREE_GPU = [(1 * GB, 16 * GB)], [(15 * GB, 16 * GB)]
+GPU = "waiting on the worker: busy with other programs (not enough free GPU memory)\n"
+PROCESSOR = "waiting on the worker: busy with other programs (its processor is busy)\n"
+MEMORY = "waiting on the worker: busy with other programs (not enough free memory)\n"
+BOTH = "waiting on the worker: busy with other programs (its processor is busy, not enough free memory)\n"
+
+
+@pytest.mark.parametrize(
+    ("lane", "busy", "free", "shown"),
+    [
+        ("gpu", {"gpu": FULL_GPU}, {"gpu": FREE_GPU}, GPU),
+        ("cpu", {"load": 9999}, {"load": 0}, PROCESSOR),
+        ("cpu", {"load": os.cpu_count()}, {"load": os.cpu_count() - 0.01}, PROCESSOR),
+        ("cpu", {"memory": (1, 32)}, {"memory": (20, 32)}, MEMORY),
+        ("cpu", {"load": 9999, "memory": (1, 32)}, {"load": 0, "memory": (20, 32)}, BOTH),
+    ],
+)
+def test_a_busy_worker_delays_a_job_until_it_is_free_again(worker, lane, busy, free, shown):
+    worker.is_busy(**busy)
+    job = worker.start("echo done", lane=lane)
+    assert until(lambda: job.said() == shown), job.said()
+    time.sleep(4)
+    assert job.poll() is None and job.said() == shown and len(worker.tickets(lane)) == 1
+    worker.is_busy(**free)
+    assert ended(job) == 0 and job.stdout.read() == "QUEUE started after waiting\ndone\n"
+
+
+def test_a_job_that_needs_nothing_starts_on_a_busy_worker(worker):
+    worker.is_busy(gpu=FULL_GPU, load=9999, memory=(1, 32))
+    job = worker.start("echo done", lane="cpu,gpu", options=NO_CHECK)
+    assert ended(job) == 0 and job.stdout.read() == "QUEUE started\ndone\n" and job.said() == ""
+
+
+def test_a_gpu_job_stops_at_its_time_limit_and_says_why(worker):
+    worker.is_busy(gpu=FULL_GPU)
+    folder = worker.home / "folder"
+    folder.mkdir()
+    job = worker.start("touch never", lane="gpu", options=["--patience", "3", "--folder", str(folder)])
+    assert ended(job) == 1 and not (worker.home / "never").exists() and not folder.exists()
+    assert job.said().startswith(GPU + "error: the job was stopped, because the worker was busy with other programs for")
+    assert "(not enough free GPU memory)" in job.said().splitlines()[-1]
+    assert worker.tickets("gpu") == []
+
+
+def test_a_cpu_job_starts_at_its_time_limit_on_a_busy_worker(worker):
+    worker.is_busy(load=9999)
+    job = worker.start("echo done", options=["--patience", "3"])
+    assert ended(job) == 0 and job.stdout.read() == "QUEUE started after waiting\ndone\n"
+    assert job.said().startswith(PROCESSOR) and job.said().endswith("(its processor is busy), so the job starts anyway\n")
+
+
+def test_the_time_limits_are_10_minutes_in_the_cpu_lane_and_30_in_the_gpu_lane():
+    assert re.search(r"^PATIENCE = (.*)$", QUEUE.read_text(), flags=re.M)[1] == '{"cpu": 10 * 60, "gpu": 30 * 60}'
+
+
+def test_a_job_of_the_other_lane_does_not_hold_a_job_for_longer_than_its_time_limit(worker):
+    worker.running(lane="gpu", what="training of v2")
+    worker.is_busy(load=9999)
+    assert ended(worker.start("true", options=["--patience", "3"])) == 0
+
+
+def test_a_job_that_waits_for_other_programs_keeps_its_place(worker):
+    worker.is_busy(load=9999)
+    first = worker.start("echo first >> log")
+    assert until(lambda: first.said() == PROCESSOR)
+    second = worker.waiting("echo second >> log")
+    assert second.said() == "waiting on the worker: 1 job ahead (render of demo)\n"
+    worker.is_busy(load=0)
+    assert ended(first) == ended(second) == 0 and worker.written("log") == ["first", "second"]
+
+
+@pytest.mark.parametrize("hangs", [False, True], ids=["busy", "nvidia-smi hangs"])
+def test_a_lost_client_ends_a_job_that_waits_for_other_programs(worker, hangs):
+    worker.is_busy(gpu=FULL_GPU)
+    if hangs:
+        (worker.home / "hangs").touch()
+    job = worker.start("touch never", lane="gpu")
+    assert until(lambda: worker.written("asked") if hangs else job.said() == GPU)
+    lost = time.monotonic()
+    job.stdin.close()
+    assert ended(job) != 0 and time.monotonic() - lost < 5
+    assert worker.tickets("gpu") == [] and not (worker.home / "never").exists()
+    assert not hangs or gone(worker.written("asked")[:1])
+
+
+def test_a_job_starts_when_nvidia_smi_does_not_answer(worker):
+    (worker.home / "hangs").touch()
+    job = worker.start("echo done", lane="gpu")
+    assert ended(job) == 0 and job.said() == "" and gone(worker.written("asked")[:1])
+
+
+@pytest.mark.parametrize(
+    ("lane", "name", "text"),
+    [
+        ("gpu", "gpu", "[N/A], [N/A]"),
+        ("gpu", "gpu", "Failed to initialize NVML: Driver/library version mismatch"),
+        ("gpu", "gpu", ""),
+        ("cpu", "proc/loadavg", ""),
+        ("cpu", "proc/loadavg", "unknown"),
+        ("cpu", "proc/meminfo", "MemTotal: 32000000 kB\n"),
+    ],
+)
+def test_a_value_that_cannot_be_read_never_delays_a_job(worker, lane, name, text):
+    (worker.home / name).write_text(text)
+    job = worker.start("true", lane=lane)
+    assert ended(job) == 0 and job.said() == ""
+
+
+@pytest.mark.parametrize(
+    ("uses", "gpu", "starts"),
+    [
+        ("chatterbox", [(6 * GB, 16 * GB)], True),
+        ("chatterbox", [(5.9 * GB, 16 * GB)], False),
+        ("whisper", [(3 * GB, 16 * GB)], True),
+        ("whisper", [(2.9 * GB, 16 * GB)], False),
+        ("f5", [(4 * GB, 16 * GB)], True),
+        ("f5", [(3.9 * GB, 16 * GB)], False),
+        ("training", [(15.5 * GB, 15.9 * GB)], True),
+        ("training", [(12 * GB, 15.9 * GB)], False),
+        ("training", [(13 * GB, 24 * GB)], True),
+        ("training", [(12.9 * GB, 24 * GB)], False),
+        ("training", [(7 * GB, 8 * GB)], True),
+        ("training", [(6 * GB, 8 * GB)], False),
+        ("chatterbox", [(1 * GB, 16 * GB), (9 * GB, 16 * GB)], True),
+        ("chatterbox", [(1 * GB, 16 * GB), (2 * GB, 16 * GB)], False),
+    ],
+)
+def test_a_job_starts_when_a_card_has_the_memory_it_uses(worker, uses, gpu, starts):
+    worker.is_busy(gpu=gpu)
+    job = worker.start("true", lane="gpu", options=["--uses", uses, "--patience", "0"])
+    assert (ended(job) == 0) == starts, job.said()
+
+
+@pytest.mark.parametrize(("memory", "waits"), [((8, 32), False), ((7.9, 32), True), ((4, 8), False), ((3.9, 8), True)])
+def test_a_job_waits_for_8_gb_of_memory_or_half_of_a_small_computer(worker, memory, waits):
+    worker.is_busy(memory=memory)
+    job = worker.start("true", options=["--patience", "0"])
+    assert ended(job) == 0 and ("not enough free memory" in job.said()) == waits, job.said()
 
 
 def test_the_queue_runs_on_the_python_of_an_older_worker():

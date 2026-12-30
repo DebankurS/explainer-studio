@@ -33,15 +33,21 @@ class Options:
     quality: str = "1080"
     remote: bool = False
 
+    def for_pictures(self):
+        return [f"--{self.fmt}"] * bool(self.fmt) + ["--4k"] * (self.quality == "4k")
+
+    def place(self):
+        return ["--remote"] * self.remote
+
     def typed(self):
-        return [f"--{self.fmt}"] * bool(self.fmt) + ["--4k"] * (self.quality == "4k") + ["--remote"] * self.remote
+        return self.for_pictures() + self.place()
 
 
-def no_pictures(voiceovers, options, alone):
+def no_pictures(voiceovers, refused, alone):
     one = len(voiceovers) == 1
     message = (
         f"{' and '.join(voiceovers)} {'is a voice-over' if one else 'are voice-overs'}, without pictures,"
-        f" so {' and '.join(options.typed())} can't be used. Nothing was done."
+        f" so {' and '.join(refused)} can't be used. Nothing was done."
     )
     fix = "leave that out, then run the command again" if alone else "finish voice-overs in a command of their own, without those options"
     return Failed("no_pictures", message, fix)
@@ -83,7 +89,7 @@ class Rendering:
         self.video, self.options = video, options
         self.work, self.style = open_video(video)
         if self.style == "voiceover" and options.typed():
-            raise no_pictures([video], options, alone=True)
+            raise no_pictures([video], options.typed(), alone=True)
         self.own_format = saved_format(self.work)
         self.fmt = options.fmt or self.own_format
         self.sizes = format_args(video, self.fmt, options.quality)

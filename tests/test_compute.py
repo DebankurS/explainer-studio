@@ -36,7 +36,7 @@ def log(line):
 
 def fail_if_asked():
     part, _, code = os.environ.get("FAIL", "").partition("=")
-    if part and part in " ".join([name, *args]):
+    if name != "rsync" and part and part in " ".join([name, *args]):
         print("warning: about to stop", flush=True)
         sys.exit(int(code))
 
@@ -61,7 +61,7 @@ def container():
         if word == "-e":
             key, _, value = next(words).partition("=")
             settings[key] = value
-        elif word in ("--gpus", "--user", "-v", "-w", "--name"):
+        elif word in ("--gpus", "--user", "-v", "-w", "--name", "--cpu-shares"):
             options += [word, next(words)]
             if options[-1].endswith(":/workspace"):
                 folder = options[-1].removesuffix(":/workspace")
@@ -91,10 +91,11 @@ if name == "python3":
     os.execv(sys.executable, [sys.executable, *args])
 fail_if_asked()
 if name == "run_pending.sh":
-    print("loading the model\\nPROGRESS generate 1 1", flush=True)
+    print("loading the model\\nPROGRESS generate 1 1", end="", flush=True)
 if name in ("run_pending.sh", "check_pending.sh"):
-    Path(args[-1]).mkdir(parents=True, exist_ok=True)
-    (Path(args[-1]) / f"from_{name}.wav").touch()
+    out = Path(args[1 if name == "run_pending.sh" else 2])
+    out.mkdir(parents=True, exist_ok=True)
+    (out / f"from_{name}.wav").touch()
 if name == "nvidia-smi":
     print("7 %, 100 MiB, 16000 MiB")
 if "format-args" in args:
@@ -109,6 +110,7 @@ STEPS = {
     "info": ["info"],
     "setup": ["setup"],
     "narrate": ["narrate", "scene", BATCH, CHECKED],
+    "narrate, with Kokoro": ["narrate", "scene", BATCH, CHECKED, "cpu", "2"],
     "made-by": ["made-by", BATCH],
     "train": ["train", "v2"],
     "status": ["status", "v2"],
@@ -241,6 +243,7 @@ def run(folder, worker, case):
         "REAL_BASH": shutil.which("bash"),
         "EXPLAINER_TIMINGS": str(folder / "timings"),
         "TIMINGS_LINES": "1",
+        "WORKER_QUEUE_PROC": str(folder / "proc"),
         **WORKERS[worker],
         **settings,
     }

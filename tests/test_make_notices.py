@@ -49,6 +49,17 @@ CASES = [
     ("manim", "finish video='one spoken' keep=1", "explainer finish one spoken --keep"),
     ("manim", "finish video='one spoken' quality=4k keep=1", "explainer finish one --4k --keep, then explainer finish spoken --keep"),
     ("manim", "finish video=spoken format=vertical", "explainer finish spoken"),
+    ("manim", "finish video='one spoken' where=remote", "explainer finish one spoken --remote"),
+    (
+        "manim",
+        "finish video='one spoken' quality=4k where=remote",
+        "explainer finish one --4k --remote, then explainer finish spoken --remote",
+    ),
+    (
+        "manim",
+        "finish video=one where=remote fresh=1",
+        "explainer narrate one --fresh --remote, then explainer finish one --remote",
+    ),
     ("manim", "redo", 'explainer redo <name> "<phrase>"'),
     ("manim", 'redo video=attention match="it\'s a rate, see"', 'explainer redo attention "it\'s a rate, see"'),
     ("manim", "redo video=attention match=rate publish=1", 'explainer narrate attention --publish, then explainer redo attention "rate"'),

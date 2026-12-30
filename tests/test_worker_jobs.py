@@ -208,6 +208,19 @@ def test_a_narration_waits_for_setup_and_stops_when_it_changed_the_voice(project
 
 
 @SSH_ONLY
+def test_setup_runs_on_a_busy_worker_and_training_waits_for_enough_gpu_memory(project):
+    gpu = project.state / "gpu"
+    gpu.write_text(f"{12 * 1024}, {24 * 1024}")
+    setup = start(project, "setup")
+    assert setup.wait(timeout=60) == 0 and "waiting" not in setup.said(), setup.said()
+    training = start(project, "train", "v2")
+    assert until(lambda: "busy with other programs (not enough free GPU memory)" in training.said()), training.said()
+    assert not project.logged("training")
+    gpu.unlink()
+    assert training.wait(timeout=30) == 0, training.said()
+
+
+@SSH_ONLY
 def test_a_setup_that_cannot_copy_stops_and_frees_the_worker(project, tmp_path):
     program(tmp_path / "bin/rsync", "import sys\nsys.exit(12)")
     setup = start(project, "setup")

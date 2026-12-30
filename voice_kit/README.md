@@ -16,7 +16,7 @@ Without training, Chatterbox can imitate your voice from a few clips: do steps 1
 
 ## Set up the GPU worker
 
-The GPU worker is the Linux machine that trains and speaks your voice. Choose one in `config.env`:
+The GPU worker is the Linux machine that trains and speaks your voice, and also Kokoro's voices with `--remote`. Choose one in `config.env`:
 
 | Setting | The worker is |
 |---|---|
@@ -97,7 +97,7 @@ explainer voice train v2
 explainer voice status v2
 ```
 
-The first copies the clips to the worker and starts training in the background: 300 epochs, or as many as you give with `--epochs`. On a recent 16 GB GPU, 5 minutes of clips take about 30 minutes. It has ended when `status` shows an idle GPU. Training waits for the jobs before it, and narrations, scoring and setup started later wait until it has ended. While a setup waits, renders and drafts on the worker wait too.
+The first copies the clips to the worker and starts training in the background: 300 epochs, or as many as you give with `--epochs`. On a recent 16 GB GPU, 5 minutes of clips take about 30 minutes. It has ended when `status` shows an idle GPU. Training waits for the jobs before it, and narrations, scoring and setup started later wait until it has ended. While a setup waits, renders, drafts and Kokoro narrations on the worker wait too. If other programs use the GPU, training waits up to 30 minutes for enough free memory, then stops.
 
 Each version has its own folder on the worker, `ckpts/mine_v2/`, with a checkpoint every 300 updates. `run-<time>.json` there records what it was trained with. It contains what you said, so keep it as private as the clips.
 
