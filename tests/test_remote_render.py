@@ -12,6 +12,7 @@ from test_narrate import SSH_WITH_A_SESSION, Project, alive, program, pytestmark
 
 from explainer import sheet
 from explainer.checks import record_check
+from explainer.video import save_lines
 from explainer.voice import line_key
 
 NPX = """
@@ -41,7 +42,7 @@ def project(tmp_path):
 
 def start(project, out, shown=None, **env):
     return subprocess.Popen(
-        ["bash", "scripts/compute.sh", "render", "demo", "", "vertical", "1080"],
+        ["bash", "scripts/compute.sh", "render", "demo", "vertical", "1080"],
         cwd=project.repo,
         env={**project.env, "RENDER_OUT": str(out), "RENDER_DIR": "jobs", **env},
         stdin=subprocess.DEVNULL,
@@ -314,3 +315,72 @@ def test_a_scene_run_for_another_step_gives_its_lines_and_exit_code(scene, optio
     assert [(line["text"], line["file"], line["voice"]) for line in lines] == [(text, None, voice) for text in ("One.", "Two.", "Three.")]
     assert (scene.work / "timeline.json").exists() == (not code)
     assert not list(scene.work.rglob("*.mp4")) or code
+
+
+NO_MANIM_HERE = "raise SystemExit('Manim was started on this computer')"
+
+
+def speak(project, *texts):
+    for text in texts:
+        wav = project.voice / f"{line_key(text, project.env['EXPLAINER_VOICE'])}.wav"
+        wav.parent.mkdir(exist_ok=True)
+        sf.write(wav, np.full(24000, 0.25), 24000, subtype="PCM_16")
+        record_check(wav)
+
+
+def without_manim_here(project):
+    (project.repo / "manim").mkdir()
+    (project.repo / "manim/__init__.py").write_text(NO_MANIM_HERE)
+    here = project.explainer("render", "demo", "--json")
+    assert result(here)["reason"] == "render_failed" and "Manim was started on this computer" in here.stderr
+
+
+def seconds(mp4):
+    show = ["-show_entries", "format=duration", "-of", "csv=p=0"]
+    return float(subprocess.run(["ffprobe", "-v", "error", *show, mp4], capture_output=True, text=True, check=True).stdout)
+
+
+@needs_manim
+@pytest.mark.parametrize("shape", ["landscape", "vertical"])
+def test_a_manim_render_on_the_worker_gives_the_same_files_as_here(scene, shape):
+    speak(scene, "One.", "Two.", "Three.")
+    output, found = scene.repo / "output", []
+    for where in ([], ["--remote"]):
+        shutil.rmtree(output)
+        if where:
+            without_manim_here(scene)
+        run = scene.explainer("render", "demo", f"--{shape}", "--keep", "--json", *where)
+        assert result(run)["ok"], run.stderr
+        [mp4] = output.glob("*.mp4")
+        texts = {path.name: path.read_text() for path in output.iterdir() if path != mp4}
+        assert len(texts) == 3 and all(texts.values())
+        found.append((texts, seconds(mp4), (scene.work / "timeline.json").read_text(), (scene.work / "chapters.json").read_text()))
+    assert found[0] == found[1]
+    assert stages(scene) == ["upload", "prepare", "draw", "download"] and "render timings: upload" in run.stderr
+    assert left(scene) == [] and tickets(scene) == [] and not list(scene.work.glob("rendered-*"))
+
+
+@needs_manim
+def test_a_line_reworded_after_narrating_is_refused_with_its_number(scene):
+    speak(scene, "One.", "Two.", "Three.")
+    lines = [{"index": number, "text": text, "voice": scene.env["EXPLAINER_VOICE"]} for number, text in enumerate(("One.", "Two."), 1)]
+    save_lines(scene.work, lines, (scene.work / "demo.py").stat().st_mtime - 1)
+    (scene.work / "demo.py").write_text(SCENE.replace("Two.", "Two, reworded."))
+    without_manim_here(scene)
+    before = (scene.repo / "output/demo.mp4").read_bytes()
+    run = scene.explainer("render", "demo", "--remote", "--json")
+    assert result(run)["reason"] == "lines_missing"
+    assert result(run)["problems"] == [{"line": 2, "text": "Two, reworded."}]
+    assert (scene.repo / "output/demo.mp4").read_bytes() == before and (scene.work / "demo.py").exists()
+    assert not (scene.work / "timeline.json").exists() and left(scene) == []
+
+
+@needs_manim
+def test_narrating_saves_the_lines_that_a_remote_render_checks_first(tmp_path):
+    project = Project(tmp_path, "")
+    project.voice.parent.mkdir(parents=True)
+    (project.voice.parent / "demo.py").write_text(SCENE.replace("Two.", "This one is wrong."))
+    assert project.narrate(NARRATE_RETRIES="0").returncode == 1
+    run = project.explainer("render", "demo", "--remote", "--json", COMPUTE="ssh", GPU_HOST="gpu", STOP="off")
+    assert result(run)["reason"] == "lines_missing"
+    assert result(run)["problems"] == [{"line": 2, "text": "This one is wrong."}]

@@ -18,6 +18,7 @@ from explainer.voice import saved_voice, unlisted_terms
 from explainer.worker import compute
 
 MACTEX = Path("/Library/TeX/texbin")
+NARRATED_LINES = "lines.json"
 REMOTION_CLI = "node_modules/@remotion/cli/remotion-cli.js"
 SCENE = re.compile(r"^class (\w+)\([^)]*\bNarratedScene\b[^)]*\)", re.MULTILINE)
 
@@ -80,6 +81,22 @@ def remotion_project(work):
     return [str(work / "src/index.ts"), f"--config={work / 'remotion.config.ts'}", f"--public-dir={work / 'public'}"]
 
 
+def save_lines(work, lines, read_at):
+    path = work / NARRATED_LINES
+    partial = path.with_name(f".{path.name}.partial")
+    kept = [{key: line[key] for key in ("index", "text", "voice")} for line in lines]
+    partial.write_text(json.dumps(kept, indent=1), encoding="utf-8")
+    os.utime(partial, (read_at, read_at))
+    os.replace(partial, path)
+
+
+def saved_lines(video, work):
+    path = work / NARRATED_LINES
+    if not path.is_file() or path.stat().st_mtime <= (work / f"{video}.py").stat().st_mtime:
+        return []
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
 @dataclass(frozen=True)
 class OnWorker:
     what: str
@@ -94,7 +111,7 @@ def run_on_worker(video, work, worker, step, *words, settings=None):
         code, _, last = compute(step, worker.what, video, name, *words, env=env)
         ended, report, made = folder / "exit_code", folder / "lines.json", folder / "made"
         if not ended.is_file() or ended.read_text().strip() != str(code):
-            message = f"The GPU worker couldn't finish the {worker.what} of {video}. The reason is above."
+            message = f"The GPU worker couldn't finish the {worker.what} of {video}. The reason is above. Nothing was deleted."
             fix = f"correct what the reason names, then run the command again, or do it on this computer: {worker.here}"
             raise Failed("worker_failed", message, fix, [{"problem": last}])
         lines = json.loads(report.read_text(encoding="utf-8")) if report.is_file() else None

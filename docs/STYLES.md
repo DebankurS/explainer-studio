@@ -116,7 +116,7 @@ A voice-over's text files are in its folder. A video's are next to it, with its 
 
 Each job uses a new folder in `~/explainer-render` there (`RENDER_DIR` in `config.env`), which is deleted afterwards.
 
-A remote draft needs no LaTeX, Node.js or Remotion packages on this computer. It ends up where a local draft would be, so `explainer sheet` finds it. `--live` always opens here.
+A remote draft or render needs no LaTeX, Node.js or Remotion packages on this computer, but narrating a Manim video still runs its scene here. A remote draft ends up where a local draft would be, so `explainer sheet` finds it. `--live` always opens here.
 
 ## Adding a new style
 

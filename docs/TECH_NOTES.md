@@ -58,6 +58,7 @@ What someone changing the code needs and can't see in the code itself: file form
 | `baseline.md`, `narration.md`, `script.md`, `<n>.py`, `src/` | what you or an agent wrote |
 | `video.json` | choices that belong to the video: `format` (`landscape` or `vertical`; missing means landscape) and `voice` (the voice string that `--publish` saved). Code that changes it must keep the keys it doesn't know |
 | `voice/` | narration: `<key>.wav` with the files below, `index.json`, `retakes.json`, `skipped.json`, `delivery.json`, and `pending.json` during a run |
+| `lines.json` | the lines of a Manim video, each with `index`, `text` and `voice`, saved when it is narrated. Its time is when the scene was read, so a scene changed since then is newer |
 | `timeline.json`, `chapters.json` | written by every full Manim run. Chapters are `[{title, start}]`. The timeline has the [format of a voice-over's](STYLES.md#voice-over-style); `file` is null for a line without audio |
 | `public/`, `track/` | the finished track of a Remotion video, or of a voice-over |
 | `media/`, `sheets/`, `draft.mp4` | Manim's files, contact sheets, and a Remotion draft; all can be made again |
@@ -224,7 +225,7 @@ Recordings, cleaned recordings and clips are mono, 48 kHz, 24-bit WAV. Narration
 
 ### Chapters, transcript and subtitles
 
-They are written before the working files are deleted, and if that fails, the render fails. Manim's times come from its own clock, which also places the audio. Before a remote render, a local dry run at the same size and frame rate writes them; the frame rate matters because waits are rounded down to whole frames.
+They are written before the working files are deleted, and if that fails, the render fails. Manim's times come from its own clock, which also places the audio. A remote render brings them back from the run that drew the video. A run at another frame rate can give other times, because waits are rounded down to whole frames.
 
 Titles are read when the video is finished, so renaming a chapter needs no new narration. If the lines changed since the narration, the subtitles keep what is spoken, and chapters are placed by the lines that still match.
 
@@ -258,9 +259,13 @@ Manim matches glyphs to characters one to one, and can switch off `liga` but not
 - **Renders [wait their turn](#jobs-wait-their-turn)** in the `cpu` lane, so one can run next to a narration with a GPU voice. The worker needs Python 3 for that, but not `explainer setup --gpu`.
 - **`package-lock.json` isn't copied.** One written on macOS lists only the macOS builds of some packages (npm/cli#4828), so a Linux install from it fails. The versions in `package.json` are exact instead.
 - **`npm install` first prefers its cache** and tries online when that fails, because npm's cached list of versions can be too old.
-- **Nothing is narrated there.** Lines are checked here before anything is copied, and the voice settings are passed on so that a scene finds the same audio.
+- **Nothing is narrated there.** The voice settings are passed on so that a scene finds the same audio.
+- **Lines without audio** are found here before anything is copied: from `script.md`, or for Manim from `lines.json` if it is newer than the scene. Otherwise the scene finds them on the worker, possibly after drawing the lines before the first one, with the same message.
+- **A Manim scene runs only there,** once, with `EXPLAINER_FINAL_RENDER=1`, by the same step as a remote draft.
 
-`explainer draft <n> --remote` uses the same folder, checks and lane, with the sizes of a local draft. A Remotion track is still assembled here.
+`explainer draft <n> --remote` uses the same kind of folder, the same tool checks and the same lane, with the sizes of a local draft. A Remotion track is still assembled here.
+
+How a Manim scene runs there, for a draft or a render:
 
 - **`run_scene()` in `video.py` runs a Manim scene there** when it gets an `OnWorker`, which holds the name of the job, the command that does the same here, and the stopwatch. It returns the exit code, the scene's name and its lines, as it does without one. `timeline.json`, `chapters.json` and the mp4 end up where Manim would have put them here.
 - **Files are copied back after a failure too,** and only then does `compute.sh` fail with the scene's exit code, so a range past the end gives the same message as here.
@@ -279,7 +284,7 @@ Every narration, render and remote draft ends with a line of timings and adds on
 | `attempts`, `total` | tries, and seconds in total |
 | `stages` | each with `stage`, `seconds`, `attempt`, and `lines` for a stage that works line by line |
 
-Kokoro reports `generate`, `transcribe`, `trim` and `verify`. A GPU worker reports `generate` and `check`, which covers the last three and the word times, and over SSH also `transfer`. A remote render reports `upload`, `render` and `download`. A remote draft reports `upload`, `prepare` (installing packages), `draw` and `download`. All report `wait` when another job on the worker was before them. Shell scripts add their stages to the file named in `EXPLAINER_TIMINGS`.
+Kokoro reports `generate`, `transcribe`, `trim` and `verify`. A GPU worker reports `generate` and `check`, which covers the last three and the word times, and over SSH also `transfer`. A remote render of a Remotion video reports `upload`, `render` (with installing packages) and `download`. A remote draft and a remote Manim render report `upload`, `prepare` (installing packages), `draw` and `download`. All report `wait` when another job on the worker was before them. Shell scripts add their stages to the file named in `EXPLAINER_TIMINGS`.
 
 ## Your own voice
 

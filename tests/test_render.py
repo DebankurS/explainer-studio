@@ -3,6 +3,7 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import numpy as np
@@ -36,6 +37,7 @@ needs_make = pytest.mark.skipif(not (shutil.which("make") and shutil.which("uv")
 class Tools:
     def __init__(self):
         self.calls, self.code, self.video, self.scene_lines, self.size, self.worker = [], 0, b"new video", None, (1920, 1080), "ssh"
+        self.off = False
 
     def stop(self):
         if isinstance(self.code, BaseException):
@@ -54,24 +56,37 @@ class Tools:
             self.write(command[command.index("Video") + 1])
             return self.stop()
         assert (settings[FINAL_RENDER], settings[DRAFT_LINES]) == ("1", "")
+        return self.run_scene(cwd, Path(settings[LINES_REPORT]), cwd.name, command[-1], command)
+
+    def run_scene(self, made, report, video, scene, options):
         files = self.scene_lines or ["a.wav", "b.wav"]
         lines = [
             {"index": i, "text": text, "file": file, "start": i, "end": i + 1, "words": []}
             for i, (text, file) in enumerate(zip(LINES, files), 1)
         ]
-        Path(settings[LINES_REPORT]).write_text(json.dumps(lines))
+        report.write_text(json.dumps(lines))
         if None in files:
             return 1
-        (cwd / "timeline.json").write_text(json.dumps(lines))
-        (cwd / "chapters.json").write_text(json.dumps([{"title": "Intro", "start": 0}]))
-        if "--dry_run" not in command:
-            height = command[command.index("-r") + 1].split(",")[1]
-            self.write(cwd / f"media/videos/{cwd.name}/{height}p30/{command[-1]}.mp4")
+        (made / "timeline.json").write_text(json.dumps(lines))
+        (made / "chapters.json").write_text(json.dumps([{"title": "Intro", "start": 0}]))
+        height = options[options.index("-r") + 1].split(",")[1]
+        self.write(made / f"media/videos/{video}/{height}p30/{scene}.mp4")
         return self.stop()
+
+    def scene_on_worker(self, step, what, video, folder, scene, *options, env):
+        self.calls.append(["compute.sh", step, what, video, scene, *options])
+        assert (env[FINAL_RENDER], env[DRAFT_LINES]) == ("1", "")
+        if self.off:
+            return 255, "", "the reason"
+        made = Path(folder) / "made"
+        made.mkdir()
+        code = self.run_scene(made, Path(folder) / "lines.json", video, scene, options)
+        (Path(folder) / "exit_code").write_text(f"{code}\n")
+        return code, "", "the reason"
 
     def compute(self, *words, env):
         self.calls.append(["compute.sh", *words])
-        name = words[1] + (".vertical" if words[3] == "vertical" else "") + (".4k" if words[4] == "4k" else "")
+        name = words[1] + (".vertical" if words[2] == "vertical" else "") + (".4k" if words[3] == "4k" else "")
         self.write(Path(env["RENDER_OUT"]) / f"{name}.mp4")
         return self.stop(), "", "the reason"
 
@@ -89,6 +104,7 @@ def tools(tmp_path, monkeypatch):
     monkeypatch.setattr(module, "run_tool", stand_in)
     monkeypatch.setattr(shared, "run_tool", stand_in)
     monkeypatch.setattr(module, "compute", stand_in.compute)
+    monkeypatch.setattr(shared, "compute", stand_in.scene_on_worker)
     monkeypatch.setattr(module, "probe", stand_in.probe)
     monkeypatch.setattr(module, "find", lambda program: f"/bin/{program}")
     monkeypatch.setattr(module, "worker_kind", lambda: stand_in.worker)
@@ -176,6 +192,48 @@ def test_a_missing_line_stops_the_render_and_deletes_nothing(tmp_path, tools, st
     assert result.problems == [{"line": 2, "text": LINES[1]}] and result.next == "explainer narrate topic"
     assert before <= everything(work) and earlier.read_bytes() == b"an earlier result"
     assert not [command for command in tools.calls if "manim" not in command]
+
+
+def test_a_line_that_only_the_worker_finds_missing_stops_the_render(tmp_path, tools):
+    work, earlier = start(tmp_path, "manim"), earlier_result(tmp_path, "manim")
+    before, tools.scene_lines, tools.code = everything(work), ["a.wav", None], 1
+    result = render("topic", remote=True)
+    assert (result.reason, result.problems) == ("lines_missing", [{"line": 2, "text": LINES[1]}])
+    assert before <= everything(work) and earlier.read_bytes() == b"an earlier result"
+
+
+def narrated(work, read_at, voice=MINE):
+    lines = [{"index": number, "text": text, "voice": voice, "file": None} for number, text in enumerate(LINES, 1)]
+    shared.save_lines(work, lines, read_at)
+
+
+@pytest.mark.parametrize("voice", [MINE, PUBLISH])
+def test_a_missing_line_is_found_before_anything_is_uploaded(tmp_path, tools, voice):
+    work, earlier = start(tmp_path, "manim"), earlier_result(tmp_path, "manim")
+    speak(work, LINES[0], voice=voice)
+    speak(work, LINES[1], voice="kokoro:am_adam")
+    narrated(work, time.time() + 1, voice)
+    before = everything(work)
+    result = render("topic", remote=True)
+    assert (result.reason, result.problems) == ("lines_missing", [{"line": 2, "text": LINES[1]}])
+    assert tools.calls == [] and before <= everything(work) and earlier.read_bytes() == b"an earlier result"
+    speak(work, LINES[1], voice=voice)
+    assert render("topic", remote=True).ok
+
+
+def test_lines_older_than_the_scene_are_not_trusted(tmp_path, tools):
+    work = start(tmp_path, "manim")
+    narrated(work, (work / "topic.py").stat().st_mtime - 1)
+    assert render("topic", remote=True).ok and len(tools.calls) == 1
+
+
+def test_a_worker_that_is_off_deletes_nothing_and_says_how_to_render_here(tmp_path, tools):
+    work, earlier = start(tmp_path, "manim"), earlier_result(tmp_path, "manim")
+    before, tools.off = everything(work), True
+    result = render("topic", remote=True)
+    assert result.reason == "worker_failed" and "Nothing was deleted" in result.message
+    assert result.next.endswith("on this computer: the same command without --remote")
+    assert before <= everything(work) and earlier.read_bytes() == b"an earlier result"
 
 
 @pytest.mark.parametrize("style", ["remotion", "voiceover"])
@@ -303,11 +361,12 @@ def test_the_shape_comes_from_the_video_unless_asked(tmp_path, tools, style, rem
     assert result.ok, result.message
     assert [Path(path).name for path in result.files][0] == f"{name}.mp4"
     command = tools.calls[-1]
+    assert len(tools.calls) == 1
     if style == "manim":
-        assert "{},{}".format(*SIZES[shape]) in tools.calls[0]
-    if remote:
-        assert command == ["compute.sh", "render", "topic", "Topic" if style == "manim" else "", *shape]
-        assert style == "remotion" or "--dry_run" in tools.calls[0]
+        assert "{},{}".format(*SIZES[shape]) in command and "--dry_run" not in command
+        assert (command[:5] == ["compute.sh", "scene", "render", "topic", "Topic"]) == remote
+    elif remote:
+        assert command == ["compute.sh", "render", "topic", *shape]
     elif style == "remotion":
         assert f'--props={{"format":"{shape[0]}"}}' in command and f"--scale={2 if shape[1] == '4k' else 1}" in command
 
