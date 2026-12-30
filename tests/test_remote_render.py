@@ -101,6 +101,22 @@ def test_renders_wait_their_turn_and_a_stopped_one_lets_the_next_one_start(proje
     assert until(lambda: left(project) == [] and tickets(project) == [])
 
 
+def test_a_render_has_a_low_priority_and_says_that_the_worker_is_busy(project, tmp_path):
+    program(
+        tmp_path / "bin" / "npm", 'import os\nfrom pathlib import Path\n(Path(os.environ["STATE"]) / "nice").write_text(str(os.nice(0)))'
+    )
+    load = tmp_path / "proc" / "loadavg"
+    load.parent.mkdir()
+    load.write_text("9999 1 1 1/1 1")
+    shown = tmp_path / "shown"
+    with shown.open("w") as file:
+        render = start(project, tmp_path / "result", file)
+    assert until(lambda: "waiting on the worker: busy with other programs (its processor is busy)\n" in shown.read_text())
+    load.write_text("0 1 1 1/1 1")
+    assert render.wait(timeout=30) == 0
+    assert int((project.state / "nice").read_text()) == min(os.nice(0) + 10, 19 if os.uname().sysname == "Linux" else 20)
+
+
 def test_a_render_and_a_narration_run_at_the_same_time(project, tmp_path):
     render = start(project, tmp_path / "result", SLOW="1")
     working = drawing(project)

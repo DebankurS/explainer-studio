@@ -75,14 +75,14 @@ stay_in_touch() {
 }
 
 run_in_turn() {
-  local lane="$1" what="$2" job="$3" container="${4:-}" queue="$JOB_FOLDER/worker_queue.py"
+  local lane="$1" what="$2" job="$3" container="${4:-}" uses="${5:-}" queue="$JOB_FOLDER/worker_queue.py"
   if over_ssh; then
     on_worker "cat > $queue" < "$REPO/scripts/worker_queue.py" || return
   else
     queue="$(as_words "$REPO/scripts/worker_queue.py")"
   fi
   on_worker "command -v python3 > /dev/null || { echo 'error: Python 3 is not installed on the worker' >&2; exit 1; }; \
-python3 $queue --lane $lane --what '$what' --folder $JOB_FOLDER${container:+ --container $container} bash -c $(quoted "$job")" \
+python3 $queue --lane $lane --what '$what' --folder $JOB_FOLDER${container:+ --container $container}${uses:+ --uses $uses} nice bash -c $(quoted "$job")" \
     -o ServerAliveInterval=15 -o ServerAliveCountMax=8 < <(stay_in_touch)
 }
 
@@ -107,6 +107,13 @@ docker_run() {
   local code=""
   over_ssh || code=" -v $(as_words "$REPO/explainer:/workspace/explainer:ro")"
   echo "docker run --rm --gpus all --user \$(id -u):\$(id -g) -e HOME=/tmp -v \"\$PWD:/workspace\"$code -v explainer-hf-cache:/cache/huggingface -w /workspace${VK_DEVICE:+ -e $(as_words "VK_DEVICE=$VK_DEVICE")}${VK_REFS:+ -e $(as_words "VK_REFS=$VK_REFS")}${*:+ $(as_words "$@")} $(as_words "$GPU_IMAGE")"
+}
+
+docker_run_in_lane() {
+  local lane="$1"
+  shift
+  if [[ "$lane" == cpu ]]; then set -- --cpu-shares 256 "$@"; fi
+  docker_run "$@"
 }
 
 python_on_worker() {
@@ -282,8 +289,18 @@ narration_job() {
   echo "$scripts/run_pending.sh $files/pending.json $files/raw && echo $GENERATED && $scripts/check_pending.sh $files/pending.json $files/raw $files/checked"
 }
 
+gpu_memory_for() {
+  if [[ "${VK_DEVICE:-}" == cpu ]]; then
+    echo whisper
+  elif grep -Eq '"engine": *"chatterbox"' "$1"; then
+    echo chatterbox
+  else
+    echo f5
+  fi
+}
+
 worker_narrate() {
-  local pending="$2" out="$3" attempt job container="" rc=0 t
+  local lane=gpu pending="$2" out="$3" attempt job container="" rc=0 t
   if over_ssh; then echo "generating on $GPU_HOST"; else echo "generating locally"; fi
   mkdir -p "$out"
   attempt="$(attempt_name "$1")"
@@ -295,11 +312,11 @@ worker_narrate() {
   if over_ssh; then stage_done transfer "$t"; fi
   if in_docker; then
     container="explainer_$attempt"
-    job="cd $WORKER_DIR && $(docker_run --name "$container") bash -c '$(narration_job "generated/$attempt" .)'"
+    job="cd $WORKER_DIR && $(docker_run_in_lane "$lane" --name "$container") nice bash -c '$(narration_job "generated/$attempt" .)'"
   else
     job="$(narration_job "$JOB_FOLDER" "$WORKER_DIR")"
   fi
-  run_in_turn gpu "narration of $(plain "$1")" "$job" "$container" 2>&1 | show_narration "$NARRATION_LOG" | progress_bars || rc=$?
+  run_in_turn "$lane" "narration of $(plain "$1")" "$job" "$container" "$(gpu_memory_for "$pending")" 2>&1 | show_narration "$NARRATION_LOG" | progress_bars || rc=$?
   if [[ $rc -ne 0 ]]; then
     if [[ -f "$NARRATION_LOG" ]]; then
       echo "the narration engine failed (exit $rc); its last output:" >&2

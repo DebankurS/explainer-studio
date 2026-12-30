@@ -56,7 +56,7 @@ def container():
         if word == "-e":
             key, _, value = next(words).partition("=")
             settings[key] = value
-        elif word in ("--gpus", "--user", "-v", "-w", "--name"):
+        elif word in ("--gpus", "--user", "-v", "-w", "--name", "--cpu-shares"):
             options += [word, next(words)]
             if options[-1].endswith(":/workspace"):
                 folder = options[-1].removesuffix(":/workspace")
@@ -222,6 +222,7 @@ def run(folder, worker, case):
         "REAL_BASH": shutil.which("bash"),
         "EXPLAINER_TIMINGS": str(folder / "timings"),
         "TIMINGS_LINES": "1",
+        "EXPLAINER_QUEUE_PROC": str(folder / "proc"),
         **WORKERS[worker],
         **settings,
     }
@@ -299,3 +300,11 @@ def test_an_unknown_step_shows_how_to_use_it(tmp_path, worker, words):
     done = subprocess.run([*script, *words], env={**env, **WORKERS[worker]}, capture_output=True, text=True)
     assert done.returncode == 1 and done.stdout.startswith("usage: scripts/compute.sh <verb>")
     assert not (tmp_path / "log").exists()
+
+
+@pytest.mark.parametrize(("lane", "options"), [("cpu", "--cpu-shares 256 --name demo"), ("gpu", "--name demo")])
+def test_only_containers_of_the_cpu_lane_get_fewer_cpu_shares(lane, options):
+    [function] = re.findall(r"^docker_run_in_lane\(\) \{.*?^\}", (ROOT / "scripts/compute.sh").read_text(), flags=re.M | re.S)
+    script = f"docker_run() {{ echo $*; }}\n{function}\ndocker_run_in_lane {lane} --name demo"
+    done = subprocess.run(["bash", "-euc", script], capture_output=True, text=True, check=True)
+    assert done.stdout.strip() == options

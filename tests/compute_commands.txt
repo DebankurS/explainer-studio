@@ -72,7 +72,7 @@ $ ssh gpu export PATH=$HOME/.local/bin:$PATH; mkdir voice_kit/generated/scene-TI
   < [{"key": "a"}]
 $ ssh gpu export PATH=$HOME/.local/bin:$PATH; cat > voice_kit/generated/scene-TIME-RANDOM/worker_queue.py
   < a script that ends with:     sys.exit(main())
-$ ssh -o ServerAliveInterval=15 -o ServerAliveCountMax=8 gpu export PATH=$HOME/.local/bin:$PATH; command -v python3 > /dev/null || { echo 'error: Python 3 is not installed on the worker' >&2; exit 1; }; python3 voice_kit/generated/scene-TIME-RANDOM/worker_queue.py --lane gpu --what 'narration of scene' --folder voice_kit/generated/scene-TIME-RANDOM bash -c 'voice_kit/run_pending.sh voice_kit/generated/scene-TIME-RANDOM/pending.json voice_kit/generated/scene-TIME-RANDOM/raw && echo NARRATION GENERATED && voice_kit/check_pending.sh voice_kit/generated/scene-TIME-RANDOM/pending.json voice_kit/generated/scene-TIME-RANDOM/raw voice_kit/generated/scene-TIME-RANDOM/checked'
+$ ssh -o ServerAliveInterval=15 -o ServerAliveCountMax=8 gpu export PATH=$HOME/.local/bin:$PATH; command -v python3 > /dev/null || { echo 'error: Python 3 is not installed on the worker' >&2; exit 1; }; python3 voice_kit/generated/scene-TIME-RANDOM/worker_queue.py --lane gpu --what 'narration of scene' --folder voice_kit/generated/scene-TIME-RANDOM --uses f5 nice bash -c 'voice_kit/run_pending.sh voice_kit/generated/scene-TIME-RANDOM/pending.json voice_kit/generated/scene-TIME-RANDOM/raw && echo NARRATION GENERATED && voice_kit/check_pending.sh voice_kit/generated/scene-TIME-RANDOM/pending.json voice_kit/generated/scene-TIME-RANDOM/raw voice_kit/generated/scene-TIME-RANDOM/checked'
 $ rsync -a gpu:voice_kit/generated/scene-TIME-RANDOM/checked/ 'REPO/voice_kit/generated/scene_raw/checked/'
 $ ssh gpu export PATH=$HOME/.local/bin:$PATH; rm -rf voice_kit/generated/scene-TIME-RANDOM
 > generating on gpu
@@ -84,7 +84,7 @@ $ ssh gpu export PATH=$HOME/.local/bin:$PATH; mkdir voice_kit/generated/scene-TI
   < [{"key": "a"}]
 $ ssh gpu export PATH=$HOME/.local/bin:$PATH; cat > voice_kit/generated/scene-TIME-RANDOM/worker_queue.py
   < a script that ends with:     sys.exit(main())
-$ ssh -o ServerAliveInterval=15 -o ServerAliveCountMax=8 gpu export PATH=$HOME/.local/bin:$PATH; command -v python3 > /dev/null || { echo 'error: Python 3 is not installed on the worker' >&2; exit 1; }; python3 voice_kit/generated/scene-TIME-RANDOM/worker_queue.py --lane gpu --what 'narration of scene' --folder voice_kit/generated/scene-TIME-RANDOM --container explainer_scene-TIME-RANDOM bash -c 'cd voice_kit && [docker run on the host] --name explainer_scene-TIME-RANDOM explainer-gpu:latest bash -c '\''./run_pending.sh generated/scene-TIME-RANDOM/pending.json generated/scene-TIME-RANDOM/raw && echo NARRATION GENERATED && ./check_pending.sh generated/scene-TIME-RANDOM/pending.json generated/scene-TIME-RANDOM/raw generated/scene-TIME-RANDOM/checked'\'''
+$ ssh -o ServerAliveInterval=15 -o ServerAliveCountMax=8 gpu export PATH=$HOME/.local/bin:$PATH; command -v python3 > /dev/null || { echo 'error: Python 3 is not installed on the worker' >&2; exit 1; }; python3 voice_kit/generated/scene-TIME-RANDOM/worker_queue.py --lane gpu --what 'narration of scene' --folder voice_kit/generated/scene-TIME-RANDOM --container explainer_scene-TIME-RANDOM --uses f5 nice bash -c 'cd voice_kit && [docker run on the host] --name explainer_scene-TIME-RANDOM explainer-gpu:latest nice bash -c '\''./run_pending.sh generated/scene-TIME-RANDOM/pending.json generated/scene-TIME-RANDOM/raw && echo NARRATION GENERATED && ./check_pending.sh generated/scene-TIME-RANDOM/pending.json generated/scene-TIME-RANDOM/raw generated/scene-TIME-RANDOM/checked'\'''
 $ rsync -a gpu:voice_kit/generated/scene-TIME-RANDOM/checked/ 'REPO/voice_kit/generated/scene_raw/checked/'
 $ ssh gpu export PATH=$HOME/.local/bin:$PATH; rm -rf voice_kit/generated/scene-TIME-RANDOM
 > generating on gpu
@@ -92,7 +92,8 @@ stages: transfer, transfer
 + voice_kit/generated/scene_raw/checked/
 
 == narrate [local]
-$ (in ..) python3 'REPO/scripts/worker_queue.py' --lane gpu --what 'narration of scene' --folder 'REPO/voice_kit/generated/scene-TIME-RANDOM' bash -c 'REPO/voice_kit/run_pending.sh REPO/voice_kit/generated/scene-TIME-RANDOM/pending.json REPO/voice_kit/generated/scene-TIME-RANDOM/raw && echo NARRATION GENERATED && REPO/voice_kit/check_pending.sh REPO/voice_kit/generated/scene-TIME-RANDOM/pending.json REPO/voice_kit/generated/scene-TIME-RANDOM/raw REPO/voice_kit/generated/scene-TIME-RANDOM/checked'
+$ (in ..) python3 'REPO/scripts/worker_queue.py' --lane gpu --what 'narration of scene' --folder 'REPO/voice_kit/generated/scene-TIME-RANDOM' --uses f5 nice bash -c 'REPO/voice_kit/run_pending.sh REPO/voice_kit/generated/scene-TIME-RANDOM/pending.json REPO/voice_kit/generated/scene-TIME-RANDOM/raw && echo NARRATION GENERATED && REPO/voice_kit/check_pending.sh REPO/voice_kit/generated/scene-TIME-RANDOM/pending.json REPO/voice_kit/generated/scene-TIME-RANDOM/raw REPO/voice_kit/generated/scene-TIME-RANDOM/checked'
+$ nvidia-smi --query-gpu=memory.free,memory.total --format=csv,noheader,nounits
 $ voice_kit/run_pending.sh 'REPO/voice_kit/generated/scene-TIME-RANDOM/pending.json' 'REPO/voice_kit/generated/scene-TIME-RANDOM/raw'
 $ voice_kit/check_pending.sh 'REPO/voice_kit/generated/scene-TIME-RANDOM/pending.json' 'REPO/voice_kit/generated/scene-TIME-RANDOM/raw' 'REPO/voice_kit/generated/scene-TIME-RANDOM/checked'
 > generating locally
@@ -101,7 +102,8 @@ stages: generate 1, check 1
 + voice_kit/generated/scene_raw/checked/from_check_pending.sh.wav
 
 == narrate [local-docker]
-$ (in ..) python3 'REPO/scripts/worker_queue.py' --lane gpu --what 'narration of scene' --folder 'REPO/voice_kit/generated/scene-TIME-RANDOM' --container explainer_scene-TIME-RANDOM bash -c 'cd REPO/voice_kit && docker run --rm --gpus all --user $(id -u):$(id -g) -e HOME=/tmp -v "$PWD:/workspace" -v REPO/explainer:/workspace/explainer:ro -v explainer-hf-cache:/cache/huggingface -w /workspace --name explainer_scene-TIME-RANDOM explainer-gpu:latest bash -c '"'"'./run_pending.sh generated/scene-TIME-RANDOM/pending.json generated/scene-TIME-RANDOM/raw && echo NARRATION GENERATED && ./check_pending.sh generated/scene-TIME-RANDOM/pending.json generated/scene-TIME-RANDOM/raw generated/scene-TIME-RANDOM/checked'"'"''
+$ (in ..) python3 'REPO/scripts/worker_queue.py' --lane gpu --what 'narration of scene' --folder 'REPO/voice_kit/generated/scene-TIME-RANDOM' --container explainer_scene-TIME-RANDOM --uses f5 nice bash -c 'cd REPO/voice_kit && docker run --rm --gpus all --user $(id -u):$(id -g) -e HOME=/tmp -v "$PWD:/workspace" -v REPO/explainer:/workspace/explainer:ro -v explainer-hf-cache:/cache/huggingface -w /workspace --name explainer_scene-TIME-RANDOM explainer-gpu:latest nice bash -c '"'"'./run_pending.sh generated/scene-TIME-RANDOM/pending.json generated/scene-TIME-RANDOM/raw && echo NARRATION GENERATED && ./check_pending.sh generated/scene-TIME-RANDOM/pending.json generated/scene-TIME-RANDOM/raw generated/scene-TIME-RANDOM/checked'"'"''
+$ nvidia-smi --query-gpu=memory.free,memory.total --format=csv,noheader,nounits
 $ [docker run here] --name explainer_scene-TIME-RANDOM explainer-gpu:latest
 $ HOME=/tmp voice_kit/run_pending.sh generated/scene-TIME-RANDOM/pending.json generated/scene-TIME-RANDOM/raw
 $ HOME=/tmp voice_kit/check_pending.sh generated/scene-TIME-RANDOM/pending.json generated/scene-TIME-RANDOM/raw generated/scene-TIME-RANDOM/checked
@@ -213,7 +215,7 @@ $ ssh gpu cat > explainer-render/scene-TIME/render.sh
   < a script that ends with: mv "media/videos/$2/$7/$3.mp4" "../../output/$4.mp4"
 $ ssh gpu export PATH=$HOME/.local/bin:$PATH; cat > explainer-render/scene-TIME/worker_queue.py
   < a script that ends with:     sys.exit(main())
-$ ssh -o ServerAliveInterval=15 -o ServerAliveCountMax=8 gpu export PATH=$HOME/.local/bin:$PATH; command -v python3 > /dev/null || { echo 'error: Python 3 is not installed on the worker' >&2; exit 1; }; python3 explainer-render/scene-TIME/worker_queue.py --lane cpu --what 'render of scene' --folder explainer-render/scene-TIME bash -c 'bash explainer-render/scene-TIME/render.sh explainer-render/scene-TIME scene Scene demo.vertical 1080,1920 30 1920p30'
+$ ssh -o ServerAliveInterval=15 -o ServerAliveCountMax=8 gpu export PATH=$HOME/.local/bin:$PATH; command -v python3 > /dev/null || { echo 'error: Python 3 is not installed on the worker' >&2; exit 1; }; python3 explainer-render/scene-TIME/worker_queue.py --lane cpu --what 'render of scene' --folder explainer-render/scene-TIME nice bash -c 'bash explainer-render/scene-TIME/render.sh explainer-render/scene-TIME scene Scene demo.vertical 1080,1920 30 1920p30'
 $ rsync -a gpu:explainer-render/scene-TIME/output/demo.vertical.mp4 'REPO/output/'
 $ ssh gpu export PATH=$HOME/.local/bin:$PATH; rm -rf explainer-render/scene-TIME
 > rendering on gpu in a fresh folder, explainer-render/scene-TIME (removed afterwards)
@@ -288,7 +290,7 @@ $ ssh gpu export PATH=$HOME/.local/bin:$PATH VK_DEVICE=cuda; mkdir ~/kit/generat
   < [{"key": "a"}]
 $ ssh gpu export PATH=$HOME/.local/bin:$PATH VK_DEVICE=cuda; cat > ~/kit/generated/scene-TIME-RANDOM/worker_queue.py
   < a script that ends with:     sys.exit(main())
-$ ssh -o ServerAliveInterval=15 -o ServerAliveCountMax=8 gpu export PATH=$HOME/.local/bin:$PATH VK_DEVICE=cuda; command -v python3 > /dev/null || { echo 'error: Python 3 is not installed on the worker' >&2; exit 1; }; python3 ~/kit/generated/scene-TIME-RANDOM/worker_queue.py --lane gpu --what 'narration of scene' --folder ~/kit/generated/scene-TIME-RANDOM bash -c '~/kit/run_pending.sh ~/kit/generated/scene-TIME-RANDOM/pending.json ~/kit/generated/scene-TIME-RANDOM/raw && echo NARRATION GENERATED && ~/kit/check_pending.sh ~/kit/generated/scene-TIME-RANDOM/pending.json ~/kit/generated/scene-TIME-RANDOM/raw ~/kit/generated/scene-TIME-RANDOM/checked'
+$ ssh -o ServerAliveInterval=15 -o ServerAliveCountMax=8 gpu export PATH=$HOME/.local/bin:$PATH VK_DEVICE=cuda; command -v python3 > /dev/null || { echo 'error: Python 3 is not installed on the worker' >&2; exit 1; }; python3 ~/kit/generated/scene-TIME-RANDOM/worker_queue.py --lane gpu --what 'narration of scene' --folder ~/kit/generated/scene-TIME-RANDOM --uses f5 nice bash -c '~/kit/run_pending.sh ~/kit/generated/scene-TIME-RANDOM/pending.json ~/kit/generated/scene-TIME-RANDOM/raw && echo NARRATION GENERATED && ~/kit/check_pending.sh ~/kit/generated/scene-TIME-RANDOM/pending.json ~/kit/generated/scene-TIME-RANDOM/raw ~/kit/generated/scene-TIME-RANDOM/checked'
 $ rsync -a 'gpu:~/kit/generated/scene-TIME-RANDOM/checked/' 'REPO/voice_kit/generated/scene_raw/checked/'
 $ ssh gpu export PATH=$HOME/.local/bin:$PATH VK_DEVICE=cuda; rm -rf ~/kit/generated/scene-TIME-RANDOM
 > generating on gpu
@@ -300,7 +302,7 @@ $ ssh gpu export PATH=$HOME/.local/bin:$PATH VK_DEVICE=cuda; mkdir ~/kit/generat
   < [{"key": "a"}]
 $ ssh gpu export PATH=$HOME/.local/bin:$PATH VK_DEVICE=cuda; cat > ~/kit/generated/scene-TIME-RANDOM/worker_queue.py
   < a script that ends with:     sys.exit(main())
-$ ssh -o ServerAliveInterval=15 -o ServerAliveCountMax=8 gpu export PATH=$HOME/.local/bin:$PATH VK_DEVICE=cuda; command -v python3 > /dev/null || { echo 'error: Python 3 is not installed on the worker' >&2; exit 1; }; python3 ~/kit/generated/scene-TIME-RANDOM/worker_queue.py --lane gpu --what 'narration of scene' --folder ~/kit/generated/scene-TIME-RANDOM --container explainer_scene-TIME-RANDOM bash -c 'cd ~/kit && [docker run on the host] -e VK_DEVICE=cuda -e VK_REFS=s01 --name explainer_scene-TIME-RANDOM own:1 bash -c '\''./run_pending.sh generated/scene-TIME-RANDOM/pending.json generated/scene-TIME-RANDOM/raw && echo NARRATION GENERATED && ./check_pending.sh generated/scene-TIME-RANDOM/pending.json generated/scene-TIME-RANDOM/raw generated/scene-TIME-RANDOM/checked'\'''
+$ ssh -o ServerAliveInterval=15 -o ServerAliveCountMax=8 gpu export PATH=$HOME/.local/bin:$PATH VK_DEVICE=cuda; command -v python3 > /dev/null || { echo 'error: Python 3 is not installed on the worker' >&2; exit 1; }; python3 ~/kit/generated/scene-TIME-RANDOM/worker_queue.py --lane gpu --what 'narration of scene' --folder ~/kit/generated/scene-TIME-RANDOM --container explainer_scene-TIME-RANDOM --uses f5 nice bash -c 'cd ~/kit && [docker run on the host] -e VK_DEVICE=cuda -e VK_REFS=s01 --name explainer_scene-TIME-RANDOM own:1 nice bash -c '\''./run_pending.sh generated/scene-TIME-RANDOM/pending.json generated/scene-TIME-RANDOM/raw && echo NARRATION GENERATED && ./check_pending.sh generated/scene-TIME-RANDOM/pending.json generated/scene-TIME-RANDOM/raw generated/scene-TIME-RANDOM/checked'\'''
 $ rsync -a 'gpu:~/kit/generated/scene-TIME-RANDOM/checked/' 'REPO/voice_kit/generated/scene_raw/checked/'
 $ ssh gpu export PATH=$HOME/.local/bin:$PATH VK_DEVICE=cuda; rm -rf ~/kit/generated/scene-TIME-RANDOM
 > generating on gpu
@@ -308,7 +310,8 @@ stages: transfer, transfer
 + voice_kit/generated/scene_raw/checked/
 
 == narrate, with settings [local]
-$ VK_DEVICE=cuda VK_REFS=s01 (in ..) python3 'REPO/scripts/worker_queue.py' --lane gpu --what 'narration of scene' --folder 'REPO/voice_kit/generated/scene-TIME-RANDOM' bash -c 'REPO/voice_kit/run_pending.sh REPO/voice_kit/generated/scene-TIME-RANDOM/pending.json REPO/voice_kit/generated/scene-TIME-RANDOM/raw && echo NARRATION GENERATED && REPO/voice_kit/check_pending.sh REPO/voice_kit/generated/scene-TIME-RANDOM/pending.json REPO/voice_kit/generated/scene-TIME-RANDOM/raw REPO/voice_kit/generated/scene-TIME-RANDOM/checked'
+$ VK_DEVICE=cuda VK_REFS=s01 (in ..) python3 'REPO/scripts/worker_queue.py' --lane gpu --what 'narration of scene' --folder 'REPO/voice_kit/generated/scene-TIME-RANDOM' --uses f5 nice bash -c 'REPO/voice_kit/run_pending.sh REPO/voice_kit/generated/scene-TIME-RANDOM/pending.json REPO/voice_kit/generated/scene-TIME-RANDOM/raw && echo NARRATION GENERATED && REPO/voice_kit/check_pending.sh REPO/voice_kit/generated/scene-TIME-RANDOM/pending.json REPO/voice_kit/generated/scene-TIME-RANDOM/raw REPO/voice_kit/generated/scene-TIME-RANDOM/checked'
+$ nvidia-smi --query-gpu=memory.free,memory.total --format=csv,noheader,nounits
 $ VK_DEVICE=cuda VK_REFS=s01 voice_kit/run_pending.sh 'REPO/voice_kit/generated/scene-TIME-RANDOM/pending.json' 'REPO/voice_kit/generated/scene-TIME-RANDOM/raw'
 $ VK_DEVICE=cuda VK_REFS=s01 voice_kit/check_pending.sh 'REPO/voice_kit/generated/scene-TIME-RANDOM/pending.json' 'REPO/voice_kit/generated/scene-TIME-RANDOM/raw' 'REPO/voice_kit/generated/scene-TIME-RANDOM/checked'
 > generating locally
@@ -317,7 +320,8 @@ stages: generate 1, check 1
 + voice_kit/generated/scene_raw/checked/from_check_pending.sh.wav
 
 == narrate, with settings [local-docker]
-$ VK_DEVICE=cuda VK_REFS=s01 (in ..) python3 'REPO/scripts/worker_queue.py' --lane gpu --what 'narration of scene' --folder 'REPO/voice_kit/generated/scene-TIME-RANDOM' --container explainer_scene-TIME-RANDOM bash -c 'cd REPO/voice_kit && docker run --rm --gpus all --user $(id -u):$(id -g) -e HOME=/tmp -v "$PWD:/workspace" -v REPO/explainer:/workspace/explainer:ro -v explainer-hf-cache:/cache/huggingface -w /workspace -e VK_DEVICE=cuda -e VK_REFS=s01 --name explainer_scene-TIME-RANDOM own:1 bash -c '"'"'./run_pending.sh generated/scene-TIME-RANDOM/pending.json generated/scene-TIME-RANDOM/raw && echo NARRATION GENERATED && ./check_pending.sh generated/scene-TIME-RANDOM/pending.json generated/scene-TIME-RANDOM/raw generated/scene-TIME-RANDOM/checked'"'"''
+$ VK_DEVICE=cuda VK_REFS=s01 (in ..) python3 'REPO/scripts/worker_queue.py' --lane gpu --what 'narration of scene' --folder 'REPO/voice_kit/generated/scene-TIME-RANDOM' --container explainer_scene-TIME-RANDOM --uses f5 nice bash -c 'cd REPO/voice_kit && docker run --rm --gpus all --user $(id -u):$(id -g) -e HOME=/tmp -v "$PWD:/workspace" -v REPO/explainer:/workspace/explainer:ro -v explainer-hf-cache:/cache/huggingface -w /workspace -e VK_DEVICE=cuda -e VK_REFS=s01 --name explainer_scene-TIME-RANDOM own:1 nice bash -c '"'"'./run_pending.sh generated/scene-TIME-RANDOM/pending.json generated/scene-TIME-RANDOM/raw && echo NARRATION GENERATED && ./check_pending.sh generated/scene-TIME-RANDOM/pending.json generated/scene-TIME-RANDOM/raw generated/scene-TIME-RANDOM/checked'"'"''
+$ nvidia-smi --query-gpu=memory.free,memory.total --format=csv,noheader,nounits
 $ [docker run here] --name explainer_scene-TIME-RANDOM own:1
 $ HOME=/tmp VK_DEVICE=cuda VK_REFS=s01 voice_kit/run_pending.sh generated/scene-TIME-RANDOM/pending.json generated/scene-TIME-RANDOM/raw
 $ HOME=/tmp VK_DEVICE=cuda VK_REFS=s01 voice_kit/check_pending.sh generated/scene-TIME-RANDOM/pending.json generated/scene-TIME-RANDOM/raw generated/scene-TIME-RANDOM/checked
@@ -440,7 +444,7 @@ stages: transfer
 exit code 7
 
 == narrate, failing [local]
-sent before it stopped: 2
+sent before it stopped: 3
 > generating locally
 > warning: about to stop
 > the narration engine failed (exit 7); its last output:
@@ -449,7 +453,7 @@ sent before it stopped: 2
 exit code 7
 
 == narrate, failing [local-docker]
-sent before it stopped: 5
+sent before it stopped: 6
 > generating locally
 > warning: about to stop
 > the narration engine failed (exit 7); its last output:
@@ -519,7 +523,7 @@ stages: transfer
 exit code 8
 
 == narrate, failing in the check [local]
-sent before it stopped: 3
+sent before it stopped: 4
 > generating locally
 >   generate  ██████████████████████████████ 1/1
 > warning: about to stop
@@ -528,7 +532,7 @@ stages: generate 1, check 1
 exit code 8
 
 == narrate, failing in the check [local-docker]
-sent before it stopped: 6
+sent before it stopped: 7
 > generating locally
 >   generate  ██████████████████████████████ 1/1
 > warning: about to stop
@@ -588,7 +592,8 @@ $ bash -s -- 'REPO/voice_kit' 'own image' 'REPO/gpu'
 + voice_kit/train_data/Emilia_ZH_EN_pinyin/
 
 == narrate, with spaces [local]
-$ VK_DEVICE=a gpu VK_REFS=s 1 (in ..) python3 'REPO/scripts/worker_queue.py' --lane gpu --what 'narration of two_words' --folder 'REPO/voice_kit/generated/two_words-TIME-RANDOM' bash -c 'REPO/voice_kit/run_pending.sh REPO/voice_kit/generated/two_words-TIME-RANDOM/pending.json REPO/voice_kit/generated/two_words-TIME-RANDOM/raw && echo NARRATION GENERATED && REPO/voice_kit/check_pending.sh REPO/voice_kit/generated/two_words-TIME-RANDOM/pending.json REPO/voice_kit/generated/two_words-TIME-RANDOM/raw REPO/voice_kit/generated/two_words-TIME-RANDOM/checked'
+$ VK_DEVICE=a gpu VK_REFS=s 1 (in ..) python3 'REPO/scripts/worker_queue.py' --lane gpu --what 'narration of two_words' --folder 'REPO/voice_kit/generated/two_words-TIME-RANDOM' --uses f5 nice bash -c 'REPO/voice_kit/run_pending.sh REPO/voice_kit/generated/two_words-TIME-RANDOM/pending.json REPO/voice_kit/generated/two_words-TIME-RANDOM/raw && echo NARRATION GENERATED && REPO/voice_kit/check_pending.sh REPO/voice_kit/generated/two_words-TIME-RANDOM/pending.json REPO/voice_kit/generated/two_words-TIME-RANDOM/raw REPO/voice_kit/generated/two_words-TIME-RANDOM/checked'
+$ nvidia-smi --query-gpu=memory.free,memory.total --format=csv,noheader,nounits
 $ VK_DEVICE=a gpu VK_REFS=s 1 voice_kit/run_pending.sh 'REPO/voice_kit/generated/two_words-TIME-RANDOM/pending.json' 'REPO/voice_kit/generated/two_words-TIME-RANDOM/raw'
 $ VK_DEVICE=a gpu VK_REFS=s 1 voice_kit/check_pending.sh 'REPO/voice_kit/generated/two_words-TIME-RANDOM/pending.json' 'REPO/voice_kit/generated/two_words-TIME-RANDOM/raw' 'REPO/voice_kit/generated/two_words-TIME-RANDOM/checked'
 > generating locally
@@ -597,7 +602,8 @@ stages: generate 1, check 1
 + voice_kit/generated/two words_raw/checked/from_check_pending.sh.wav
 
 == narrate, with spaces [local-docker]
-$ VK_DEVICE=a gpu VK_REFS=s 1 (in ..) python3 'REPO/scripts/worker_queue.py' --lane gpu --what 'narration of two_words' --folder 'REPO/voice_kit/generated/two_words-TIME-RANDOM' --container explainer_two_words-TIME-RANDOM bash -c 'cd REPO/voice_kit && docker run --rm --gpus all --user $(id -u):$(id -g) -e HOME=/tmp -v "$PWD:/workspace" -v REPO/explainer:/workspace/explainer:ro -v explainer-hf-cache:/cache/huggingface -w /workspace -e VK_DEVICE=a\ gpu -e VK_REFS=s\ 1 --name explainer_two_words-TIME-RANDOM own\ image bash -c '"'"'./run_pending.sh generated/two_words-TIME-RANDOM/pending.json generated/two_words-TIME-RANDOM/raw && echo NARRATION GENERATED && ./check_pending.sh generated/two_words-TIME-RANDOM/pending.json generated/two_words-TIME-RANDOM/raw generated/two_words-TIME-RANDOM/checked'"'"''
+$ VK_DEVICE=a gpu VK_REFS=s 1 (in ..) python3 'REPO/scripts/worker_queue.py' --lane gpu --what 'narration of two_words' --folder 'REPO/voice_kit/generated/two_words-TIME-RANDOM' --container explainer_two_words-TIME-RANDOM --uses f5 nice bash -c 'cd REPO/voice_kit && docker run --rm --gpus all --user $(id -u):$(id -g) -e HOME=/tmp -v "$PWD:/workspace" -v REPO/explainer:/workspace/explainer:ro -v explainer-hf-cache:/cache/huggingface -w /workspace -e VK_DEVICE=a\ gpu -e VK_REFS=s\ 1 --name explainer_two_words-TIME-RANDOM own\ image nice bash -c '"'"'./run_pending.sh generated/two_words-TIME-RANDOM/pending.json generated/two_words-TIME-RANDOM/raw && echo NARRATION GENERATED && ./check_pending.sh generated/two_words-TIME-RANDOM/pending.json generated/two_words-TIME-RANDOM/raw generated/two_words-TIME-RANDOM/checked'"'"''
+$ nvidia-smi --query-gpu=memory.free,memory.total --format=csv,noheader,nounits
 $ [docker run here] --name explainer_two_words-TIME-RANDOM 'own image'
 $ HOME=/tmp VK_DEVICE=a gpu VK_REFS=s 1 voice_kit/run_pending.sh generated/two_words-TIME-RANDOM/pending.json generated/two_words-TIME-RANDOM/raw
 $ HOME=/tmp VK_DEVICE=a gpu VK_REFS=s 1 voice_kit/check_pending.sh generated/two_words-TIME-RANDOM/pending.json generated/two_words-TIME-RANDOM/raw generated/two_words-TIME-RANDOM/checked

@@ -360,6 +360,20 @@ The recorder writes the raw sound to disk while you speak, so a crash still leav
 - **A job is stopped with SIGTERM first,** and with SIGKILL after 5 seconds. Remotion's browser is in a process group of its own, and only Remotion's own handling of SIGTERM closes it.
 - **A container has a name and is stopped with `docker kill`,** because stopping `docker run` leaves it running. A ticket also counts as live while its container runs.
 
+A job with nothing ahead of it in its lane also waits while the worker is busy, and says what is missing: `waiting on the worker: busy with other programs (not enough free GPU memory)`. It keeps its place meanwhile.
+
+| Lane | Starts when | Otherwise |
+|---|---|---|
+| `gpu` | a card has enough free memory, from `nvidia-smi` | stops after 30 minutes, because it would probably run out of memory |
+| `cpu` | the 1-minute load is below the number of processor cores, and 4 GB of memory is available | starts anyway after 10 minutes, so that a machine that is always busy still works |
+
+- **What a job needs of the GPU** is in `GPU_GB` in `worker_queue.py`, and `compute.sh` names the entry with `--uses`: 3 GB for the Whisper check alone (also a narration with `VK_DEVICE=cpu`), 6 GB for Chatterbox, 8 GB for F5-TTS, 12 GB for training. The first two are measured (2.4 GB and 4.5 GB used), the others are careful guesses, and so are the 4 GB of memory.
+- **Small machines:** a job never waits for more than 80% of a card's memory, or half of the computer's. Otherwise it could wait for something that never comes.
+- **Several cards:** one with enough memory is enough, although the job may use another one.
+- **A value that can't be read never holds a job back:** no `nvidia-smi`, no card, no `/proc`, or no answer within 10 seconds.
+- **The check can't tell whose work it sees.** Jobs of the other lane count too, and the load stays high for a minute or so after a job ends. The time limits keep that from lasting.
+- **Jobs run with `nice`,** and containers in the `cpu` lane with fewer `--cpu-shares`. Both only help other programs to get processor time. They have no effect on the GPU, and `nice` has none between containers, so other programs can still be slowed down.
+
 ## Pinned downloads
 
 - **Models** are pinned in `voice_kit/downloads.py` by revision or release, with the SHA-256 of every file. A file that doesn't match stops the run and is never replaced.
