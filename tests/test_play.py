@@ -150,12 +150,20 @@ def test_it_only_listens_on_this_computer(output):
 def test_files_outside_the_list_are_refused(output, ask, tmp_path):
     put(output / "topic.mp4")
     put(output / "notes.txt")
-    put(output / "folder/deeper/deep.mp4")
+    put(output / "folder/part/deeper/deep.mp4")
     put(output / ".hidden.mp4")
     put(tmp_path / "secret.mp4")
-    paths = ["notes.txt", "folder/deeper/deep.mp4", ".hidden.mp4", "../secret.mp4", "%2e%2e/secret.mp4", "..%2fsecret.mp4", "topic.mp4"]
+    paths = [
+        "notes.txt",
+        "folder/part/deeper/deep.mp4",
+        ".hidden.mp4",
+        "../secret.mp4",
+        "%2e%2e/secret.mp4",
+        "..%2fsecret.mp4",
+        "topic.mp4",
+    ]
     assert [entry["name"] for entry in listed(ask)] == ["topic"]
-    for path in [f"/{kind}{name}" for kind in ("", "media/", "subtitles/") for name in paths] + [str(tmp_path / "secret.mp4")]:
+    for path in [f"/{kind}{name}" for kind in ("", "media/", "subtitles/", "picture/") for name in paths] + [str(tmp_path / "secret.mp4")]:
         assert ask(path)[0].status == 404, path
 
 
@@ -169,7 +177,7 @@ def test_a_link_to_another_place_is_not_a_result(output, tmp_path):
     assert [entry.name for entry in entries_of(output)] == ["topic"]
     shown, files = module.listing(output)
     assert shown["groups"][0]["entries"][0]["versions"][0]["subtitles"] is None
-    assert len(files) == 1
+    assert sorted(kind for kind, _ in files.values()) == ["media", "picture"]
 
 
 def test_nothing_can_be_written(output, ask):
@@ -239,6 +247,7 @@ def test_a_voice_over(output, ask):
     put(output / "talk/chapters.txt", "0:00 Hello\n")
     put(output / "talk.mp4")
     put(output / "empty/notes.txt")
+    os.utime(output / "talk/voiceover.wav", (1, 1))
     video, sound = listed(ask)
     assert [(entry["id"], entry["name"], entry["voiceover"]) for entry in (video, sound)] == [
         ("talk", "talk", False),
@@ -250,12 +259,12 @@ def test_a_voice_over(output, ask):
     assert sound["versions"][0]["chapters"][0]["title"] == "Hello"
 
 
-def test_the_list_counts_and_is_read_again(output, ask):
-    for name in ("part_10", "part_2", "Other"):
-        put(output / f"{name}.mp4")
-    assert [entry["name"] for entry in listed(ask)] == ["Other", "part_2", "part_10"]
-    put(output / "part_3.mp4")
-    assert [entry["name"] for entry in listed(ask)] == ["Other", "part_2", "part_3", "part_10"]
+def test_videos_outside_a_playlist_are_newest_first_and_read_again(output, ask):
+    for time, name in enumerate(("b", "c", "a"), 1):
+        os.utime(put(output / f"{name}.mp4"), (time, time))
+    assert [entry["name"] for entry in listed(ask)] == ["a", "c", "b"]
+    os.utime(put(output / "b.vertical.mp4"), (9, 9))
+    assert [entry["name"] for entry in listed(ask)] == ["b", "a", "c"]
 
 
 def test_a_video_made_again_gets_a_new_address(output, ask):
@@ -282,16 +291,17 @@ def test_the_page_loads_nothing_from_elsewhere(ask):
 
 
 def test_folders_are_playlists_in_counting_order(output, ask):
-    for name in ("part 10/a", "part 2/2_b", "part 2/10_c", "part 2/1_d", "loose", "another"):
+    for name in ("part 10/a", "part 2/2_b", "part 2/10_c", "part 2/1_d", "loose"):
         put(output / f"{name}.mp4")
     groups, skipped = grouped(ask)
-    assert list(groups.items()) == [("part 2", ["1_d", "2_b", "10_c"]), ("part 10", ["a"]), (None, ["another", "loose"])]
+    assert list(groups.items()) == [("part 2", ["1_d", "2_b", "10_c"]), ("part 10", ["a"]), (None, ["loose"])]
     assert skipped == []
 
 
 def test_without_folders_there_is_one_group_without_a_name(output, ask):
     put(output / "topic.mp4")
     put(output / "talk/voiceover.wav")
+    os.utime(output / "topic.mp4", (1, 1))
     put(output / "empty/notes.txt")
     assert grouped(ask) == ({None: ["talk", "topic"]}, [])
 
@@ -317,14 +327,90 @@ def test_a_playlist_holds_versions_text_files_and_voice_overs(output, ask):
     assert ask(topic["versions"][0]["subtitles"])[1].startswith(b"WEBVTT")
 
 
-def test_deeper_folders_are_skipped_and_named(output, ask):
+def test_the_parts_of_a_playlist(output, ask):
+    for name in ("10_last/s_04_d", "2_the_gpu/s_03_c", "2_the_gpu/s_02_b", "s_01_a"):
+        put(output / f"My Series/{name}.mp4")
+    put(output / "My Series/2_the_gpu/s_05_talk/voiceover.wav")
+    put(output / "My Series/3_empty/notes.txt")
+    (group,) = json.loads(ask("/list")[1])["groups"]
+    second, last = "My%20Series/2_the_gpu/", "My%20Series/10_last/"
+    assert group["title"] == "My Series"
+    assert group["parts"] == [{"id": second, "title": "The GPU"}, {"id": last, "title": "Last"}]
+    assert [(entry["title"], entry["part"]) for entry in group["entries"]] == [
+        ("A", None),
+        ("B", second),
+        ("C", second),
+        ("Talk", second),
+        ("D", last),
+    ]
+    assert ask(group["entries"][1]["versions"][0]["media"])[1] == DATA
+
+
+def test_folders_inside_a_part_are_skipped_and_named(output, ask, tmp_path):
+    put(tmp_path / "private/secret.mp4")
     put(output / "ml/topic.mp4")
-    put(output / "ml/deeper/hidden.mp4")
-    put(output / "ml/.cache/file.mp4")
-    put(output / "ml/talk/voiceover.wav")
-    put(output / "only/deeper/hidden.mp4")
-    assert grouped(ask) == ({"ml": ["talk", "topic"]}, ["ml/deeper", "only/deeper"])
-    assert ask("/media/ml/deeper/hidden.mp4")[0].status == 404
+    put(output / "ml/part/deeper/hidden.mp4")
+    put(output / "ml/part/.cache/file.mp4")
+    put(output / "ml/part/talk/voiceover.wav")
+    (output / "ml/linked").symlink_to(tmp_path / "private")
+    assert grouped(ask) == ({"ml": ["topic", "talk"]}, ["ml/linked", "ml/part/deeper"])
+    assert ask("/media/ml/part/deeper/hidden.mp4")[0].status == 404
+    assert ask("/media/ml/linked/secret.mp4")[0].status == 404
+
+
+@pytest.mark.parametrize(
+    ("name", "title"),
+    [
+        ("kv_cache", "KV cache"),
+        ("vllm_on_72_gpus", "vLLM on 72 GPUs"),
+        ("Already Written Well", "Already Written Well"),
+        ("_", ""),
+    ],
+)
+def test_a_title_is_readable(name, title):
+    assert module.title_of(name) == title
+
+
+def test_only_the_numbers_of_a_series_are_left_out_of_titles(output):
+    for name in ("ml/s_01_intro", "ml/s_02_72_gpus", "ml/gpt_4_explained", "ml/s_3", "s_01_loose", "s_02_loose"):
+        put(output / f"{name}.mp4")
+    playlist, loose = finished(output)
+    assert [entry.title for entry in playlist.entries] == ["GPT 4 explained", "Intro", "72 GPUs", "S 3"]
+    assert sorted(entry.title for entry in loose.entries) == ["S 01 loose", "S 02 loose"]
+
+
+@pytest.fixture
+def tool(monkeypatch):
+    calls = []
+
+    def answer(*command):
+        calls.append(command[0])
+        return b"12.5\n" if command[0] == "ffprobe" else b"picture" * calls.count("ffmpeg")
+
+    monkeypatch.setattr(module, "tool_output", answer)
+    return calls
+
+
+def test_lengths_and_pictures_are_made_once_and_not_saved(output, ask, tool):
+    put(output / "topic.mp4")
+    put(output / "talk/voiceover.wav")
+    os.utime(output / "topic.mp4", (1, 1))
+    talk, topic = (entry["versions"][0] for entry in listed(ask))
+    assert (talk["seconds"], talk["picture"], topic["seconds"]) == (12.5, None, 12.5)
+    for _ in range(2):
+        answer, body = ask(topic["picture"])
+        assert (answer.status, answer.headers["Content-Type"], body) == (200, "image/jpeg", b"picture" * 3)
+    assert (tool.count("ffprobe"), tool.count("ffmpeg")) == (2, 3)
+    assert sorted(path.name for path in output.iterdir()) == ["talk", "topic.mp4"]
+
+
+def test_without_ffmpeg_the_videos_are_still_listed(output, ask, monkeypatch):
+    monkeypatch.setattr(module.subprocess, "run", lambda *args, **settings: (_ for _ in ()).throw(FileNotFoundError("ffmpeg")))
+    put(output / "topic.mp4")
+    found = version(ask)
+    assert found["seconds"] is None
+    assert ask(found["picture"])[0].status == 404
+    assert ask(found["media"])[1] == DATA
 
 
 def test_a_linked_folder_is_not_a_playlist(output, ask, tmp_path):
@@ -370,10 +456,13 @@ def test_no_results(output, opened, missing):
         ("both", "/#both"),
         ("both/", "/#both/"),
         ("twice", "/#twice"),
+        ("ml/1_part", "/#ml/1_part/"),
+        ("ml/1_part/", "/#ml/1_part/"),
+        ("deep", "/#ml/1_part/deep"),
     ],
 )
 def test_a_name_opens_a_video_or_a_playlist(output, opened, name, end):
-    for path in ("ml/inside", "both", "both/other", "ml/twice", "twice"):
+    for path in ("ml/inside", "both", "both/other", "ml/twice", "twice", "ml/1_part/deep"):
         put(output / f"{path}.mp4")
     put(output / "ml/talk/voiceover.wav")
     assert module.play(name).ok

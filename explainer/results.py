@@ -33,11 +33,19 @@ def playlists(output):
     return [path for path in folders if path.is_dir() and not path.name.startswith(".") and not is_link(path) and not is_voiceover(path)]
 
 
+def parts(playlist):
+    return playlists(playlist)
+
+
+def folders_in(output):
+    return [folder for playlist in playlists(output) for folder in (playlist, *parts(playlist))]
+
+
 def places(video, output):
     def is_here(folder):
         return is_voiceover(folder / video) or any((folder / f"{video}{suffix}.mp4").is_file() for suffix in SUFFIXES)
 
-    return [folder for folder in [output, *playlists(output)] if is_here(folder)]
+    return [folder for folder in [output, *folders_in(output)] if is_here(folder)]
 
 
 def place_of(video, output):
@@ -66,17 +74,30 @@ def names_of(video):
 
 
 def folder_called(name, output):
+    asked, name = name, name.removesuffix("/")
     if name == OUT:
         return output
-    folder = output / name
-    if not is_video_name(name) or name.startswith("."):
-        message = f"{name!r} can't be a folder's name: folders are directly in output/, so it has no slashes and no dot in front."
-        raise Failed("bad_folder", f"{message} Nothing was moved.", "choose a plain name, such as inference")
-    if any(is_voiceover(place / name) for place in [output, *playlists(output)]):
-        raise Failed("name_taken", f"{name} is a voice-over, so a folder can't have that name. Nothing was moved.", "choose another name")
-    if is_link(folder) or (folder.exists() and not folder.is_dir()):
-        raise Failed("bad_folder", f"{shown(folder, output)} isn't a folder of its own. Nothing was moved.", "choose another name")
+    names = name.removeprefix(f"{OUT}/").split("/")
+    if len(names) > 2 or not all(is_video_name(one) and not one.startswith(".") for one in names):
+        message = f"{asked!r} can't be a folder: name a playlist, or a playlist and one part of it, without a dot in front."
+        raise Failed("bad_folder", f"{message} Nothing was moved.", "choose a name such as inference or inference/1_basics")
+    folder = output
+    for one in names:
+        folder = folder / one
+        if any(is_voiceover(place / one) for place in [output, *folders_in(output)]):
+            raise Failed(
+                "name_taken", f"{one} is a voice-over, so a folder can't have that name. Nothing was moved.", "choose another name"
+            )
+        if is_link(folder) or (folder.exists() and not folder.is_dir()):
+            raise Failed("bad_folder", f"{shown(folder, output)} isn't a folder of its own. Nothing was moved.", "choose another name")
     return folder
+
+
+def remove_empty(folder, output):
+    with suppress(OSError):
+        while folder != output:
+            folder.rmdir()
+            folder = folder.parent
 
 
 def moves_of(video, folder, output):
@@ -101,9 +122,9 @@ def moves_of(video, folder, output):
 
 
 def move_all(moves, folder):
-    created, done = not folder.exists(), []
+    created, done = [path for path in (folder, folder.parent) if not path.exists()], []
     try:
-        folder.mkdir(exist_ok=True)
+        folder.mkdir(parents=True, exist_ok=True)
         for source, target in moves:
             source.rename(target)
             done.append((source, target))
@@ -117,9 +138,9 @@ def move_all(moves, folder):
         if stuck:
             message = f"The files couldn't be moved ({error}), and some couldn't be put back."
             raise Failed("partly_moved", message, "move the files below back by hand", stuck) from error
-        if created:
+        for path in created:
             with suppress(OSError):
-                folder.rmdir()
+                path.rmdir()
         raise
 
 
@@ -136,11 +157,10 @@ def move(videos, to):
         return stopped("move", one, error)
     except OSError as error:
         return stopped("move", one, Failed("not_moved", f"The files couldn't be moved: {error}. Everything is where it was."))
-    for place in {source.parent for source, _ in moves} - {output}:
-        with suppress(OSError):
-            place.rmdir()
+    for place in {source.parent for source, _ in moves}:
+        remove_empty(place, output)
     moved, stayed = [video for video in videos if found[video]], [video for video in videos if not found[video]]
-    where, watch = f"{shown(folder, output)}/", shlex.quote(videos[0] if folder == output else f"{folder.name}/")
+    where, watch = f"{shown(folder, output)}/", shlex.quote(videos[0] if folder == output else f"{folder.relative_to(output).as_posix()}/")
     said = [f"Moved {', '.join(moved)} to {where} ({counted(len(moves), 'item')})."] if moved else []
     said += [f"{', '.join(stayed)} {'is' if len(stayed) == 1 else 'are'} already in {where}."] if stayed else []
     return Result(True, "move", one, message="\n".join(said), files=[str(target) for _, target in moves], next=f"explainer play {watch}")

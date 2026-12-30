@@ -2,30 +2,39 @@ import json
 import re
 import subprocess
 import sys
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import suppress
 from dataclasses import dataclass
+from functools import lru_cache
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from os import fsencode, fstat
 from pathlib import Path
+from threading import Semaphore
 from urllib.parse import quote
 
 from explainer import config
 from explainer.formats import SIZES, output_name
 from explainer.result import Failed, Result, stopped
-from explainer.results import VOICEOVER, playlists
+from explainer.results import VOICEOVER, folders_in, parts, playlists
 
 HOST = "127.0.0.1"
 PAGE = Path(__file__).with_name("player.html")
+SPELLINGS = Path(__file__).with_name("pronunciations.json")
 TYPES = {".mp4": "video/mp4", ".wav": "audio/wav"}
 QUALITY_NAMES = {"1080": "1080p", "4k": "4K"}
 VERSIONS = {output_name("", *size): f"{size[0].capitalize()} {QUALITY_NAMES[size[1]]}" for size in SIZES}
 BYTES = re.compile(r"bytes=(\d{0,100})-(\d{0,100})", re.ASCII | re.IGNORECASE)
 CHAPTER = re.compile(r"(?:(\d+):)?(\d+):(\d\d)\s+(.+)", re.ASCII)
+NUMBERED = re.compile(r"(\D*)\d+[ _.-]+(?=.)", re.ASCII)
+PART_NUMBER = re.compile(r"\d+[ _.-]+(?=.)", re.ASCII)
+PICTURE_PLACES = (0.3, 0.5, 0.7)
+DRAWING = Semaphore(3)
 SRT_TIMES = re.compile(r"\s*([\d:]+),(\d{3})\s*-->\s*([\d:]+),(\d{3})\s*", re.ASCII)
 SAFETY = {
     "Cache-Control": "no-store",
-    "Content-Security-Policy": "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; frame-ancestors 'none'",
+    "Content-Security-Policy": "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'",
     "Cross-Origin-Resource-Policy": "same-origin",
     "X-Content-Type-Options": "nosniff",
 }
@@ -45,6 +54,8 @@ class Entry:
     name: str
     voiceover: bool
     versions: list
+    part: str | None = None
+    title: str = ""
 
 
 @dataclass
@@ -52,11 +63,37 @@ class Group:
     id: str
     name: str | None
     entries: list
+    parts: dict
 
 
 def counting_order(name):
     parts = re.split(r"([0-9]+)", name.casefold())
     return [int(part) if number % 2 else part for number, part in enumerate(parts)], name
+
+
+@lru_cache
+def spellings():
+    return {name.casefold(): name for name in json.loads(SPELLINGS.read_text(encoding="utf-8"))}
+
+
+def spelled(word):
+    known = spellings()
+    if word.endswith("s") and word not in known and word[:-1] in known:
+        return f"{known[word[:-1]]}s"
+    return known.get(word, word)
+
+
+def title_of(name):
+    words = name.replace("_", " ").split()
+    title = " ".join(map(spelled, words))
+    return title if not words or spelled(words[0]) != words[0] else title[0].upper() + title[1:]
+
+
+def set_titles(entries, numbered):
+    series = Counter(match[1] for entry in entries if (match := NUMBERED.match(entry.name)))
+    for entry in entries:
+        match = NUMBERED.match(entry.name) if numbered else None
+        entry.title = title_of(entry.name[match.end() :] if match and series[match[1]] > 1 else entry.name)
 
 
 def split_name(stem):
@@ -96,16 +133,73 @@ def entries_in(folder, output):
     return sorted([*entries, *voiceovers], key=lambda entry: (counting_order(entry.name), entry.voiceover))
 
 
+def in_order(folders):
+    return sorted(folders, key=lambda folder: counting_order(folder.name))
+
+
+def playlist_in(folder, output):
+    entries, titles = entries_in(folder, output), {}
+    for part in in_order(parts(folder)):
+        inside = entries_in(part, output)
+        for entry in inside:
+            entry.part = f"{id_of(part, output)}/"
+        if inside:
+            entries += inside
+            titles[f"{id_of(part, output)}/"] = part.name
+    set_titles(entries, numbered=True)
+    return Group(f"{id_of(folder, output)}/", folder.name, entries, titles)
+
+
+def changed(entry):
+    with suppress(FileNotFoundError):
+        return max(version.media.stat().st_mtime for version in entry.versions)
+    return 0
+
+
 def finished(output):
-    folders = sorted(playlists(output), key=lambda folder: counting_order(folder.name))
-    groups = [Group(f"{id_of(folder, output)}/", folder.name, entries_in(folder, output)) for folder in folders]
-    return [group for group in [*groups, Group("", None, entries_in(output, output))] if group.entries]
+    loose = Group("", None, sorted(entries_in(output, output), key=changed, reverse=True), {})
+    set_titles(loose.entries, numbered=False)
+    groups = [playlist_in(folder, output) for folder in in_order(playlists(output))]
+    return [group for group in [*groups, loose] if group.entries]
 
 
 def skipped_folders(output):
-    deeper = [path for folder in playlists(output) for path in folder.iterdir() if path.is_dir() and not path.name.startswith(".")]
+    known = folders_in(output)
+    deeper = [
+        path for folder in known for path in folder.iterdir() if path.is_dir() and not path.name.startswith(".") and path not in known
+    ]
     paths = [path.relative_to(output).as_posix() for path in deeper if not is_inside(path / VOICEOVER, output)]
     return sorted(paths, key=counting_order)
+
+
+def tool_output(*command):
+    try:
+        return subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=True, timeout=30, check=True).stdout
+    except (OSError, subprocess.SubprocessError):
+        return b""
+
+
+@lru_cache(maxsize=4096)
+def seconds_of(path, changed):
+    found = tool_output("ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(path))
+    try:
+        return float(found)
+    except ValueError:
+        return None
+
+
+@lru_cache(maxsize=1024)
+def picture_of(path, changed):
+    seconds = seconds_of(path, changed) or 0
+    with DRAWING:
+        pictures = [
+            tool_output(
+                *("ffmpeg", "-v", "error", "-threads", "2", "-ss", f"{seconds * place:.2f}", "-i", str(path)),
+                *("-frames:v", "1", "-vf", "scale=640:-2", "-q:v", "4", "-f", "mjpeg", "-"),
+            )
+            for place in PICTURE_PLACES
+        ]
+    return max(pictures, key=len)
 
 
 def chapters_of(text):
@@ -144,6 +238,8 @@ def listing(output):
         return {
             "label": version.label,
             "media": add("media", version.media),
+            "seconds": seconds_of(version.media, version.media.stat().st_mtime_ns),
+            "picture": add("picture", version.media) if version.media.suffix == ".mp4" else None,
             "subtitles": add("subtitles", version.subtitles) if is_inside(version.subtitles, output) else None,
             "chapters": chapters_of(config.read_text(version.chapters)) if is_inside(version.chapters, output) else [],
         }
@@ -153,13 +249,20 @@ def listing(output):
         for version in entry.versions:
             with suppress(FileNotFoundError):
                 versions.append(shown_version(version))
-        return {"id": entry.id, "name": entry.name, "voiceover": entry.voiceover, "versions": versions}
+        shown = {"id": entry.id, "name": entry.name, "title": entry.title, "part": entry.part}
+        return {**shown, "voiceover": entry.voiceover, "versions": versions}
 
     groups = []
-    for group in finished(output):
-        entries = [entry for entry in map(shown_entry, group.entries) if entry["versions"]]
-        if entries:
-            groups.append({"id": group.id, "name": group.name, "entries": entries})
+    with ThreadPoolExecutor(8) as pool:
+        for group in finished(output):
+            entries = [entry for entry in pool.map(shown_entry, group.entries) if entry["versions"]]
+            if entries:
+                titles = [
+                    {"id": part, "title": title_of(PART_NUMBER.sub("", name, count=1) if PART_NUMBER.match(name) else name)}
+                    for part, name in group.parts.items()
+                ]
+                title = title_of(group.name) if group.name else None
+                groups.append({"id": group.id, "name": group.name, "title": title, "parts": titles, "entries": entries})
     return {"groups": groups, "skipped": skipped_folders(output)}, files
 
 
@@ -191,6 +294,11 @@ class Handler(BaseHTTPRequestHandler):
 
     def send(self, data, kind, status=HTTPStatus.OK):
         self.answer(status, f"{kind}; charset=utf-8", len(data))
+        if self.command != "HEAD":
+            self.wfile.write(data)
+
+    def send_picture(self, data):
+        self.answer(HTTPStatus.OK, "image/jpeg", len(data))
         if self.command != "HEAD":
             self.wfile.write(data)
 
@@ -227,6 +335,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_media(path)
             if kind == "subtitles":
                 return self.send(webvtt(config.read_text(path)).encode(), "text/vtt")
+            if kind == "picture" and (picture := picture_of(path, path.stat().st_mtime_ns)):
+                return self.send_picture(picture)
         except FileNotFoundError:
             pass
         self.refuse(HTTPStatus.NOT_FOUND, "There is no such result. Reload the page.")
@@ -260,7 +370,9 @@ def find_result(name, output):
     if name is None:
         return ""
     entries = [entry for group in sorted(groups, key=lambda group: group.name is not None) for entry in group.entries]
-    found = [one.id for one in [*entries, *groups] if one.name == name.removesuffix("/")]
+    named = [(one.name, one.id) for one in [*entries, *groups]]
+    named += [(f"{group.name}/{part}", place) for group in groups for place, part in group.parts.items()]
+    found = [place for one, place in named if one == name.removesuffix("/")]
     if name.endswith("/"):
         found = [one for one in found if one.endswith("/")]
     if not found:

@@ -45,13 +45,14 @@ You can group finished videos, for example the parts of a series. The folder is 
 
 ```bash
 explainer move gradient_descent backpropagation --to basics
+explainer move attention --to basics/2_transformers
 explainer move gradient_descent --to output
 ```
 
-The first command makes `output/basics/` if needed, and the second takes a video out again. Every shape and size of a video moves together with its text files, and a voice-over moves as a whole. A folder that is empty afterwards is removed.
+The first command makes `output/basics/` if needed. The second puts a video in a part of that playlist, for a long series, and the last takes a video out again. Every shape and size of a video moves together with its text files, and a voice-over moves as a whole. A folder that is empty afterwards is removed.
 
 - **Rendering again** writes the result where the video already is. A new video goes directly into `output/`. `explainer sheet` finds videos in folders too.
-- **A folder with a `voiceover.wav` is a voice-over.** Any other folder directly in `output/` is a playlist. Folders inside a playlist aren't used, and the player says which ones it skipped.
+- **A folder with a `voiceover.wav` is a voice-over.** Any other folder directly in `output/` is a playlist, and a folder inside a playlist is one of its parts. Folders inside a part aren't used, and the player says which ones it skipped.
 - **Names have to be clear.** A voice-over and a folder can't share a name, and a video can't be in two places. `move`, `render` and `finish` then stop, and say what to rename. `move` never replaces a file. When one video of several can't be moved, none is.
 
 ## Manim style
@@ -105,13 +106,15 @@ A voice-over's text files are in its folder. A video's are next to it, with its 
 
 ## Watching finished videos
 
-`explainer play` opens a page in your browser with every video and voice-over in `output/`. `explainer play my_topic` opens that one first, and `explainer play basics` a playlist. It prints the address too, in case the browser doesn't open. Press Ctrl+C to stop it.
+`explainer play` opens a library in your browser with every video and voice-over in `output/`. Its first page shows your playlists, then all other videos, newest first. `explainer play my_topic` opens that video, `explainer play basics` a playlist, and `explainer play basics/2_transformers` one of its parts. It prints the address too, in case the browser doesn't open. Press Ctrl+C to stop it.
 
 - **Chapters and subtitles** come from the text files next to a video. Click a chapter to jump to it. Subtitles are off until you switch them on in the video's controls. A video without these files just plays.
 - **Shapes and sizes** of one video are one entry, with a choice of version.
-- **Playlists** are the [folders in `output/`](#folders-in-output). Everything else is under "Not in a playlist". Without folders, there is just one list.
-- **The order** is by name, with numbers in counting order (`2` before `10`). To choose the order, start the names with a number.
-- **"Next"** goes to the next video of a playlist. A video stops at its end, and nothing starts by itself.
+- **Playlists** are the [folders in `output/`](#folders-in-output), and their parts open and close. Next to a video is the list of its playlist.
+- **The order in a playlist** is by name, with numbers in counting order (`2` before `10`). To choose it, number the names: `ml_01_intro`, `ml_02_training`, and `1_basics` for a part. Videos that aren't in a part come first.
+- **Titles** come from the names: `kv_cache` is shown as "KV cache". In a playlist, the numbers of a series are left out, so `ml_01_intro` is "Intro". Capitals and spaces in a folder's name are kept, so you can call one `Machine Learning`. Names such as "GPU" are spelled as in `explainer/pronunciations.json`.
+- **"Next video"** goes to the next video of a playlist, also into its next part. A video stops at its end, and nothing starts by itself.
+- **Pictures and lengths** need ffmpeg. Without it, the videos still play.
 - **When a video and a playlist share a name,** put a slash after it to open the playlist: `explainer play basics/`.
 - **New results** appear when you reload the page.
 - **It only reads:** nothing in `output/` changes, and no other computer can open the page.

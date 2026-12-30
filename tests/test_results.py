@@ -65,6 +65,33 @@ def test_several_at_once_and_from_one_folder_to_another(output):
     assert sorted(tree(output)) == sorted(["new/a.mp4", *(f"new/b/{name}" for name in VOICE), "new/c.mp4", "old/stays.mp4"])
 
 
+def test_into_a_part_and_out_again(output):
+    put(output, *VIDEO)
+    put(output / "talk", *VOICE)
+    before = tree(output)
+    result = move(["topic", "talk"], "ml/1_part")
+    assert result.ok and result.next == "explainer play ml/1_part/"
+    assert sorted(tree(output)) == sorted([f"ml/1_part/{name}" for name in VIDEO] + [f"ml/1_part/talk/{name}" for name in VOICE])
+    assert place_of("topic", output) == output / "ml/1_part"
+    assert move(["topic"], "ml").ok and (output / "ml/topic.mp4").is_file()
+    assert move(["topic", "talk"], "output").ok
+    assert tree(output) == before and not (output / "ml").exists()
+
+
+@pytest.mark.parametrize("to", ["ml/", "output/ml", "output/ml/"])
+def test_other_ways_to_write_a_folder(output, to):
+    put(output, "topic.mp4")
+    assert move(["topic"], to).ok
+    assert list(tree(output)) == ["ml/topic.mp4"]
+
+
+def test_a_part_cannot_be_in_a_voice_over(output):
+    put(output, "topic.mp4")
+    put(output / "talk", *VOICE)
+    refused(output, ["topic"], "talk/part", "name_taken")
+    refused(output, ["topic"], "ml/talk", "name_taken")
+
+
 def test_a_video_that_is_already_there(output):
     put(output / "ml", "topic.mp4")
     result = move(["topic"], "ml")
@@ -119,8 +146,10 @@ def test_subtitles_of_something_else_are_not_picked_up(output):
     refused(output, ["topic"], "ml", "already_exists")
 
 
-@pytest.mark.parametrize("to", ["", ".", "..", "../else", "a/b", "a\\b", ".hidden", "/tmp"])
-def test_a_folder_is_directly_in_output(output, to):
+@pytest.mark.parametrize(
+    "to", ["", "/", ".", "..", "../else", "a/..", "a//b", "a/b/c", "output/a/b/c", "a\\b", ".hidden", "a/.hidden", "/tmp"]
+)
+def test_a_folder_is_a_playlist_or_a_part_of_one(output, to):
     put(output, "topic.mp4")
     refused(output, ["topic"], to, "bad_folder")
 
@@ -137,7 +166,7 @@ def test_a_folder_that_is_a_file_or_a_link(output, tmp_path):
 @pytest.mark.parametrize("name", ["other", "../topic", "", "ml", "deep"])
 def test_an_unknown_video_stops_the_whole_move(output, name):
     put(output, "topic.mp4")
-    put(output / "ml/deeper", "deep.mp4")
+    put(output / "ml/part/deeper", "deep.mp4")
     refused(output, ["topic", name], "new", "no_such_video")
 
 
@@ -159,10 +188,10 @@ def test_a_move_that_fails_halfway_is_undone(output, monkeypatch, error):
 
     monkeypatch.setattr(Path, "rename", fail)
     if isinstance(error, OSError):
-        assert move(["topic"], "ml").reason == "not_moved"
+        assert move(["topic"], "ml/part").reason == "not_moved"
     else:
         with pytest.raises(KeyboardInterrupt):
-            move(["topic"], "ml")
+            move(["topic"], "ml/part")
     assert tree(output) == before and not (output / "ml").exists()
 
 
@@ -191,17 +220,18 @@ def test_the_command(output, capsys):
 
 
 @pytest.mark.parametrize("style", STYLES)
-def test_a_moved_video_is_rendered_where_it_is(tmp_path, tools, style):
+@pytest.mark.parametrize("folder", ["ml", "ml/part"])
+def test_a_moved_video_is_rendered_where_it_is(tmp_path, tools, style, folder):
     output = tmp_path / "output"
     start(tmp_path, style)
     assert render("topic", keep=True).ok
     before = tree_names(output)
-    assert move(["topic"], "ml").ok
+    assert move(["topic"], folder).ok
     result = render("topic", keep=True)
     assert result.ok, result.message
-    assert tree_names(output) == {f"ml/{name}" for name in before}
-    assert place_of("topic", output) == output / "ml"
-    assert all(Path(path).is_relative_to(output / "ml") for path in result.files)
+    assert tree_names(output) == {f"{folder}/{name}" for name in before}
+    assert place_of("topic", output) == output / folder
+    assert all(Path(path).is_relative_to(output / folder) for path in result.files)
 
 
 def tree_names(folder):

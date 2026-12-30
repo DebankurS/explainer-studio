@@ -241,9 +241,10 @@ Titles are read when the video is finished, so renaming a chapter needs no new n
 `explainer play` is a small server on top of Python's `http.server`, and one page without any library.
 
 - **Byte ranges:** `http.server` ignores them, and without them Chrome can't seek and Safari doesn't play. `play.py` answers one range with `206`, and a range outside the file with `416`. Anything else, such as several ranges, gets the whole file, which HTTP allows.
-- **Only listed files are served.** Each request reads `output/` again and looks its address up in that list, so an address is never used as a path. A link that leads out of `output/` isn't listed. Playlists are found by the same code as for `explainer move`, `playlists()` in `results.py`.
+- **Only listed files are served.** Each request reads `output/` again and looks its address up in that list, so an address is never used as a path. A link that leads out of `output/` isn't listed. Playlists and their parts are found by the same code as for `explainer move`, `playlists()` and `parts()` in `results.py`.
 - **Only this computer:** it listens on `127.0.0.1`, on a free port. A request with another `Host` is refused, because a website can point its own name at `127.0.0.1` to read what is there.
 - **An address holds the time the file was changed,** so a video that is rendered again while someone watches gives an error that asks to reload, not a mix of both files.
+- **Pictures** are made by ffmpeg when the page asks for them: three moments of the video, of which the largest file is used, because a nearly empty frame gives a small one. Pictures and lengths are kept in memory until the video changes, and never written to `output/`.
 - **Subtitles** are converted from `.srt` to WebVTT for each request, with `&`, `<` and `>` escaped, because WebVTT would read them as markup.
 
 ## Rendering

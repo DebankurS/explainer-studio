@@ -7,7 +7,7 @@ from pathlib import Path
 
 from explainer.config import OUTPUT, ROOT, WORK
 from explainer.result import Result
-from explainer.results import is_video_name, playlists
+from explainer.results import folders_in, is_video_name
 
 PER_SHEET = 9
 MAX_PICTURES = 54
@@ -19,7 +19,7 @@ def seconds_between(duration):
 
 
 def newest_video(video):
-    folders = [OUTPUT, *playlists(OUTPUT)]
+    folders = [OUTPUT, *folders_in(OUTPUT)]
     renders = [path for folder in folders for path in (folder / f"{video}.mp4", *folder.glob(f"{glob.escape(video)}.*.mp4"))]
     drafts = [path for path in (WORK / video).rglob("*.mp4") if "partial_movie_files" not in path.parts]
     return max((path for path in [*renders, *drafts] if path.is_file()), key=lambda path: path.stat().st_mtime, default=None)

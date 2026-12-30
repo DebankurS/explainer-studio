@@ -124,7 +124,11 @@ def run_redo(args):
 
 def move_options(parser):
     parser.add_argument("names", nargs="*", metavar="<name>", help="the videos' names")
-    parser.add_argument("--to", metavar="<folder>", help="a folder in output/, made if needed; --to output takes videos out again")
+    parser.add_argument(
+        "--to",
+        metavar="<folder>",
+        help="a playlist, or a part of one such as basics/1_intro; made if needed. --to output takes videos out again",
+    )
 
 
 def run_move(args):
@@ -224,7 +228,7 @@ def run_setup(args):
 
 
 def play_options(parser):
-    parser.add_argument("name", nargs="?", metavar="<name>", help="the video or playlist to open; without it, the first video")
+    parser.add_argument("name", nargs="?", metavar="<name>", help="the video or playlist to open; without it, the library")
 
 
 def run_play(args):
