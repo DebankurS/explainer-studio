@@ -44,16 +44,16 @@ def announce(text):
     print(f"\n=== {text} ===", file=sys.stderr, flush=True)
 
 
-def finish_one(video, options, tag, publish, fresh, keep):
+def finish_one(video, options, voiceover, tag, publish, fresh, keep):
     try:
-        job = Rendering(video, options)
+        job = Rendering(video, Options() if voiceover else options)
     except Failed as error:
         return stopped("finish", video, error)
     log, failure = job.work / "finish.log", None
     with logged(log):
         try:
             announce(f"{tag}: narration")
-            narrated = narrate(video, publish, fresh, finishing=True, keep_warnings=True)
+            narrated = narrate(video, publish, fresh, finishing=True, keep_warnings=True, options=options)
             if narrated.ok:
                 announce(f"{tag}: rendering")
                 job.run()
@@ -90,9 +90,9 @@ def is_voiceover(video):
 
 
 def finish_commands(videos, voiceovers, options, flags):
-    spoken = [video for video in videos if video in voiceovers and options.typed()]
+    spoken = [video for video in videos if video in voiceovers and options.for_pictures()]
     pictures = [video for video in videos if video not in spoken]
-    groups = [(pictures, options.typed()), (spoken, [])]
+    groups = [(pictures, options.typed()), (spoken, options.place())]
     return ", then ".join(" ".join(["explainer finish", *names, *typed, *flags]) for names, typed in groups if names)
 
 
@@ -123,9 +123,9 @@ def finish(videos, publish=False, fmt=None, quality="1080", remote=False, keep=F
     videos, options, start = list(dict.fromkeys(videos)), Options(fmt, quality, remote), time.monotonic()
     voiceovers = [video for video in videos if is_voiceover(video)]
     try:
-        if voiceovers and options.typed() and not mixed:
-            raise no_pictures(voiceovers, options, alone=len(videos) == 1)
-        if remote and len(voiceovers) < len(videos):
+        if voiceovers and options.for_pictures() and not mixed:
+            raise no_pictures(voiceovers, options.for_pictures(), alone=len(videos) == 1)
+        if options.remote:
             check_worker()
     except Failed as error:
         return stopped("finish", videos[0] if len(videos) == 1 else None, error)
@@ -133,7 +133,7 @@ def finish(videos, publish=False, fmt=None, quality="1080", remote=False, keep=F
     for number, video in enumerate(videos, 1):
         tag = f"[{number}/{len(videos)}] {video}"
         try:
-            result = finish_one(video, Options() if video in voiceovers else options, tag, publish, fresh, keep)
+            result = finish_one(video, options, video in voiceovers, tag, publish, fresh, keep)
         except Exception as error:
             result = crashed(video, error)
         results.append(result)

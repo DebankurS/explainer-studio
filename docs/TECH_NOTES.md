@@ -19,7 +19,7 @@ What someone changing the code needs and can't see in the code itself: file form
 | 3 | Collect the lines: from `script.md`, or from a dry run of the Manim scene | `narrate.py`, with `script.py`, or `video.py` and `manim_style.py` |
 | 4 | Check the voice and the names, and turn names into their spoken form | `narrate.py`, `voice.py`, `pronunciations.json` |
 | 5 | Find the lines that need audio: new ones, and those whose voice changed | `voice.py` (`tts()`), `voice_kit/changed.py`, `voice_kit/made_by.py` |
-| 6 | Speak them, on this computer or on the GPU worker | `voice_kit/engines/kokoro_gen.py`; or `worker.py`, `scripts/compute.sh`, `voice_kit/run_pending.sh` and the engine it picks in `voice_kit/engines/`, or `voice_kit/narrate.py` for F5 |
+| 6 | Speak them, on this computer or on the GPU worker | `voice_kit/engines/kokoro_gen.py`; or `worker.py`, `scripts/compute.sh`, `voice_kit/run_pending.sh` and the engine it picks in `voice_kit/engines/`, or `voice_kit/narrate.py` for F5. Kokoro runs there only with `--remote` |
 | 7 | Transcribe, cut off a leaked reference, compare with the script, measure pauses and pace | `voice_kit/transcribe.py`, `voice_kit/trim_leak.py` and `voice_kit/verify.py` (on the worker through `voice_kit/check_pending.sh`), with `words.py`, `delivery.py`, and `line_match.py` (which uses `line_tokens.py`, `spoken_numbers.py` and `sounds.py`) |
 | 8 | Keep the lines that passed, and try the others again | `voice_kit/accept.py`, `checks.py`, `narrate.py` |
 | 9 | Level the sound, time the words, and build the track for Remotion or a voice-over | `loudness.py`, `words.py`, `script.py` |
@@ -73,6 +73,8 @@ One run does these steps in order: collect the lines, check the voice and the na
 - **Lines** are a script's paragraphs, or the `vo()` calls of one Manim dry run in the video's own shape. The scene writes its lines, each with its voice, to the file named in `EXPLAINER_LINES_REPORT`.
 - **Each batch starts in an empty folder,** `voice_kit/generated/<n>_raw/`, so audio of an earlier batch is never used by accident. Only lines that pass the check move into `voice/`.
 - **On a GPU worker, each try has a folder of its own,** `generated/<n>-<time>-<random>/`, because two computers can narrate videos with the same name at once. One call generates and checks it, and only checked audio is copied back. The folder is deleted afterwards, also after a failure or Ctrl+C, once what still runs in it has been stopped.
+- **`run_pending.sh` and `check_pending.sh` are sent with each narration,** so a worker with older copies can't ignore what they are asked, such as the number of the try. They find the worker's `voice_kit/` through `VOICE_KIT`, and without it in their own folder.
+- **With `--remote`,** neither Kokoro nor Whisper starts on this computer. A line without a transcript, from an earlier version, gets estimated word times.
 - **The publish voice** is read from `video.json` in every later step, so a change to `config.env` doesn't switch the voice of a video. A scene that sets `VOICE` keeps that voice; if the video has a publish voice, narration then stops, because the video would mix voices or miss the licence that the publish voice was chosen for.
 - **`--fresh`** drops the check records only once the GPU worker has answered, and old audio stays until a new take has passed. `redo` puts the take numbers back if the run can't start.
 - **Narration never writes to `output/`.** Rendering does.
@@ -114,7 +116,7 @@ Whisper writes down what it hears, without temperature fallback, so the same aud
 
 `PYTHONPATH=tests uv run python tests/narration_errors.py` measures how often the check is wrong, on what Whisper wrote for 481 real lines (`tests/data/narration_transcripts.json`), and `tests/test_narration_errors.py` holds those numbers in place. It accepts none of the scripts with a changed negation, number or opposite word, and 3 of 14,657 with any one word changed. Of 200 correct lines that the rules weren't written for, it rejects 3 at the first try, mostly words that run together ("Bees see" heard as "BC").
 
-**After a failed check,** the line is tried again, up to `NARRATE_RETRIES` times (default 2). GPU voices get a new take. Kokoro says the same text the same way every time, so its speed changes instead: 3% faster, then 3% slower. The key stays the same, which is safe because failed audio never reaches `voice/`.
+**After a failed check,** the line is tried again, up to `NARRATE_RETRIES` times (default 2). GPU voices get a new take. Kokoro says the same text the same way every time, so its speed changes instead: 3% faster, then 3% slower, also on the GPU worker. The key stays the same, which is safe because failed audio never reaches `voice/`.
 
 ### Checking the delivery
 
@@ -168,7 +170,8 @@ This record says that `<key>.wav` passed the check. A line without a valid recor
 
 - **Compared once in each `explainer narrate`.** A line with any difference, or without `made_by`, is made again under the same key, and the run says why. Drafts and renders don't compare.
 - **Whole files count,** so an unrelated edit to an engine script listed in `voice_kit/made_by.py`, or to a lock file in `gpu/`, also makes that engine's lines again. That is the safe side: no setting can be forgotten.
-- **The GPU worker is asked what it uses.** If a clip, script, lock file or revision here differs from the worker's, the run stops and asks for `explainer setup --gpu`, because new audio would still use the old one. Checkpoints aren't compared that way, because only the worker's copy is used.
+- **The GPU worker is asked what it uses** when the lines are made there: with a GPU voice, or with `--remote`. If a clip, script, lock file or revision here differs from the worker's, the run stops and asks for `explainer setup --gpu`, because new audio would still use the old one. Checkpoints aren't compared that way, because only the worker's copy is used.
+- **Kokoro's lines count as the same wherever they were made,** because both computers use the same model files, script and packages. `uv.lock` and `gpu/uv.lock` must therefore have the same versions of `kokoro-onnx` and `onnxruntime`; a test checks it.
 - **When the worker is off,** everything except the trained voice is compared with the files here. Lines that need no new audio are reused, with a message about what couldn't be checked. If one does need new audio, the run stops.
 - **Large files** are hashed once and remembered in `voice_kit/generated/hashes.json`, until their size or date changes.
 - **To add something that shapes the sound,** add it to `parts()` in `voice_kit/made_by.py` and its plain name to `NAMES` in `voice_kit/changed.py`. That engine's existing lines are then made again once.
@@ -255,7 +258,7 @@ Manim matches glyphs to characters one to one, and can switch off `liga` but not
 `explainer render <n> --remote` renders on the SSH host of the voices. Rendering uses the CPU, not the GPU.
 
 - **Each render gets a new folder** on the host, `<n>-<timestamp>-<pid>` in `RENDER_DIR` (default `~/explainer-render`), so nothing left by an earlier one can affect it. Only the download caches of uv and npm stay. The folder is deleted afterwards, also after a failure or Ctrl+C, once what still runs in it has been stopped.
-- **Renders [wait their turn](#jobs-wait-their-turn)** in the `cpu` lane, so one can run next to a narration with a GPU voice. The worker needs Python 3 for that, but not `explainer setup --gpu`.
+- **Renders [wait their turn](#jobs-wait-their-turn)** in the `cpu` lane, so one can run next to a narration with a GPU voice, but not next to one with Kokoro. The worker needs Python 3 for that, but not `explainer setup --gpu`.
 - **`package-lock.json` isn't copied.** One written on macOS lists only the macOS builds of some packages (npm/cli#4828), so a Linux install from it fails. The versions in `package.json` are exact instead.
 - **`npm install` first prefers its cache** and tries online when that fails, because npm's cached list of versions can be too old.
 - **Nothing is narrated there.** Lines are checked here before anything is copied, and the voice settings are passed on so that a scene finds the same audio.
@@ -271,7 +274,7 @@ Every narration and render ends with a line of timings and adds one JSON object 
 | `attempts`, `total` | tries, and seconds in total |
 | `stages` | each with `stage`, `seconds`, `attempt`, and `lines` for a stage that works line by line |
 
-Kokoro reports `generate`, `transcribe`, `trim` and `verify`. A GPU worker reports `generate` and `check`, which covers the last three and the word times, and over SSH also `transfer`. A remote render reports `upload`, `render` and `download`. Both report `wait` when another job on the worker was before them. Shell scripts add their stages to the file named in `EXPLAINER_TIMINGS`.
+Kokoro on this computer reports `generate`, `transcribe`, `trim` and `verify`. A GPU worker reports `generate` and `check`, which covers the last three and the word times, and over SSH also `transfer`. A remote render reports `upload`, `render` and `download`. Both report `wait` when another job on the worker was before them. Shell scripts add their stages to the file named in `EXPLAINER_TIMINGS`.
 
 ## Your own voice
 
@@ -351,7 +354,8 @@ The recorder writes the raw sound to disk while you speak, so a crash still leav
 
 `scripts/worker_queue.py` runs each render and narration on the worker, also on a local one. `compute.sh` sends it along with every job, so it uses only Python's standard library and works on a worker that was never set up.
 
-- **Two lanes, one job at a time in each:** `cpu` for renders, `gpu` for narrations with a GPU voice. Setup, training, scoring and comparing don't queue yet.
+- **Two lanes, one job at a time in each:** `cpu` for renders and narrations with Kokoro, `gpu` for narrations with a GPU voice. Setup, training, scoring and comparing don't queue yet.
+- **Whisper checks Kokoro's lines on the GPU if 3 GB of its memory is free,** measured with `nvidia-smi` when the check starts, and on the CPU otherwise. The job stays in the `cpu` lane, so it never waits for training. On the CPU a line takes about 13 seconds instead of half a second.
 - **The queue is in `~/.cache/explainer-queue/`** on the worker. Its place can't be set, because computers with different settings share it. Older versions of this project don't know it, and run at once.
 - **A ticket is a numbered file that its job keeps locked,** so the ticket of a job that died is recognised and removed. Numbers come from a counter. Taking a number, locking the ticket and looking at the others happen under one mutex; otherwise a ticket could be seen before it is locked, removed as dead, and two jobs would run at once.
 - **The job inherits the lock, never the mutex.** If only the runner held it, a killed runner would free the lane while its job still runs. The ticket is deleted at the end, so a process that outlives its job can't hold the lane.

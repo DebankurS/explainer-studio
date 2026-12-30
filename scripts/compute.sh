@@ -10,8 +10,9 @@ usage() {
 usage: scripts/compute.sh <verb> [args]
   info                                 the backend in use (COMPUTE in config.env)
   setup                                install or update the engines where jobs run
-  narrate <video> <pending.json> <out_dir>
-                                       generate narration lines with a GPU engine, then trim, time and verify them with Whisper there
+  narrate <video> <pending.json> <out_dir> [lane] [attempt]
+                                       generate narration lines, then trim, time and verify them with Whisper there. The lane of the
+                                       queue is gpu (the default) or cpu; Kokoro uses the attempt, from 0, to choose its speed
   made-by <pending.json>               print what the voices of those lines are made of there, as JSON
   train <version> [epochs]             start fine-tuning in the background
   status <version>                     GPU usage, latest update, saved checkpoints
@@ -278,12 +279,13 @@ attempt_name() {
 }
 
 narration_job() {
-  local files="$1" scripts="$2"
-  echo "$scripts/run_pending.sh $files/pending.json $files/raw && echo $GENERATED && $scripts/check_pending.sh $files/pending.json $files/raw $files/checked"
+  local kit="$1" files="$2" scripts="$3" lane="$4" try="$5"
+  echo "export VOICE_KIT=$kit && $scripts/run_pending.sh $files/pending.json $files/raw $try && echo && echo $GENERATED && \
+$scripts/check_pending.sh $files/pending.json $files/raw $files/checked $lane"
 }
 
 worker_narrate() {
-  local pending="$2" out="$3" attempt job container="" rc=0 t
+  local pending="$2" out="$3" lane="${4:-gpu}" try="${5:-0}" attempt job scripts container="" rc=0 t
   if over_ssh; then echo "generating on $GPU_HOST"; else echo "generating locally"; fi
   mkdir -p "$out"
   attempt="$(attempt_name "$1")"
@@ -292,14 +294,21 @@ worker_narrate() {
   trap clean_up_job EXIT
   t=$(now)
   on_worker "mkdir $JOB_FOLDER && cat > $JOB_FOLDER/pending.json" < "$pending"
-  if over_ssh; then stage_done transfer "$t"; fi
-  if in_docker; then
-    container="explainer_$attempt"
-    job="cd $WORKER_DIR && $(docker_run --name "$container") bash -c '$(narration_job "generated/$attempt" .)'"
-  else
-    job="$(narration_job "$JOB_FOLDER" "$WORKER_DIR")"
+  if over_ssh; then
+    rsync -a "$VK"/{run_pending.sh,check_pending.sh} "$GPU_HOST:$JOB_FOLDER/"
+    stage_done transfer "$t"
   fi
-  run_in_turn gpu "narration of $(plain "$1")" "$job" "$container" 2>&1 | show_narration "$NARRATION_LOG" | progress_bars || rc=$?
+  if in_docker; then
+    scripts=.
+    if over_ssh; then scripts="generated/$attempt"; fi
+    container="explainer_$attempt"
+    job="cd $WORKER_DIR && $(docker_run --name "$container") bash -c '$(narration_job . "generated/$attempt" "$scripts" "$lane" "$try")'"
+  else
+    scripts="$WORKER_DIR"
+    if over_ssh; then scripts="$JOB_FOLDER"; fi
+    job="$(narration_job "$WORKER_DIR" "$JOB_FOLDER" "$scripts" "$lane" "$try")"
+  fi
+  run_in_turn "$lane" "narration of $(plain "$1")" "$job" "$container" 2>&1 | show_narration "$NARRATION_LOG" | progress_bars || rc=$?
   if [[ $rc -ne 0 ]]; then
     if [[ -f "$NARRATION_LOG" ]]; then
       echo "the narration engine failed (exit $rc); its last output:" >&2

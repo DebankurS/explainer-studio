@@ -25,7 +25,7 @@ The [README](../README.md#commands) lists the options, and `explainer finish my_
 - **The working files are deleted** after a render that worked, unless you add `--keep`. A failed render deletes nothing.
 - **When lines may not sound right,** `finish` still makes the result, lists the lines and keeps the working files, also when you run it again. Listen to them, then run `explainer render my_topic` on its own.
 - **For published work,** add `--publish` to `narrate` or `finish` once. It uses `EXPLAINER_PUBLISH_VOICE`, and saves that voice in `.work/my_topic/video.json` for every later step. To go back to the default voice, take `voice` out of that file.
-- **A voice-over has no pictures.** It skips `draft` and `sheet`, and can't take `--vertical`, `--landscape`, `--4k` or `--remote`. `finish` refuses these options when any of its videos is a voice-over, so finish voice-overs in a command of their own.
+- **A voice-over has no pictures.** It skips `draft` and `sheet`, and can't take `--vertical`, `--landscape` or `--4k`. `finish` refuses these options when any of its videos is a voice-over, so finish voice-overs in a command of their own. `finish --remote` narrates a voice-over on the GPU worker and puts it together here; `render --remote` has nothing to do for one, and refuses.
 - **When `finish` fails,** its log is `.work/my_topic/finish.log`.
 
 ## Where files go
@@ -105,9 +105,17 @@ A voice-over's text files are in its folder. A video's are next to it, with its 
 - **Remotion** scenes get their margins from `useSafeArea()` in `src/timeline.ts`: 100 px on every side in landscape; 60 left, 150 right, 200 top and 400 bottom in vertical. 4K is the same layout at twice the scale.
 - **An mp4 with the wrong size or frame rate** fails the render, and is kept as `.work/my_topic/wrong-size.mp4`.
 
-## Rendering on the GPU worker
+## Working on the GPU worker
 
-`--remote` renders on the machine in `GPU_HOST` ([how to set it up](../voice_kit/README.md#set-up-the-gpu-worker)) and copies the mp4 back, so this computer stays free. It uses that machine's CPU, so it isn't always faster. Renders there [wait their turn](TECH_NOTES.md#jobs-wait-their-turn). That machine needs Python 3 for every style, and:
+`--remote` does the heavy work of a command on the machine in `GPU_HOST` ([how to set it up](../voice_kit/README.md#set-up-the-gpu-worker)), so this computer stays free. Jobs there [wait their turn](TECH_NOTES.md#jobs-wait-their-turn).
+
+| Command | With `--remote` | The machine needs |
+|---|---|---|
+| `narrate`, `redo` | makes and checks the audio there, also with Kokoro. A Manim scene still runs here first, to collect its lines | `explainer setup --gpu`, once |
+| `render` | renders there and copies the mp4 back. It uses that machine's CPU, so it isn't always faster | the tools below |
+| `finish` | both | both |
+
+If the machine is only set up for rendering, narrate here and then use `render --remote`. To render, it needs Python 3 for every style, and:
 
 | Style | On Ubuntu 24.04 |
 |---|---|
