@@ -58,7 +58,7 @@ What someone changing the code needs and can't see in the code itself: file form
 | `baseline.md`, `narration.md`, `script.md`, `<n>.py`, `src/` | what you or an agent wrote |
 | `video.json` | choices that belong to the video: `format` (`landscape` or `vertical`; missing means landscape) and `voice` (the voice string that `--publish` saved). Code that changes it must keep the keys it doesn't know |
 | `voice/` | narration: `<key>.wav` with the files below, `index.json`, `retakes.json`, `skipped.json`, `delivery.json`, and `pending.json` during a run |
-| `lines.json` | the lines of a Manim video, each with `index`, `text` and `voice`, saved when it is narrated. Its time is when the scene was read, so a scene changed since then is newer |
+| `lines.json` | the lines of a Manim video, each with `index`, `text` and `voice`, saved when it is narrated, and the voices chosen then for the video and in `config.env`. Its time is when the scene was read, so a scene changed since then is newer |
 | `timeline.json`, `chapters.json` | written by every full Manim run. Chapters are `[{title, start}]`. The timeline has the [format of a voice-over's](STYLES.md#voice-over-style); `file` is null for a line without audio |
 | `public/`, `track/` | the finished track of a Remotion video, or of a voice-over |
 | `media/`, `sheets/`, `draft.mp4` | Manim's files, contact sheets, and a Remotion draft; all can be made again |
@@ -260,7 +260,7 @@ Manim matches glyphs to characters one to one, and can switch off `liga` but not
 - **`package-lock.json` isn't copied.** One written on macOS lists only the macOS builds of some packages (npm/cli#4828), so a Linux install from it fails. The versions in `package.json` are exact instead.
 - **`npm install` first prefers its cache** and tries online when that fails, because npm's cached list of versions can be too old.
 - **Nothing is narrated there.** The voice settings are passed on so that a scene finds the same audio.
-- **Lines without audio** are found here before anything is copied: from `script.md`, or for Manim from `lines.json` if it is newer than the scene. Otherwise the scene finds them on the worker, possibly after drawing the lines before the first one, with the same message.
+- **Lines without audio** are found here before anything is copied: from `script.md`, or for Manim from `lines.json` if it is newer than the scene and the chosen voices are still the same. Otherwise the scene finds them on the worker, possibly after drawing the lines before the first one, with the same message.
 - **A Manim scene runs only there,** once, with `EXPLAINER_FINAL_RENDER=1`, by the same step as a remote draft.
 
 `explainer draft <n> --remote` uses the same kind of folder, the same tool checks and the same lane, with the sizes of a local draft. A Remotion track is still assembled here.

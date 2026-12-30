@@ -227,6 +227,19 @@ def test_lines_older_than_the_scene_are_not_trusted(tmp_path, tools):
     assert render("topic", remote=True).ok and len(tools.calls) == 1
 
 
+@pytest.mark.parametrize("changed", ["video.json", "VOICE_MINE", "VOICE_PUBLISH"])
+def test_lines_saved_with_other_voices_are_not_trusted(tmp_path, tools, monkeypatch, changed):
+    work = start(tmp_path, "manim")
+    (work / "video.json").write_text(json.dumps({"voice": PUBLISH}))
+    narrated(work, time.time() + 1, PUBLISH)
+    assert render("topic", remote=True).reason == "lines_missing" and tools.calls == []
+    if changed == "video.json":
+        (work / "video.json").write_text("{}")
+    else:
+        monkeypatch.setattr(shared, changed, "kokoro:am_adam")
+    assert render("topic", remote=True).ok and len(tools.calls) == 1
+
+
 def test_a_worker_that_is_off_deletes_nothing_and_says_how_to_render_here(tmp_path, tools):
     work, earlier = start(tmp_path, "manim"), earlier_result(tmp_path, "manim")
     before, tools.off = everything(work), True

@@ -14,7 +14,7 @@ from explainer.ranges import LINES_REPORT
 from explainer.result import Failed
 from explainer.sheet import is_video_name
 from explainer.timings import Stopwatch
-from explainer.voice import saved_voice, unlisted_terms
+from explainer.voice import VOICE_MINE, VOICE_PUBLISH, saved_voice, unlisted_terms
 from explainer.worker import compute
 
 MACTEX = Path("/Library/TeX/texbin")
@@ -81,11 +81,15 @@ def remotion_project(work):
     return [str(work / "src/index.ts"), f"--config={work / 'remotion.config.ts'}", f"--public-dir={work / 'public'}"]
 
 
+def chosen_voices(work):
+    return {"video": saved_voice(work), "default": VOICE_MINE, "publish": VOICE_PUBLISH}
+
+
 def save_lines(work, lines, read_at):
     path = work / NARRATED_LINES
     partial = path.with_name(f".{path.name}.partial")
     kept = [{key: line[key] for key in ("index", "text", "voice")} for line in lines]
-    partial.write_text(json.dumps(kept, indent=1), encoding="utf-8")
+    partial.write_text(json.dumps({"voices": chosen_voices(work), "lines": kept}, indent=1), encoding="utf-8")
     os.utime(partial, (read_at, read_at))
     os.replace(partial, path)
 
@@ -94,7 +98,8 @@ def saved_lines(video, work):
     path = work / NARRATED_LINES
     if not path.is_file() or path.stat().st_mtime <= (work / f"{video}.py").stat().st_mtime:
         return []
-    return json.loads(path.read_text(encoding="utf-8"))
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    return saved["lines"] if saved["voices"] == chosen_voices(work) else []
 
 
 @dataclass(frozen=True)
