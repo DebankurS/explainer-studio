@@ -364,6 +364,11 @@ def test_folders_inside_a_part_are_skipped_and_named(output, ask, tmp_path):
         ("kv_cache", "KV cache"),
         ("vllm_on_72_gpus", "vLLM on 72 GPUs"),
         ("Already Written Well", "Already Written Well"),
+        ("vLLM", "vLLM"),
+        ("prefill_vs_decode", "Prefill vs decode"),
+        ("72_gpus", "72 GPUs"),
+        ("gpus", "GPUs"),
+        ("vLLM basics", "vLLM basics"),
         ("_", ""),
     ],
 )
