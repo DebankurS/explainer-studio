@@ -1,9 +1,11 @@
 import json
 import os
+import shlex
 import shutil
 import subprocess
 import sys
 import time
+from contextlib import nullcontext
 
 import soundfile as sf
 
@@ -18,7 +20,7 @@ from explainer.result import TRY_AGAIN, Failed, Result, counted, stopped
 from explainer.script import build_track, script_lines
 from explainer.setup import find
 from explainer.timings import Stopwatch
-from explainer.video import open_video, run_scene, save_lines, unlisted_names
+from explainer.video import OnWorker, open_video, run_scene, save_lines, unlisted_names
 from explainer.voice import (
     LOCAL_ENGINES,
     PRONUNCIATIONS_FILE,
@@ -122,6 +124,7 @@ class Narration:
         self.remote = options.remote
         if self.remote:
             check_worker("narrate")
+        self.scene_there = self.remote and self.style == "manim"
         self.voice = VOICE_PUBLISH if publish else saved_voice(self.work)
         self.voice_dir = self.work / "voice"
         self.pending = self.voice_dir / "pending.json"
@@ -131,12 +134,18 @@ class Narration:
         self.notes_are_current = False
         self.generated, self.new, self.takes, self.numbers = False, set(), [], {}
         self.command = " ".join(["explainer narrate", video, *options.place()])
+        self.typed = ["--publish"] * publish + ["--fresh"] * fresh
 
-    def lines(self):
+    def here(self, phrase=None):
+        step = ["narrate", self.video] if phrase is None else ["redo", self.video, shlex.quote(phrase)]
+        return " ".join(["explainer", *step, *self.typed])
+
+    def lines(self, here):
         if self.style == "manim":
             size = format_args(self.video, saved_format(self.work))["size"]
             options = ["--dry_run", "--progress_bar", "none", "-v", "WARNING", "-r", size]
-            code, _, lines = run_scene(self.video, self.work, options, {VIDEO_VOICE: self.voice or ""})
+            worker = OnWorker("dry run", here, self.watch) if self.scene_there else None
+            code, _, lines = run_scene(self.video, self.work, options, {VIDEO_VOICE: self.voice or ""}, worker)
             if code or lines is None:
                 raise Failed("scene_failed", f"Manim couldn't run the scene of {self.video}. Its error is above.", TRY_AGAIN)
             return lines
@@ -287,8 +296,8 @@ class Narration:
 
     def run(self, phrase=None):
         self.watch, read_at = Stopwatch(), time.time()
-        with self.watch.stage("collect"):
-            lines = self.lines()
+        with nullcontext() if self.scene_there else self.watch.stage("collect"):
+            lines = self.lines(self.here(phrase))
         self.numbers = {line["text"]: line["index"] for line in reversed(lines)}
         self.check_voice(lines)
         self.check_names(lines)
@@ -331,7 +340,7 @@ class Narration:
         shutil.rmtree(self.raw, ignore_errors=True)
         for path in (self.pending, self.voice_dir / "made_by.json"):
             path.unlink(missing_ok=True)
-        used = (self.engine, self.compute) if self.generated else ("", "")
+        used = (self.engine, self.compute) if self.generated else ("", "ssh" if self.scene_there else "")
         self.watch.finish(config.WORK, self.video, status, *used)
 
     def next_step(self):
@@ -391,11 +400,17 @@ def redo(video, phrase, publish=False, finishing=False, options=None):
     return speak("redo", video, phrase, publish=publish, finishing=finishing, options=options)
 
 
-def names_only(video):
+def names_only(video, options=None):
+    watch, status = None, 1
     try:
-        job = Narration(video)
-        job.check_names(job.lines())
+        job = Narration(video, options=options)
+        watch = job.watch = Stopwatch() if job.scene_there else None
+        job.check_names(job.lines(f"explainer narrate {video} --names-only"))
         job.pending.unlink(missing_ok=True)
+        status = 0
     except Failed as error:
         return stopped("narrate", video, error)
+    finally:
+        if watch:
+            watch.finish(config.WORK, video, status, "", "ssh", "names")
     return Result(True, "narrate", video, message="Every name has a pronunciation. Nothing was narrated.", next=job.command)

@@ -19,6 +19,7 @@ from explainer.worker import compute
 
 MACTEX = Path("/Library/TeX/texbin")
 NARRATED_LINES = "lines.json"
+UNREACHABLE = 255
 REMOTION_CLI = "node_modules/@remotion/cli/remotion-cli.js"
 SCENE = re.compile(r"^class (\w+)\([^)]*\bNarratedScene\b[^)]*\)", re.MULTILINE)
 
@@ -116,7 +117,8 @@ def run_on_worker(video, work, worker, step, *words, settings=None):
         code, _, last = compute(step, worker.what, video, name, *words, env=env)
         ended, report, made = folder / "exit_code", folder / "lines.json", folder / "made"
         if not ended.is_file() or ended.read_text().strip() != str(code):
-            message = f"The GPU worker couldn't finish the {worker.what} of {video}. The reason is above. Nothing was deleted."
+            off = "is off or can't be reached, so it " if code == UNREACHABLE else ""
+            message = f"The GPU worker {off}couldn't finish the {worker.what} of {video}. The reason is above. Nothing was deleted."
             fix = f"correct what the reason names, then run the command again, or do it on this computer: {worker.here}"
             raise Failed("worker_failed", message, fix, [{"problem": last}])
         lines = json.loads(report.read_text(encoding="utf-8")) if report.is_file() else None
