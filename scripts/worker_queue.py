@@ -3,6 +3,7 @@ import errno
 import fcntl
 import json
 import os
+import re
 import select
 import shutil
 import signal
@@ -10,6 +11,7 @@ import subprocess
 import sys
 import time
 from contextlib import contextmanager
+from functools import partial
 from pathlib import Path
 
 QUEUE = Path.home() / ".cache" / "explainer-queue"
@@ -18,6 +20,14 @@ LOOK_AGAIN = 1
 SAY_AGAIN = 60
 GRACE = 5
 DOCKER_ANSWERS = 10
+NVIDIA_ANSWERS = 10
+LOOK_AT_THE_WORKER_AGAIN = 3
+PATIENCE = {"cpu": 10 * 60, "gpu": 30 * 60}
+GPU_GB = {"whisper": 3, "chatterbox": 6, "f5": 4, "training": 13}
+GPU_SHARE = 0.8
+MEMORY_GB = 8
+MEMORY_SHARE = 0.5
+PROC = Path(os.environ.get("WORKER_QUEUE_PROC", "/proc"))
 SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
 
 
@@ -138,6 +148,82 @@ def wait_for_turn(ticket, client):
             raise Lost
 
 
+def ask_nvidia(client):
+    path = os.pathsep.join([os.environ.get("PATH", os.defpath), "/usr/lib/wsl/lib"])
+    asked = subprocess.Popen(
+        ["nvidia-smi", "--query-gpu=memory.free,memory.total", "--format=csv,noheader,nounits"],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        env={**os.environ, "PATH": path},
+        text=True,
+    )
+    end = time.monotonic() + NVIDIA_ANSWERS
+    try:
+        while asked.poll() is None:
+            if select.select([client], [], [], 0.1)[0]:
+                raise Lost
+            if time.monotonic() > end:
+                return ""
+        return "" if asked.returncode else asked.stdout.read()
+    finally:
+        if asked.returncode is None:
+            asked.kill()
+        asked.stdout.close()
+
+
+def gpu_is_full(uses, client):
+    try:
+        cards = [[float(size) / 1024 for size in line.split(",")] for line in ask_nvidia(client).splitlines()]
+        return bool(cards) and all(free < min(GPU_GB[uses], total * GPU_SHARE) for free, total in cards)
+    except (OSError, ValueError):
+        return False
+
+
+def processor_is_busy():
+    try:
+        return float((PROC / "loadavg").read_text().split()[0]) >= (os.cpu_count() or float("inf"))
+    except (OSError, ValueError, IndexError):
+        return False
+
+
+def memory_is_full():
+    try:
+        sizes = dict(re.findall(r"^(\w+): +(\d+) kB$", (PROC / "meminfo").read_text(), flags=re.M))
+        free, total = (int(sizes[name]) / 1024**2 for name in ("MemAvailable", "MemTotal"))
+        return free < min(MEMORY_GB, total * MEMORY_SHARE)
+    except (OSError, ValueError, KeyError):
+        return False
+
+
+def what_is_missing(lane, uses, client):
+    if lane == "gpu":
+        return "not enough free GPU memory" if gpu_is_full(uses, client) else ""
+    missing = {"its processor is busy": processor_is_busy(), "not enough free memory": memory_is_full()}
+    return ", ".join(name for name, found in missing.items() if found)
+
+
+def wait_until_free(lane, uses, patience, client):
+    reason, said, started = "", 0, time.monotonic()
+    while True:
+        now = what_is_missing(lane, uses, client)
+        if not now:
+            return bool(reason)
+        if time.monotonic() - started >= patience:
+            if lane == "gpu":
+                say(
+                    f"error: the job was stopped, because the worker was busy with other programs for {patience / 60:g} minutes ({now}); try again later"
+                )
+                raise Lost
+            say(f"waiting on the worker: still busy with other programs after {patience / 60:g} minutes ({now}), so the job starts anyway")
+            return True
+        if now != reason or time.monotonic() - said >= SAY_AGAIN:
+            say(f"waiting on the worker: busy with other programs ({now})")
+            reason, said = now, time.monotonic()
+        if select.select([client], [], [], LOOK_AT_THE_WORKER_AGAIN)[0]:
+            raise Lost
+
+
 def signalled(group, number):
     try:
         os.killpg(group, number)
@@ -177,10 +263,11 @@ def clean_up(ticket, folder, job=None):
         ticket.remove()
 
 
-def run_in_turn(ticket, client, command, folder):
+def run_in_turn(ticket, client, command, folder, wait_for_worker):
     job = None
     try:
         waited = wait_for_turn(ticket, client)
+        waited = wait_for_worker(client) or waited
         ticket.add(started=time.time())
         print("QUEUE started after waiting" if waited else "QUEUE started", flush=True)
         job = subprocess.Popen(command, stdin=subprocess.DEVNULL, start_new_session=True, pass_fds=[ticket.lock])
@@ -226,7 +313,8 @@ def supervise(ticket, args):
             os.close(client_here)
             os.close(ended)
             os.dup2(os.open(os.devnull, os.O_RDONLY), 0)
-            code = run_in_turn(ticket, client, args.command, args.folder)
+            patience = PATIENCE[args.lane] if args.patience is None else args.patience
+            code = run_in_turn(ticket, client, args.command, args.folder, partial(wait_until_free, args.lane, args.uses, patience))
         except Exception as error:
             say(f"error: the queue on the worker failed: {error}")
         finally:
@@ -255,7 +343,9 @@ def main():
     parser.add_argument("--what", required=True)
     parser.add_argument("--folder", help="deleted when the job is stopped before its end")
     parser.add_argument("--container", help="the Docker container that the command runs")
+    parser.add_argument("--uses", choices=GPU_GB, default="chatterbox", help="what needs GPU memory in this job")
     parser.add_argument("--silence", type=float, default=SILENCE)
+    parser.add_argument("--patience", type=float, help="seconds to wait for other programs")
     parser.add_argument("command", nargs=argparse.REMAINDER)
     args = parser.parse_args()
     args.folder = args.folder and os.path.abspath(args.folder)
