@@ -259,7 +259,7 @@ def run(folder, worker, case):
         text=True,
     )
     if worker == "local-docker" and step == "train" and not done.returncode:
-        assert until(lambda: "docker wait" in (folder / "log").read_text())
+        assert until(lambda: "\ndocker wait " in (folder / "log").read_text())
     after = files(root)
     timings = (folder / "timings").read_text().splitlines() if (folder / "timings").exists() else []
     stages = [" ".join(filter(None, (line.split("\t")[0], line.split("\t")[2]))) for line in timings]
