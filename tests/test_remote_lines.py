@@ -18,7 +18,7 @@ from test_narrate import (  # noqa: F401
     voices,
     write_scene,
 )
-from test_remote_render import SSH_WITHOUT_SETTINGS, WORKER_UV, left, needs_manim, stages, tickets
+from test_remote_render import SSH_WITHOUT_SETTINGS, WORKER_UV, left, stages, tickets
 
 UV_WITH_MANIM = f"""
 import sys
@@ -46,6 +46,7 @@ SLOW = """        import os, time
 
 @pytest.fixture
 def scene(kokoro_there, tmp_path):  # noqa: F811
+    pytest.importorskip("manim")
     project = kokoro_there
     for name, code in {"ssh": SSH_WITHOUT_SETTINGS, "uv": UV_WITH_MANIM, "latex": "", "pkg-config": ""}.items():
         program(tmp_path / "bin" / name, code)
@@ -63,7 +64,6 @@ def started_here(project):
     return (project.state / "started here").exists()
 
 
-@needs_manim
 def test_with_remote_a_scene_is_read_only_on_the_worker(scene):
     run = scene.narrate("--remote", "--json")
     assert result_of(run)["ok"] and result_of(run)["details"]["new"] == 2, run.shown
@@ -79,7 +79,6 @@ def test_with_remote_a_scene_is_read_only_on_the_worker(scene):
     assert scene.narrate().returncode == 1 and started_here(scene)
 
 
-@needs_manim
 def test_publish_with_remote_uses_the_publish_voice_unless_the_scene_sets_another(scene):
     write_scene(scene, "VOICE = VOICE_MINE")
     refused = result_of(scene.narrate("--publish", "--remote", "--json"))
@@ -91,7 +90,6 @@ def test_publish_with_remote_uses_the_publish_voice_unless_the_scene_sets_anothe
     assert saved(scene) == {"voice": "kokoro:bf_emma"} and not started_here(scene)
 
 
-@needs_manim
 def test_names_in_a_scene_on_the_worker_stop_the_run_before_any_audio(scene):
     path = scene.work / "demo.py"
     path.write_text(path.read_text().replace("The second line.", "Then zorbQL helps."))
@@ -106,7 +104,6 @@ def test_names_in_a_scene_on_the_worker_stop_the_run_before_any_audio(scene):
     assert not spoken(scene) and not started_here(scene) and left(scene) == []
 
 
-@needs_manim
 def test_an_error_in_a_scene_on_the_worker_is_the_same_as_here(scene):
     with (scene.work / "demo.py").open("a") as file:
         file.write("        raise ValueError('a broken scene')\n")
@@ -127,7 +124,8 @@ def test_an_error_in_a_scene_on_the_worker_is_the_same_as_here(scene):
     ],
     ids=["narrate", "names", "redo", "finish"],
 )
-def test_a_scene_needs_the_worker_and_a_worker_that_is_off_says_how_to_go_on_here(scene, words, here):
+def test_a_scene_needs_the_worker_and_a_worker_that_is_off_says_how_to_go_on_here(scene, tmp_path, words, here):
+    program(tmp_path / "bin" / "ffprobe", "")
     run = scene.explainer(*words, "--remote", "--json", STOP="off")
     result = result_of(run)
     assert result["reason"] == "worker_failed" and result["next"].endswith(f"on this computer: {here}"), run.stderr
@@ -135,7 +133,6 @@ def test_a_scene_needs_the_worker_and_a_worker_that_is_off_says_how_to_go_on_her
     assert not started_here(scene) and not saved(scene) and scene.takes() == {}
 
 
-@needs_manim
 def test_the_narration_queues_again_after_the_scene(scene):
     path = scene.work / "demo.py"
     path.write_text(path.read_text().replace("        for text in", f"{SLOW}        for text in"))
