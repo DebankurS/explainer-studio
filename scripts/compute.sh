@@ -61,6 +61,36 @@ on_worker() {
   fi
 }
 
+quoted() {
+  printf "'%s'" "$(sed "s/'/'\\\\''/g" <<< "$1")"
+}
+
+stay_in_touch() {
+  local first="" parent state seconds=0
+  exec 2> /dev/null
+  while read -r parent state < <(ps -o ppid= -o stat= -p $$) && [[ "$state" != Z* && "$parent" == "${first:=$parent}" ]]; do
+    if ((seconds++ % 15 == 0)); then echo || return 0; fi
+    sleep 1
+  done
+}
+
+run_in_turn() {
+  local lane="$1" what="$2" job="$3" container="${4:-}" queue="$JOB_FOLDER/worker_queue.py"
+  if over_ssh; then
+    on_worker "cat > $queue" < "$REPO/scripts/worker_queue.py" || return
+  else
+    queue="$(as_words "$REPO/scripts/worker_queue.py")"
+  fi
+  on_worker "command -v python3 > /dev/null || { echo 'error: Python 3 is not installed on the worker' >&2; exit 1; }; \
+python3 $queue --lane $lane --what '$what' --folder $JOB_FOLDER${container:+ --container $container} bash -c $(quoted "$job")" \
+    -o ServerAliveInterval=15 < <(stay_in_touch)
+}
+
+clean_up_job() {
+  rm -f "${NARRATION_LOG:-}"
+  on_worker "rm -rf $JOB_FOLDER" 2> /dev/null || true
+}
+
 in_worker_folder() {
   on_worker "cd $WORKER_DIR && $1"
 }
@@ -103,11 +133,23 @@ SETUP
 
 GENERATED="NARRATION GENERATED"
 
+job_started() {
+  [[ "$1" == "QUEUE started"* ]] || return 1
+  if [[ "$1" == *waiting ]]; then
+    stage_done wait "$t"
+    t=$(now)
+  fi
+}
+
 show_narration() {
   local log="$1" line generating=yes worth_showing='^PROGRESS|Error|error:|warning:' LC_ALL=C t
   t=$(now)
   while IFS= read -r line || [[ -n "$line" ]]; do
     if [[ -z "$generating" ]]; then
+      printf '%s\n' "$line"
+    elif job_started "$line"; then
+      continue
+    elif [[ "$line" == "waiting on the worker: "* ]]; then
       printf '%s\n' "$line"
     elif [[ "$line" == "$GENERATED" ]]; then
       generating=""
@@ -120,6 +162,19 @@ show_narration() {
     fi
   done
   [[ -n "$generating" ]] || stage_done check "$t" "${TIMINGS_LINES:-}"
+}
+
+show_render() {
+  local line t
+  t=$(now)
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    if job_started "$line"; then
+      cat
+      stage_done render "$t"
+      return
+    fi
+    printf '%s\n' "$line"
+  done
 }
 
 setup_worker_script() {
@@ -214,8 +269,12 @@ worker_setup() {
   fi
 }
 
+plain() {
+  echo "${1//[^A-Za-z0-9_.-]/_}"
+}
+
 attempt_name() {
-  echo "${1//[^A-Za-z0-9_.-]/_}-$(date +%Y%m%d-%H%M%S)-$(od -An -N4 -tx1 /dev/urandom | tr -d ' \n')"
+  echo "$(plain "$1")-$(date +%Y%m%d-%H%M%S)-$(od -An -N4 -tx1 /dev/urandom | tr -d ' \n')"
 }
 
 narration_job() {
@@ -223,35 +282,24 @@ narration_job() {
   echo "$scripts/run_pending.sh $files/pending.json $files/raw && echo $GENERATED && $scripts/check_pending.sh $files/pending.json $files/raw $files/checked"
 }
 
-clean_up_narration() {
-  local folder="$WORKER_DIR/generated/$ATTEMPT" stop=""
-  if in_docker; then
-    stop="docker kill explainer_$ATTEMPT > /dev/null 2>&1; "
-  elif over_ssh; then
-    stop="if [ -s $folder/group ]; then g=\$(cat $folder/group); kill -- -\$g; for i in \$(seq 50); do kill -0 -- -\$g || break; sleep 0.1; done; fi 2> /dev/null; "
-  fi
-  rm -f "$NARRATION_LOG"
-  on_worker "${stop}rm -rf $folder" || true
-}
-
 worker_narrate() {
-  local pending="$2" out="$3" folder job rc=0 t
+  local pending="$2" out="$3" attempt job container="" rc=0 t
   if over_ssh; then echo "generating on $GPU_HOST"; else echo "generating locally"; fi
   mkdir -p "$out"
-  ATTEMPT="$(attempt_name "$1")"
+  attempt="$(attempt_name "$1")"
   NARRATION_LOG="$(mktemp)"
-  folder="$WORKER_DIR/generated/$ATTEMPT"
-  trap clean_up_narration EXIT
+  JOB_FOLDER="$WORKER_DIR/generated/$attempt"
+  trap clean_up_job EXIT
   t=$(now)
-  on_worker "mkdir $folder && cat > $folder/pending.json" < "$pending"
+  on_worker "mkdir $JOB_FOLDER && cat > $JOB_FOLDER/pending.json" < "$pending"
   if over_ssh; then stage_done transfer "$t"; fi
   if in_docker; then
-    job="cd $WORKER_DIR && $(docker_run --name "explainer_$ATTEMPT") bash -c '$(narration_job "generated/$ATTEMPT" .)'"
+    container="explainer_$attempt"
+    job="cd $WORKER_DIR && $(docker_run --name "$container") bash -c '$(narration_job "generated/$attempt" .)'"
   else
-    job="$(narration_job "$folder" "$WORKER_DIR")"
-    if over_ssh; then job="ps -o pgid= \$\$ | tr -d ' ' > $folder/group; { $job; }; code=\$?; rm -f $folder/group; exit \$code"; fi
+    job="$(narration_job "$JOB_FOLDER" "$WORKER_DIR")"
   fi
-  on_worker "$job" 2>&1 | show_narration "$NARRATION_LOG" | progress_bars || rc=$?
+  run_in_turn gpu "narration of $(plain "$1")" "$job" "$container" 2>&1 | show_narration "$NARRATION_LOG" | progress_bars || rc=$?
   if [[ $rc -ne 0 ]]; then
     if [[ -f "$NARRATION_LOG" ]]; then
       echo "the narration engine failed (exit $rc); its last output:" >&2
@@ -261,10 +309,10 @@ worker_narrate() {
   fi
   if over_ssh; then
     t=$(now)
-    rsync -a "$GPU_HOST:$folder/checked/" "$out/"
+    rsync -a "$GPU_HOST:$JOB_FOLDER/checked/" "$out/"
     stage_done transfer "$t"
   else
-    cp -a "$VK/generated/$ATTEMPT/checked/." "$out"/
+    cp -a "$VK/generated/$attempt/checked/." "$out"/
   fi
 }
 
@@ -356,8 +404,8 @@ worker_render() {
     esac
   done
   dir="${RENDER_DIR:-explainer-render}/$video-$(date +%Y%m%d-%H%M%S)-$$"
-  REMOTE_RENDER_DIR="$dir"
-  trap 'ssh "$GPU_HOST" "[ ! -s $REMOTE_RENDER_DIR/group ] || kill -- -\$(cat $REMOTE_RENDER_DIR/group) 2> /dev/null; rm -rf $REMOTE_RENDER_DIR" || true' EXIT
+  JOB_FOLDER="$dir"
+  trap clean_up_job EXIT
   echo "rendering on $GPU_HOST in a fresh folder, $dir (removed afterwards)"
   local t
   t=$(now)
@@ -369,14 +417,11 @@ worker_render() {
   rsync -a "${skip[@]}" "$src/" "$GPU_HOST:$dir/.work/$video/"
   local out="${RENDER_OUT:-$REPO/output}"
   mkdir -p "$out"
-  local tty=()
-  [[ -t 0 ]] && tty=(-t)
   if [[ -f "$src/package.json" ]]; then
     [[ -f "$src/public/timeline.json" ]] || { echo "no .work/$video/public/timeline.json: run explainer narrate $video first" >&2; exit 1; }
     rsync -a "$REPO"/{package.json,tsconfig.json} "$GPU_HOST:$dir/"
     ssh "$GPU_HOST" "cat > $dir/render.sh" <<'REMOTE'
 set -euo pipefail
-ps -o pgid= $$ | tr -d ' ' > "$(dirname "$0")/group"
 [[ -s "$HOME/.nvm/nvm.sh" ]] && source "$HOME/.nvm/nvm.sh" > /dev/null
 cd "${1/#\~/$HOME}"
 command -v npx > /dev/null || { echo "Node.js 20.19+ is not installed on this host" >&2; exit 1; }
@@ -384,9 +429,7 @@ npm install --loglevel=error --no-audit --no-fund --prefer-offline || npm instal
 npx remotion render ".work/$2/src/index.ts" Video "output/$3.mp4" --config=".work/$2/remotion.config.ts" --public-dir=".work/$2/public" --props="{\"format\":\"$4\"}" --scale="$5"
 REMOTE
     stage_done upload "$t"
-    t=$(now)
-    ssh ${tty[@]+"${tty[@]}"} "$GPU_HOST" "bash $dir/render.sh $dir $video $name ${3:-landscape} $scale"
-    stage_done render "$t"
+    run_in_turn cpu "render of $(plain "$video")" "bash $dir/render.sh $dir $video $name ${3:-landscape} $scale" 2>&1 | show_render
     t=$(now)
     rsync -a "$GPU_HOST:$dir/output/$name.mp4" "$out/"
     stage_done download "$t"
@@ -394,7 +437,6 @@ REMOTE
     [[ -n "$scene" ]] || { echo "no NarratedScene class found in .work/$video/$video.py" >&2; exit 1; }
     ssh "$GPU_HOST" "cat > $dir/render.sh" <<'REMOTE'
 set -euo pipefail
-ps -o pgid= $$ | tr -d ' ' > "$(dirname "$0")/group"
 command -v uv > /dev/null || { echo "uv is not installed on the GPU host: https://docs.astral.sh/uv/getting-started/installation/" >&2; exit 1; }
 cd "${1/#\~/$HOME}"
 command -v latex > /dev/null || { echo "LaTeX is not installed on this host (Ubuntu: sudo apt install texlive-latex-extra texlive-fonts-recommended texlive-science dvisvgm)" >&2; exit 1; }
@@ -407,9 +449,7 @@ if [[ -s voice/pending.json ]]; then echo "warning: some lines had no narration;
 mv "media/videos/$2/$7/$3.mp4" "../../output/$4.mp4"
 REMOTE
     stage_done upload "$t"
-    t=$(now)
-    ssh ${tty[@]+"${tty[@]}"} "$GPU_HOST" "$(ssh_env)${EXPLAINER_VOICE:+ export EXPLAINER_VOICE='$EXPLAINER_VOICE';}${EXPLAINER_PUBLISH_VOICE:+ export EXPLAINER_PUBLISH_VOICE='$EXPLAINER_PUBLISH_VOICE';} bash $dir/render.sh $dir $video $scene $name $size $fps $media"
-    stage_done render "$t"
+    run_in_turn cpu "render of $(plain "$video")" "${EXPLAINER_VOICE:+export EXPLAINER_VOICE='$EXPLAINER_VOICE'; }${EXPLAINER_PUBLISH_VOICE:+export EXPLAINER_PUBLISH_VOICE='$EXPLAINER_PUBLISH_VOICE'; }bash $dir/render.sh $dir $video $scene $name $size $fps $media" 2>&1 | show_render
     t=$(now)
     rsync -a "$GPU_HOST:$dir/output/$name.mp4" "$out/"
     stage_done download "$t"
