@@ -49,12 +49,19 @@
   }
   aside a:hover { background: var(--raised); color: var(--text); }
   aside a[aria-current] { background: var(--raised); color: var(--teal); }
+  aside section { margin-bottom: 1.5rem; }
+  aside h2 { margin: 0 0 0.35rem; padding: 0 0.75rem; font-size: 1.05rem; overflow-wrap: anywhere; }
+  #skipped { padding: 0 0.75rem; font-size: 0.85rem; color: var(--quiet); overflow-wrap: anywhere; }
+  #place { margin: 0 0 0.2rem; color: var(--quiet); font-size: 0.9rem; }
+  #next { padding: 0.45rem 0.9rem; border: 1px solid var(--teal); border-radius: 6px; background: none; color: var(--teal); cursor: pointer; }
+  #next:hover { background: var(--raised); }
   .kind { display: block; font-size: 0.8rem; color: var(--quiet); }
   main { width: 100%; max-width: 76rem; margin: 0 auto; padding: 1.5rem 2rem 3rem; }
   video { display: block; width: 100%; aspect-ratio: 16 / 9; max-height: 74vh; background: #000; border-radius: 8px; }
   video.sound { aspect-ratio: auto; height: 12rem; background: var(--raised); }
   header { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem 1.5rem; margin: 1.1rem 0 1.5rem; }
-  h1 { flex: 1 1 16rem; margin: 0; font: 1.8rem/1.2 var(--serif); overflow-wrap: anywhere; }
+  .name { flex: 1 1 16rem; min-width: 0; }
+  h1 { margin: 0; font: 1.8rem/1.2 var(--serif); overflow-wrap: anywhere; }
   h2 { margin: 0 0 0.5rem; font: 1.2rem/1.3 var(--serif); }
   select, button { font: inherit; color: inherit; }
   select { padding: 0.4rem 0.6rem; background: var(--raised); border: 1px solid var(--line); border-radius: 6px; }
@@ -86,14 +93,19 @@
 <aside>
   <p class="brand">explainer-studio</p>
   <nav id="list" aria-label="Finished videos"></nav>
+  <p id="skipped" hidden></p>
 </aside>
 <main>
   <p id="problem" role="alert" hidden></p>
   <div id="stage" hidden>
     <video id="video" controls playsinline preload="metadata"></video>
     <header>
-      <h1 id="title"></h1>
+      <div class="name">
+        <p id="place" hidden></p>
+        <h1 id="title"></h1>
+      </div>
       <label id="versions">Version <select id="version"></select></label>
+      <button id="next" type="button" hidden>Next</button>
     </header>
     <section id="chapters" aria-labelledby="chapters-title">
       <h2 id="chapters-title">Chapters</h2>
@@ -106,7 +118,8 @@
 const find = (selector) => document.querySelector(selector);
 const make = (tag, text = "", settings = {}) => Object.assign(document.createElement(tag), { textContent: text }, settings);
 const video = find("#video");
-let entries = [];
+let groups = [];
+let following = null;
 let current = null;
 let version = null;
 let startAt = null;
@@ -159,7 +172,16 @@ function load(next) {
   markChapter();
 }
 
-function open(entry) {
+function showPlace(entry, group) {
+  const number = group.entries.indexOf(entry);
+  following = (group.name !== null && group.entries[number + 1]) || null;
+  find("#place").hidden = group.name === null;
+  find("#place").textContent = `${group.name}, ${number + 1} of ${group.entries.length}`;
+  find("#next").hidden = !following;
+  find("#next").title = following ? following.name : "";
+}
+
+function open(entry, group) {
   current = entry;
   startAt = null;
   document.title = `${entry.name} · explainer-studio`;
@@ -172,28 +194,55 @@ function open(entry) {
     if (link.hash === `#${entry.id}`) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
   }
+  showPlace(entry, group);
   load(entry.versions[0]);
+}
+
+function showInList(playlist) {
+  const side = find("aside");
+  const link = find("#list [aria-current]");
+  const place = (playlist ? link.closest("section") : link).getBoundingClientRect();
+  if (playlist || place.top < 0 || place.bottom > side.clientHeight) side.scrollTop += place.top - 24;
 }
 
 function follow() {
   const wanted = location.hash.slice(1);
-  const entry = wanted ? entries.find((one) => one.id === wanted) : entries[0];
-  if (entry && entry !== current) open(entry);
-  if (!entry) complain(wanted ? "That video isn't in output/ any more. Choose another one." : "There are no finished videos in output/.");
+  const playlist = groups.find((one) => one.id === wanted && wanted);
+  const group = playlist || (wanted ? groups.find((one) => one.entries.some((entry) => entry.id === wanted)) : groups[0]);
+  if (!group) {
+    complain(wanted ? "That isn't in output/ any more. Choose another video." : "There are no finished videos in output/.");
+    return;
+  }
+  const entry = group.entries.find((one) => one.id === wanted) || group.entries[0];
+  if (entry !== current) open(entry, group);
+  showInList(playlist);
 }
 
-function showList() {
+function showGroup(group, number) {
   const list = make("ul");
-  for (const entry of entries) {
+  for (const entry of group.entries) {
     const link = make("a", entry.name, { href: `#${entry.id}` });
     if (entry.voiceover) link.append(make("span", "voice-over", { className: "kind" }));
     const item = make("li");
     item.append(link);
     list.append(item);
   }
-  find("#list").replaceChildren(list);
+  const section = make("section");
+  if (groups.some((one) => one.name !== null)) {
+    section.append(make("h2", group.name ?? "Not in a playlist", { id: `group-${number}` }));
+    section.setAttribute("aria-labelledby", `group-${number}`);
+  }
+  section.append(list);
+  return section;
 }
 
+function showList(skipped) {
+  find("#list").replaceChildren(...groups.map(showGroup));
+  find("#skipped").hidden = !skipped.length;
+  find("#skipped").textContent = `Skipped, because folders inside a playlist aren't shown: ${skipped.join(", ")}`;
+}
+
+find("#next").addEventListener("click", () => { location.hash = following.id; });
 find("#version").addEventListener("change", (event) => {
   const [seconds, playing] = [video.readyState ? video.currentTime : startAt, !video.paused];
   load(current.versions[event.target.value]);
@@ -215,8 +264,8 @@ video.addEventListener("error", () => {
 });
 addEventListener("hashchange", follow);
 fetch("/list").then((answer) => answer.json()).then((found) => {
-  entries = found;
-  showList();
+  groups = found.groups;
+  showList(found.skipped);
   follow();
 }).catch(() => complain("The list of videos can't be read. Check that explainer play is still running, then reload the page."));
 </script>

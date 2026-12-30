@@ -165,8 +165,8 @@ Every command has `--help`, and `--json` prints its result for a program to read
 | `explainer redo <name> "<phrase>" [--remote]` | gives the lines with a phrase a new take |
 | `explainer render <name> [--vertical\|--landscape] [--4k] [--remote] [--keep]` | makes the final result. `--remote` renders on the GPU worker, and `--keep` keeps the working files |
 | `explainer finish <name> [<name>…]` | narrates and renders one or more videos, with `--publish` and the options of `render`. `--remote` also narrates on the GPU worker |
-| `explainer play [<name>]` | [opens your finished videos](docs/STYLES.md#watching-finished-videos) in the browser, until you press Ctrl+C |
-| `explainer move <name> [<name>…] --to <folder>` | puts finished videos in [a folder inside `output/`](docs/STYLES.md#folders-in-output). `--to output` takes them out again |
+| `explainer play [<name>\|<folder>]` | [opens your finished videos](docs/STYLES.md#watching-finished-videos) in the browser, until you press Ctrl+C |
+| `explainer move <name> [<name>…] --to <folder>` | puts finished videos in [a folder inside `output/`](docs/STYLES.md#folders-in-output), which is a playlist in the player. `--to output` takes them out again |
 | `explainer setup [--check] [--gpu]` | gets this computer ready. `--check` only shows what is missing, and `--gpu` sets up the GPU worker instead |
 
 To use the GPU worker without typing `--remote` each time, [set `EXPLAINER_REMOTE=yes`](docs/STYLES.md#working-on-the-gpu-worker) in `config.env`.

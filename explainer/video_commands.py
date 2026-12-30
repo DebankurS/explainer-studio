@@ -224,7 +224,7 @@ def run_setup(args):
 
 
 def play_options(parser):
-    parser.add_argument("name", nargs="?", metavar="<name>", help="the video to open first; without it, the first one")
+    parser.add_argument("name", nargs="?", metavar="<name>", help="the video or playlist to open; without it, the first video")
 
 
 def run_play(args):

@@ -41,8 +41,8 @@ def test_every_version_and_text_file_moves_in_and_out_again(output):
     assert sorted(path.name for path in (output / "ml").iterdir()) == sorted(VIDEO)
     assert sorted(path.name for path in output.iterdir()) == ["ml", "topic.final.mp4", "topic.notes.txt", "topic2.mp4"]
     assert sorted(result.files) == sorted(str(output / "ml" / name) for name in VIDEO)
-    assert "output/ml/" in result.message
-    assert move(["topic"], "output").ok
+    assert "output/ml/" in result.message and result.next == "explainer play ml/"
+    assert move(["topic"], "output").next == "explainer play topic"
     assert tree(output) == before
     assert not (output / "ml").exists()
 

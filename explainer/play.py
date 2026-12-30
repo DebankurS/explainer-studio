@@ -2,7 +2,8 @@ import json
 import re
 import subprocess
 import sys
-from dataclasses import dataclass, field
+from contextlib import suppress
+from dataclasses import dataclass
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from os import fsencode, fstat
@@ -12,10 +13,10 @@ from urllib.parse import quote
 from explainer import config
 from explainer.formats import SIZES, output_name
 from explainer.result import Failed, Result, stopped
+from explainer.results import VOICEOVER, playlists
 
 HOST = "127.0.0.1"
 PAGE = Path(__file__).with_name("player.html")
-VOICEOVER = "voiceover.wav"
 TYPES = {".mp4": "video/mp4", ".wav": "audio/wav"}
 QUALITY_NAMES = {"1080": "1080p", "4k": "4K"}
 VERSIONS = {output_name("", *size): f"{size[0].capitalize()} {QUALITY_NAMES[size[1]]}" for size in SIZES}
@@ -42,8 +43,15 @@ class Version:
 class Entry:
     id: str
     name: str
-    voiceover: bool = False
-    versions: list = field(default_factory=list)
+    voiceover: bool
+    versions: list
+
+
+@dataclass
+class Group:
+    id: str
+    name: str | None
+    entries: list
 
 
 def counting_order(name):
@@ -60,27 +68,44 @@ def quoted(name):
     return quote(fsencode(name))
 
 
-def is_inside(path, folder):
-    return path.is_file() and path.resolve().is_relative_to(folder.resolve())
+def is_inside(path, output):
+    return path.is_file() and path.resolve().is_relative_to(output.resolve())
 
 
-def finished(folder):
+def id_of(path, output):
+    return quoted(path.relative_to(output).as_posix())
+
+
+def entries_in(folder, output):
     videos, voiceovers = {}, []
     for path in folder.iterdir() if folder.is_dir() else []:
         if path.name.startswith("."):
             continue
         sound = path / VOICEOVER
-        if is_inside(sound, folder):
+        if is_inside(sound, output):
             version = Version("Voice-over", sound, path / "subtitles.srt", path / "chapters.txt")
-            voiceovers.append(Entry(quoted(f"{path.name}/"), path.name, True, [version]))
-        elif path.suffix == ".mp4" and is_inside(path, folder):
+            voiceovers.append(Entry(f"{id_of(path, output)}/", path.name, True, [version]))
+        elif path.suffix == ".mp4" and is_inside(path, output):
             name, suffix = split_name(path.stem)
             version = Version(VERSIONS[suffix], path, path.with_suffix(".srt"), path.with_suffix(".chapters.txt"))
             videos.setdefault(name, {})[suffix] = version
     entries = [
-        Entry(quoted(name), name, False, [found[suffix] for suffix in VERSIONS if suffix in found]) for name, found in videos.items()
+        Entry(id_of(folder / name, output), name, False, [found[suffix] for suffix in VERSIONS if suffix in found])
+        for name, found in videos.items()
     ]
     return sorted([*entries, *voiceovers], key=lambda entry: (counting_order(entry.name), entry.voiceover))
+
+
+def finished(output):
+    folders = sorted(playlists(output), key=lambda folder: counting_order(folder.name))
+    groups = [Group(f"{id_of(folder, output)}/", folder.name, entries_in(folder, output)) for folder in folders]
+    return [group for group in [*groups, Group("", None, entries_in(output, output))] if group.entries]
+
+
+def skipped_folders(output):
+    deeper = [path for folder in playlists(output) for path in folder.iterdir() if path.is_dir() and not path.name.startswith(".")]
+    paths = [path.relative_to(output).as_posix() for path in deeper if not is_inside(path / VOICEOVER, output)]
+    return sorted(paths, key=counting_order)
 
 
 def chapters_of(text):
@@ -103,36 +128,39 @@ def webvtt(srt):
     return "\n".join(["WEBVTT", "", *lines, ""])
 
 
-def address_of(kind, path, folder):
-    changed = path.stat().st_mtime_ns
-    return f"/{kind}/{quoted(path.relative_to(folder).as_posix())}?changed={changed}"
+def address_of(kind, path, output):
+    return f"/{kind}/{id_of(path, output)}?changed={path.stat().st_mtime_ns}"
 
 
-def listing(folder):
-    shown, files = [], {}
+def listing(output):
+    files = {}
 
     def add(kind, path):
-        address = address_of(kind, path, folder)
+        address = address_of(kind, path, output)
         files[address] = kind, path
         return address
 
-    for entry in finished(folder):
+    def shown_version(version):
+        return {
+            "label": version.label,
+            "media": add("media", version.media),
+            "subtitles": add("subtitles", version.subtitles) if is_inside(version.subtitles, output) else None,
+            "chapters": chapters_of(config.read_text(version.chapters)) if is_inside(version.chapters, output) else [],
+        }
+
+    def shown_entry(entry):
         versions = []
         for version in entry.versions:
-            try:
-                versions.append(
-                    {
-                        "label": version.label,
-                        "media": add("media", version.media),
-                        "subtitles": add("subtitles", version.subtitles) if is_inside(version.subtitles, folder) else None,
-                        "chapters": chapters_of(config.read_text(version.chapters)) if is_inside(version.chapters, folder) else [],
-                    }
-                )
-            except FileNotFoundError:
-                continue
-        if versions:
-            shown.append({"id": entry.id, "name": entry.name, "voiceover": entry.voiceover, "versions": versions})
-    return shown, files
+            with suppress(FileNotFoundError):
+                versions.append(shown_version(version))
+        return {"id": entry.id, "name": entry.name, "voiceover": entry.voiceover, "versions": versions}
+
+    groups = []
+    for group in finished(output):
+        entries = [entry for entry in map(shown_entry, group.entries) if entry["versions"]]
+        if entries:
+            groups.append({"id": group.id, "name": group.name, "entries": entries})
+    return {"groups": groups, "skipped": skipped_folders(output)}, files
 
 
 def byte_range(header, size):
@@ -190,7 +218,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.refuse(HTTPStatus.FORBIDDEN, "This player only answers on this computer.")
         if self.path == "/":
             return self.send(PAGE.read_bytes(), "text/html")
-        shown, files = listing(self.server.folder)
+        shown, files = listing(self.server.output)
         if self.path == "/list":
             return self.send(json.dumps(shown).encode(), "application/json")
         kind, path = files.get(self.path, (None, None))
@@ -207,9 +235,9 @@ class Handler(BaseHTTPRequestHandler):
 
 
 class Player(ThreadingHTTPServer):
-    def __init__(self, folder):
+    def __init__(self, output):
         super().__init__((HOST, 0), Handler)
-        self.folder = folder
+        self.output = output
 
     @property
     def address(self):
@@ -225,28 +253,31 @@ def open_browser(address):
     subprocess.Popen([sys.executable, "-P", "-c", code, address], stdin=subprocess.DEVNULL, stdout=2, start_new_session=True)
 
 
-def find_entry(name, folder):
-    entries = finished(folder)
-    if not entries:
+def find_result(name, output):
+    groups = finished(output)
+    if not groups:
         raise Failed("no_results", "There are no finished videos in output/ yet.", "make one: explainer finish <name>")
     if name is None:
-        return None
-    found = next((entry for entry in entries if entry.name == name), None)
-    if found is None:
+        return ""
+    entries = [entry for group in sorted(groups, key=lambda group: group.name is not None) for entry in group.entries]
+    found = [one.id for one in [*entries, *groups] if one.name == name.removesuffix("/")]
+    if name.endswith("/"):
+        found = [one for one in found if one.endswith("/")]
+    if not found:
         unfinished = re.fullmatch(r"\w+", name) and (config.WORK / name).is_dir()
         fix = f"finish it first: explainer finish {name}" if unfinished else "see all of them: explainer play"
-        raise Failed("no_such_video", f"There is no finished video called {name!r} in output/.", fix)
-    return found
+        raise Failed("no_such_video", f"There is no finished video or playlist called {name!r} in output/.", fix)
+    return found[0]
 
 
 def play(name=None):
     try:
-        entry = find_entry(name, config.OUTPUT)
+        found = find_result(name, config.OUTPUT)
     except Failed as error:
         return stopped("play", name, error)
     with Player(config.OUTPUT) as player:
         try:
-            address = player.address + (f"#{entry.id}" if entry else "")
+            address = player.address + (f"#{found}" if found else "")
             print(f"The player is open at {address}\nPress Ctrl+C here to stop it.", flush=True)
             open_browser(address)
             player.serve_forever()

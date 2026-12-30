@@ -1,3 +1,4 @@
+import shlex
 from contextlib import suppress
 from pathlib import Path
 
@@ -139,7 +140,7 @@ def move(videos, to):
         with suppress(OSError):
             place.rmdir()
     moved, stayed = [video for video in videos if found[video]], [video for video in videos if not found[video]]
-    where = f"{shown(folder, output)}/"
+    where, watch = f"{shown(folder, output)}/", shlex.quote(videos[0] if folder == output else f"{folder.name}/")
     said = [f"Moved {', '.join(moved)} to {where} ({counted(len(moves), 'item')})."] if moved else []
     said += [f"{', '.join(stayed)} {'is' if len(stayed) == 1 else 'are'} already in {where}."] if stayed else []
-    return Result(True, "move", one, message="\n".join(said), files=[str(target) for _, target in moves])
+    return Result(True, "move", one, message="\n".join(said), files=[str(target) for _, target in moves], next=f"explainer play {watch}")
