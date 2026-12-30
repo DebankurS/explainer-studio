@@ -1,10 +1,18 @@
+import json
 import os
 import shutil
 import signal
 import subprocess
+import sys
 
+import numpy as np
 import pytest
+import soundfile as sf
 from test_narrate import SSH_WITH_A_SESSION, Project, alive, program, pytestmark, until  # noqa: F401
+
+from explainer import sheet
+from explainer.checks import record_check
+from explainer.voice import line_key
 
 NPX = """
 import os, sys, time
@@ -110,3 +118,199 @@ def test_a_render_and_a_narration_run_at_the_same_time(project, tmp_path):
     assert alive(working) and render.poll() is None
     os.killpg(render.pid, signal.SIGINT)
     render.wait(timeout=30)
+
+
+SSH_WITHOUT_SETTINGS = """
+import os, sys
+if os.environ.get("STOP") == "off":
+    sys.exit(255)
+host = os.environ["HOST"]
+kept = {key: value for key, value in os.environ.items() if not key.startswith("EXPLAINER_")}
+os.chdir(host)
+os.execvpe("bash", ["bash", "-c", sys.argv[-1]], {**kept, "HOME": host})
+"""
+
+WORKER_UV = """
+import os, subprocess, sys
+from pathlib import Path
+if sys.argv[1] == "sync":
+    sys.exit(print("no network", file=sys.stderr) or 1 if os.environ.get("STOP") == "sync" else 0)
+here = Path.cwd()
+assert sys.argv[1:3] == ["run", "manim"] and here.is_relative_to(os.environ["HOST"])
+code = subprocess.run([sys.executable, "-m", *sys.argv[2:]], env={**os.environ, "PYTHONPATH": str(here.parents[1])}).returncode
+for mp4 in here.glob("media/videos/*/*/*.mp4"):
+    os.utime(mp4, (0, 0))
+sys.exit(code)
+"""
+
+DRAW = """
+import json, os, sys
+from pathlib import Path
+Path(os.environ["STATE"], "asked").write_text(json.dumps(sys.argv[1:]))
+if os.environ.get("STOP") == "broken":
+    sys.exit("a component is broken")
+mp4 = Path(next(word for word in sys.argv if word.endswith(".mp4")))
+mp4.write_bytes(b"from the worker")
+os.utime(mp4, (0, 0))
+"""
+
+SCENE = """from manim import *
+from explainer import NarratedScene
+
+
+class Demo(NarratedScene):
+    def construct(self):
+        self.chapter("Start")
+        for text in ("One.", "Two.", "Three."):
+            with self.vo(text):
+                self.play(Create(Circle()), run_time=0.2)
+"""
+
+WHOLE = """
+import json, sys
+from explainer.config import WORK
+from explainer.timings import Stopwatch
+from explainer.video import OnWorker, run_scene
+options, settings = json.loads(sys.argv[1])
+worker = OnWorker("reading", "explainer narrate demo", Stopwatch())
+print(json.dumps(run_scene("demo", WORK / "demo", options, settings, worker)))
+"""
+
+needs_manim = pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
+
+
+@pytest.fixture
+def drafts(project, tmp_path, monkeypatch):
+    for name, code in {"ssh": SSH_WITHOUT_SETTINGS, "npx": DRAW, "uv": WORKER_UV, "latex": "", "pkg-config": ""}.items():
+        program(tmp_path / "bin" / name, code)
+    project.env["RENDER_DIR"] = "jobs"
+    project.work = project.voice.parent
+    monkeypatch.setattr(sheet, "WORK", project.repo / ".work")
+    monkeypatch.setattr(sheet, "OUTPUT", project.repo / "output")
+    (project.repo / "output").mkdir()
+    (project.repo / "output/demo.mp4").write_bytes(b"an earlier render")
+    os.utime(project.repo / "output/demo.mp4", (1000, 1000))
+    return project
+
+
+@pytest.fixture
+def scene(drafts):
+    shutil.rmtree(drafts.work)
+    drafts.work.mkdir()
+    (drafts.work / "demo.py").write_text(SCENE)
+    return drafts
+
+
+def result(run):
+    return json.loads(run.stdout)
+
+
+def stages(project):
+    return [stage["stage"] for stage in json.loads((project.work / "timings.jsonl").read_text().splitlines()[-1])["stages"]]
+
+
+@pytest.mark.parametrize("shape", ["landscape", "vertical"])
+def test_a_remotion_draft_is_drawn_on_the_worker(drafts, shape):
+    run = drafts.explainer("draft", "demo", "--remote", f"--{shape}", "--json")
+    assert result(run)["ok"], run.stderr
+    assert result(run)["files"] == [str(drafts.work / "draft.mp4")]
+    assert (drafts.work / "draft.mp4").read_bytes() == b"from the worker"
+    assert sheet.newest_video("demo") == drafts.work / "draft.mp4"
+    asked = json.loads((drafts.state / "asked").read_text())
+    assert json.loads(next(word for word in asked if word.startswith("--props=")).partition("=")[2]) == {"format": shape}
+    assert asked[-3:] == ["--scale=0.25", "--jpeg-quality=60", "--log=error"]
+    assert [line["file"] for line in json.loads((drafts.work / "public/timeline.json").read_text())] == [None]
+    assert "1 line has no audio yet" in result(run)["message"]
+    assert stages(drafts) == ["upload", "prepare", "draw", "download"] and "draft timings: upload" in run.stderr
+    assert left(drafts) == [] and tickets(drafts) == []
+
+
+def test_only_some_lines_of_a_remotion_draft_are_drawn_on_the_worker(drafts):
+    drafts.write("The first line.", "The second line.", "The third line.")
+    assert drafts.explainer("draft", "demo", "--remote", "--lines", "2-3").returncode == 0
+    assert any(word.startswith("--frames=") for word in json.loads((drafts.state / "asked").read_text()))
+    (drafts.state / "asked").unlink()
+    past = drafts.explainer("draft", "demo", "--remote", "--lines", "2-9", "--json")
+    assert result(past)["message"] == "Can't draft lines 2-9: this video has 3 lines."
+    assert not (drafts.state / "asked").exists()
+
+
+def test_a_remotion_error_on_the_worker_is_the_same_as_here(drafts):
+    run = drafts.explainer("draft", "demo", "--remote", "--json", STOP="broken")
+    assert (result(run)["reason"], result(run)["files"]) == ("draft_failed", [])
+    assert result(run)["message"] == "Remotion couldn't draft demo. Its error is above."
+    assert "a component is broken" in run.stderr and left(drafts) == []
+
+
+def test_a_worker_that_is_off_says_how_to_draft_here(drafts):
+    run = drafts.explainer("draft", "demo", "--remote", "--lines", "1", "--vertical", "--json", STOP="off")
+    assert result(run)["reason"] == "worker_failed" and "The reason is above" in result(run)["message"]
+    assert result(run)["next"].endswith("on this computer: explainer draft demo --lines 1-1 --vertical")
+
+
+def test_a_worker_that_cannot_prepare_is_not_a_scene_error(scene):
+    run = scene.explainer("draft", "demo", "--remote", "--json", STOP="sync")
+    assert result(run)["reason"] == "worker_failed" and "no network" in run.stderr
+    assert left(scene) == []
+
+
+@needs_manim
+@pytest.mark.parametrize(("options", "folder"), [([], "480p15"), (["--vertical"], "854p15")])
+def test_a_manim_draft_is_drawn_on_the_worker(scene, options, folder):
+    wav = scene.voice / f"{line_key('Two.', scene.env['EXPLAINER_VOICE'])}.wav"
+    wav.parent.mkdir()
+    sf.write(wav, np.full(24000, 0.25), 24000, subtype="PCM_16")
+    record_check(wav)
+    run = scene.explainer("draft", "demo", "--remote", *options, "--json")
+    assert result(run)["ok"], run.stderr
+    mp4 = scene.work / f"media/videos/demo/{folder}/Demo.mp4"
+    assert result(run)["files"] == [str(mp4)] and sheet.newest_video("demo") == mp4
+    assert not (mp4.parent / "partial_movie_files").exists()
+    assert "2 of 3 lines have no audio yet" in result(run)["message"] and "(1, 3)" in result(run)["message"]
+    assert [line["file"] for line in json.loads((scene.work / "timeline.json").read_text())] == [None, wav.name, None]
+    assert json.loads((scene.work / "chapters.json").read_text()) == [{"title": "Start", "start": 0}]
+    assert not list(scene.work.glob("rendered-*")) and left(scene) == []
+    assert stages(scene) == ["upload", "prepare", "draw", "download"]
+
+
+@needs_manim
+def test_a_manim_draft_of_some_lines_keeps_the_timeline_that_is_here(scene):
+    kept = [scene.work / name for name in ("timeline.json", "chapters.json")]
+    for path in kept:
+        path.write_text("[]")
+        os.utime(path, (1000, 1000))
+    run = scene.explainer("draft", "demo", "--remote", "--lines", "2", "--json")
+    assert result(run)["ok"], run.stderr
+    assert result(run)["message"].startswith("Drafted line 2")
+    assert [(path.read_text(), path.stat().st_mtime) for path in kept] == [("[]", 1000)] * 2
+
+
+@needs_manim
+@pytest.mark.parametrize("problem", ["past the end", "error"])
+def test_a_manim_problem_on_the_worker_is_the_same_as_here(scene, problem):
+    options = ["--lines", "2-9"] if problem == "past the end" else []
+    if problem == "error":
+        (scene.work / "demo.py").write_text(SCENE + "        raise ValueError('a broken scene')\n")
+    there, here = (scene.explainer("draft", "demo", *options, *where, "--json") for where in (["--remote"], []))
+    assert result(there) == result(here) and there.returncode == here.returncode == 1
+    assert result(there)["reason"] == ("no_such_line" if options else "draft_failed")
+    assert ("this video has 3 lines" if options else "a broken scene") in there.stderr
+
+
+@needs_manim
+@pytest.mark.parametrize(
+    ("options", "settings", "code", "voice"),
+    [
+        (["--dry_run", "--progress_bar", "none", "-v", "WARNING"], {"EXPLAINER_VIDEO_VOICE": "kokoro:bf_emma"}, 0, "kokoro:bf_emma"),
+        (["--frame_rate", "30"], {"EXPLAINER_FINAL_RENDER": "1", "EXPLAINER_DRAFT_LINES": ""}, 1, "chatterbox:s02"),
+    ],
+    ids=["reading the lines", "a final render without audio"],
+)
+def test_a_scene_run_for_another_step_gives_its_lines_and_exit_code(scene, options, settings, code, voice):
+    words = [sys.executable, "-c", WHOLE, json.dumps([[*options, "-r", "192,108"], settings])]
+    run = subprocess.run(words, cwd=scene.repo, env=scene.env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=120)
+    ended, name, lines = json.loads(run.stdout.splitlines()[-1])
+    assert (ended, name) == (code, "Demo"), run.stderr
+    assert [(line["text"], line["file"], line["voice"]) for line in lines] == [(text, None, voice) for text in ("One.", "Two.", "Three.")]
+    assert (scene.work / "timeline.json").exists() == (not code)
+    assert not list(scene.work.rglob("*.mp4")) or code

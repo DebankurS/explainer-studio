@@ -21,6 +21,10 @@ usage: scripts/compute.sh <verb> [args]
   compare <name> <voice>...            score voices on one scale, into voice_kit/generated/eval/<name>/
   render <video> <scene_class or ""> [format] [quality]
                                        render a narrated video on the host, copy the mp4 back to \$RENDER_OUT (default: output/)
+  scene <what> <video> <out_dir> <scene_class> [manim options]
+                                       run a Manim scene on the host, copy back what it made and its exit code
+  remotion-draft <what> <video> <out_dir> [remotion options]
+                                       draw a Remotion draft on the host, copy back the mp4 and the exit code
 USAGE
   exit 1
 }
@@ -132,6 +136,7 @@ SETUP
 }
 
 GENERATED="NARRATION GENERATED"
+PREPARED="DRAWING STARTS"
 
 job_started() {
   [[ "$1" == "QUEUE started"* ]] || return 1
@@ -171,6 +176,23 @@ show_render() {
     if job_started "$line"; then
       cat
       stage_done render "$t"
+      return
+    fi
+    printf '%s\n' "$line"
+  done
+}
+
+show_drawing() {
+  local line t
+  t=$(now)
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    if job_started "$line"; then
+      continue
+    elif [[ "$line" == "$PREPARED" ]]; then
+      stage_done prepare "$t"
+      t=$(now)
+      cat
+      stage_done draw "$t"
       return
     fi
     printf '%s\n' "$line"
@@ -389,6 +411,48 @@ worker_compare() {
   fetch_scores "$1"
 }
 
+new_job_folder() {
+  JOB_FOLDER="${RENDER_DIR:-explainer-render}/$1-$(date +%Y%m%d-%H%M%S)-$$"
+  trap clean_up_job EXIT
+}
+
+copy_video() {
+  local video="$1" src="$REPO/.work/$1"
+  local skip=(--exclude /node_modules --exclude /out --exclude /media --exclude /sheets --exclude /draft.mp4 --exclude /wrong-size.mp4 --exclude '/rendered-*' --exclude '/*.log' --exclude __pycache__ --exclude pending.json)
+  shift
+  [[ -f "$src/package.json" ]] && skip+=(--exclude /voice)
+  ssh "$GPU_HOST" "mkdir -p $JOB_FOLDER/.work/$video $JOB_FOLDER/output"
+  rsync -a "$REPO"/{pyproject.toml,uv.lock,README.md} "$GPU_HOST:$JOB_FOLDER/"
+  rsync -a --exclude __pycache__ "$REPO/explainer/" "$GPU_HOST:$JOB_FOLDER/explainer/"
+  rsync -a "${skip[@]}" "$@" "$src/" "$GPU_HOST:$JOB_FOLDER/.work/$video/"
+}
+
+copy_remotion_packages() {
+  rsync -a "$REPO"/{package.json,tsconfig.json} "$GPU_HOST:$JOB_FOLDER/"
+}
+
+prepare_remotion_script() {
+  cat <<'REMOTE'
+set -euo pipefail
+[[ -s "$HOME/.nvm/nvm.sh" ]] && source "$HOME/.nvm/nvm.sh" > /dev/null
+cd "${1/#\~/$HOME}"
+command -v npx > /dev/null || { echo "Node.js 20.19+ is not installed on this host" >&2; exit 1; }
+npm install --loglevel=error --no-audit --no-fund --prefer-offline || npm install --loglevel=error --no-audit --no-fund
+REMOTE
+}
+
+prepare_manim_script() {
+  cat <<'REMOTE'
+set -euo pipefail
+command -v uv > /dev/null || { echo "uv is not installed on the GPU host: https://docs.astral.sh/uv/getting-started/installation/" >&2; exit 1; }
+cd "${1/#\~/$HOME}"
+command -v latex > /dev/null || { echo "LaTeX is not installed on this host (Ubuntu: sudo apt install texlive-latex-extra texlive-fonts-recommended texlive-science dvisvgm)" >&2; exit 1; }
+pkg-config --exists pangocairo 2> /dev/null || { echo "Pango and Cairo headers are missing on this host; Manim builds its text library from source on Linux (Ubuntu: sudo apt install libpango1.0-dev libcairo2-dev pkg-config)" >&2; exit 1; }
+uv sync --quiet
+export PYTHONWARNINGS="ignore::SyntaxWarning" PYTHONDONTWRITEBYTECODE=1
+REMOTE
+}
+
 worker_render() {
   over_ssh || { echo "COMPUTE=local already renders locally; run: explainer render $1" >&2; exit 1; }
   local video="$1" scene="${2:-}" src="$REPO/.work/$1" dir args word name size fps media scale
@@ -403,31 +467,23 @@ worker_render() {
       scale=*) scale="${word#*=}" ;;
     esac
   done
-  dir="${RENDER_DIR:-explainer-render}/$video-$(date +%Y%m%d-%H%M%S)-$$"
-  JOB_FOLDER="$dir"
-  trap clean_up_job EXIT
+  new_job_folder "$video"
+  dir="$JOB_FOLDER"
   echo "rendering on $GPU_HOST in a fresh folder, $dir (removed afterwards)"
   local t
   t=$(now)
-  ssh "$GPU_HOST" "mkdir -p $dir/.work/$video $dir/output"
-  rsync -a "$REPO"/{pyproject.toml,uv.lock,README.md} "$GPU_HOST:$dir/"
-  rsync -a --exclude __pycache__ "$REPO/explainer/" "$GPU_HOST:$dir/explainer/"
-  local skip=(--exclude /node_modules --exclude /out --exclude /media --exclude /sheets --exclude /draft.mp4 --exclude /wrong-size.mp4 --exclude '/rendered-*' --exclude '/*.log' --exclude __pycache__ --exclude pending.json)
-  [[ -f "$src/package.json" ]] && skip+=(--exclude /voice)
-  rsync -a "${skip[@]}" "$src/" "$GPU_HOST:$dir/.work/$video/"
+  copy_video "$video"
   local out="${RENDER_OUT:-$REPO/output}"
   mkdir -p "$out"
   if [[ -f "$src/package.json" ]]; then
     [[ -f "$src/public/timeline.json" ]] || { echo "no .work/$video/public/timeline.json: run explainer narrate $video first" >&2; exit 1; }
-    rsync -a "$REPO"/{package.json,tsconfig.json} "$GPU_HOST:$dir/"
-    ssh "$GPU_HOST" "cat > $dir/render.sh" <<'REMOTE'
-set -euo pipefail
-[[ -s "$HOME/.nvm/nvm.sh" ]] && source "$HOME/.nvm/nvm.sh" > /dev/null
-cd "${1/#\~/$HOME}"
-command -v npx > /dev/null || { echo "Node.js 20.19+ is not installed on this host" >&2; exit 1; }
-npm install --loglevel=error --no-audit --no-fund --prefer-offline || npm install --loglevel=error --no-audit --no-fund
+    copy_remotion_packages
+    {
+      prepare_remotion_script
+      cat <<'REMOTE'
 npx remotion render ".work/$2/src/index.ts" Video "output/$3.mp4" --config=".work/$2/remotion.config.ts" --public-dir=".work/$2/public" --props="{\"format\":\"$4\"}" --scale="$5"
 REMOTE
+    } | ssh "$GPU_HOST" "cat > $dir/render.sh"
     stage_done upload "$t"
     run_in_turn cpu "render of $(plain "$video")" "bash $dir/render.sh $dir $video $name ${3:-landscape} $scale" 2>&1 | show_render
     t=$(now)
@@ -435,25 +491,98 @@ REMOTE
     stage_done download "$t"
   else
     [[ -n "$scene" ]] || { echo "no NarratedScene class found in .work/$video/$video.py" >&2; exit 1; }
-    ssh "$GPU_HOST" "cat > $dir/render.sh" <<'REMOTE'
-set -euo pipefail
-command -v uv > /dev/null || { echo "uv is not installed on the GPU host: https://docs.astral.sh/uv/getting-started/installation/" >&2; exit 1; }
-cd "${1/#\~/$HOME}"
-command -v latex > /dev/null || { echo "LaTeX is not installed on this host (Ubuntu: sudo apt install texlive-latex-extra texlive-fonts-recommended texlive-science dvisvgm)" >&2; exit 1; }
-pkg-config --exists pangocairo 2> /dev/null || { echo "Pango and Cairo headers are missing on this host; Manim builds its text library from source on Linux (Ubuntu: sudo apt install libpango1.0-dev libcairo2-dev pkg-config)" >&2; exit 1; }
-uv sync --quiet
-export PYTHONWARNINGS="ignore::SyntaxWarning" PYTHONDONTWRITEBYTECODE=1
+    {
+      prepare_manim_script
+      cat <<'REMOTE'
 cd ".work/$2"
 uv run manim -r "$5" --frame_rate "$6" --media_dir media "$2.py" "$3"
 if [[ -s voice/pending.json ]]; then echo "warning: some lines had no narration; run explainer narrate $2 first" >&2; fi
 mv "media/videos/$2/$7/$3.mp4" "../../output/$4.mp4"
 REMOTE
+    } | ssh "$GPU_HOST" "cat > $dir/render.sh"
     stage_done upload "$t"
     run_in_turn cpu "render of $(plain "$video")" "${EXPLAINER_VOICE:+export EXPLAINER_VOICE='$EXPLAINER_VOICE'; }${EXPLAINER_PUBLISH_VOICE:+export EXPLAINER_PUBLISH_VOICE='$EXPLAINER_PUBLISH_VOICE'; }bash $dir/render.sh $dir $video $scene $name $size $fps $media" 2>&1 | show_render
     t=$(now)
     rsync -a "$GPU_HOST:$dir/output/$name.mp4" "$out/"
     stage_done download "$t"
   fi
+}
+
+SCENE_SETTINGS=(EXPLAINER_VOICE EXPLAINER_PUBLISH_VOICE EXPLAINER_VIDEO_VOICE EXPLAINER_DRAFT_LINES EXPLAINER_FINAL_RENDER)
+
+start_drawing() {
+  over_ssh || { echo "with COMPUTE=local the GPU worker is this computer; run the command without --remote" >&2; exit 1; }
+  [[ -d "$REPO/.work/$2" ]] || { echo "no such video: .work/$2" >&2; exit 1; }
+  new_job_folder "$2"
+  echo "$1 of $2: on $GPU_HOST in a fresh folder, $JOB_FOLDER (removed afterwards)"
+}
+
+draw_and_copy_back() {
+  local what="$1" video="$2" out="$3" job="" name word rc=0 copied=0 t
+  shift 3
+  for name in "${SCENE_SETTINGS[@]}"; do
+    [[ -z "${!name:-}" ]] || job+="export $name=$(quoted "${!name}"); "
+  done
+  job+="bash $JOB_FOLDER/draw.sh $JOB_FOLDER $video"
+  for word in "$@"; do job+=" $(quoted "$word")"; done
+  run_in_turn cpu "$what of $(plain "$video")" "$job" 2>&1 | show_drawing || rc=$?
+  [[ $rc -ne 255 ]] || exit "$rc"
+  t=$(now)
+  mkdir -p "$out"
+  rsync -a "$GPU_HOST:$JOB_FOLDER/output/" "$out/" || copied=$?
+  stage_done download "$t"
+  [[ $rc -eq 0 ]] || exit "$rc"
+  exit "$copied"
+}
+
+worker_scene() {
+  local t
+  t=$(now)
+  start_drawing "$1" "$2"
+  copy_video "$2" --exclude /timeline.json --exclude /chapters.json
+  {
+    prepare_manim_script
+    echo "echo '$PREPARED'"
+    cat <<'REMOTE'
+output="$PWD/output" video="$2" scene="$3" code=0
+shift 3
+export EXPLAINER_LINES_REPORT="$output/lines.json"
+cd ".work/$video"
+uv run manim "$@" --media_dir media "$video.py" "$scene" || code=$?
+for file in timeline.json chapters.json "media/videos/$video"/*/"$scene.mp4"; do
+  if [[ -f "$file" ]]; then
+    mkdir -p "$output/made/$(dirname "$file")"
+    mv "$file" "$output/made/$file"
+  fi
+done
+echo "$code" > "$output/exit_code"
+exit "$code"
+REMOTE
+  } | ssh "$GPU_HOST" "cat > $JOB_FOLDER/draw.sh"
+  stage_done upload "$t"
+  draw_and_copy_back "$@"
+}
+
+worker_remotion_draft() {
+  local t
+  t=$(now)
+  start_drawing "$1" "$2"
+  copy_video "$2"
+  copy_remotion_packages
+  {
+    prepare_remotion_script
+    echo "echo '$PREPARED'"
+    cat <<'REMOTE'
+video="$2" code=0
+shift 2
+mkdir -p output/made
+npx remotion render ".work/$video/src/index.ts" Video output/made/draft.mp4 --config=".work/$video/remotion.config.ts" --public-dir=".work/$video/public" "$@" || code=$?
+echo "$code" > output/exit_code
+exit "$code"
+REMOTE
+  } | ssh "$GPU_HOST" "cat > $JOB_FOLDER/draw.sh"
+  stage_done upload "$t"
+  draw_and_copy_back "$@"
 }
 
 KAGGLE_CLI_VERSION=2.2.5
