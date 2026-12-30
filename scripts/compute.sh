@@ -120,9 +120,10 @@ as_words() {
 }
 
 docker_run() {
-  local code=""
+  local code="" gpus="\$(PATH=\$PATH:/usr/lib/wsl/lib nvidia-smi -L > /dev/null 2>&1 && echo --gpus all)"
+  [[ -z "${NEEDS_A_GPU:-}" ]] || gpus="--gpus all"
   over_ssh || code=" -v $(as_words "$REPO/explainer:/workspace/explainer:ro")"
-  echo "docker run --rm --gpus all --user \$(id -u):\$(id -g) -e HOME=/tmp -v \"\$PWD:/workspace\"$code -v explainer-hf-cache:/cache/huggingface -w /workspace${VK_DEVICE:+ -e $(as_words "VK_DEVICE=$VK_DEVICE")}${VK_REFS:+ -e $(as_words "VK_REFS=$VK_REFS")}${*:+ $(as_words "$@")} $(as_words "$GPU_IMAGE")"
+  echo "docker run --rm $gpus --user \$(id -u):\$(id -g) -e HOME=/tmp -v \"\$PWD:/workspace\"$code -v explainer-hf-cache:/cache/huggingface -w /workspace${VK_DEVICE:+ -e $(as_words "VK_DEVICE=$VK_DEVICE")}${VK_REFS:+ -e $(as_words "VK_REFS=$VK_REFS")}${*:+ $(as_words "$@")} $(as_words "$GPU_IMAGE")"
 }
 
 docker_run_in_lane() {
@@ -148,8 +149,17 @@ IMAGE="$2"
 NAME="$4"
 command -v docker > /dev/null || { echo "docker is not installed on this machine: install Docker Engine and the NVIDIA Container Toolkit (Linux), or Docker Desktop with the WSL2 backend (Windows)" >&2; exit 1; }
 mkdir -p clips ckpts generated models train_data/Emilia_ZH_EN_pinyin
-docker build -t "$IMAGE" "$3"
-run() { docker run --rm --name "$NAME" --gpus all --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD:/workspace" -v explainer-hf-cache:/cache/huggingface -w /workspace ${VK_DEVICE:+-e VK_DEVICE="$VK_DEVICE"} "$IMAGE" "$@"; }
+PATH="$PATH:/usr/lib/wsl/lib"
+GPUS=() CUDA=OFF ARCHITECTURES=""
+if nvidia-smi -L > /dev/null 2>&1; then
+  GPUS=(--gpus all) CUDA=ON
+  ARCHITECTURES="$({ nvidia-smi --query-gpu=compute_cap --format=csv,noheader 2> /dev/null || true; } | sed -nE 's/^ *([0-9]+)\.([0-9]) *$/\1\2-real/p' | sort -u | paste -sd ';' -)"
+  [[ -n "$ARCHITECTURES" ]] || echo "warning: couldn't read the type of this machine's GPU, so Whisper isn't built for it and may be slow or fail" >&2
+else
+  echo "warning: this machine has no NVIDIA GPU that works (nvidia-smi failed), so Whisper is built for the CPU" >&2
+fi
+docker build --build-arg "CUDA=$CUDA" --build-arg "CUDA_ARCHITECTURES=$ARCHITECTURES" -t "$IMAGE" "$3"
+run() { docker run --rm --name "$NAME" ${GPUS[@]+"${GPUS[@]}"} --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD:/workspace" -v explainer-hf-cache:/cache/huggingface -w /workspace ${VK_DEVICE:+-e VK_DEVICE="$VK_DEVICE"} "$IMAGE" "$@"; }
 run python downloads.py f5-vocab whisper kokoro kokoro-voices
 run python device.py
 SETUP
@@ -429,7 +439,7 @@ worker_train() {
     run_in_turn gpu "training of $(plain "$1")" "cd $WORKER_DIR && VK_COMMIT=$(repo_commit) $train" "" "$uses" background 2>&1 | show_job
     return
   fi
-  run_in_turn gpu "training of $(plain "$1")" "cd $WORKER_DIR && $(docker_run -d --name "$container" -e VK_TRAIN_FG=1 -e "VK_COMMIT=$(repo_commit)") $train && \
+  run_in_turn gpu "training of $(plain "$1")" "cd $WORKER_DIR && $(NEEDS_A_GPU="$(unless_on_the_cpu yes "")" docker_run -d --name "$container" -e VK_TRAIN_FG=1 -e "VK_COMMIT=$(repo_commit)") $train && \
 { nohup docker wait $(as_words "$container") > /dev/null 2>&1 < /dev/null & }" "$(as_words "$container")" "$uses" background 2>&1 | show_job
   if over_ssh; then
     where=" on $GPU_HOST"

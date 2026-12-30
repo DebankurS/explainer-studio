@@ -6,7 +6,8 @@ RAW="$(realpath "$2")"
 OUT="$(realpath -m "$3")"
 LANE="${4:-gpu}"
 VK="$(cd "${VOICE_KIT:-$(dirname "$0")}" && pwd)"
-export PATH="$VK/whisper.cpp/build/bin:$HOME/.local/bin:$PATH:/usr/lib/wsl/lib"
+export PATH="$HOME/.local/bin:$PATH:/usr/lib/wsl/lib"
+[[ -d /opt/vk/venv ]] || export PATH="$VK/whisper.cpp/build/bin:$PATH"
 export EXPLAINER_WHISPER_MODEL="$VK/models/ggml-large-v3-turbo.bin"
 export PYTHONUNBUFFERED=1
 exec 2>&1

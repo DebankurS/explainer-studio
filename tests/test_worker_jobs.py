@@ -243,3 +243,31 @@ def test_setup_before_a_training_waits_only_for_other_jobs(project):
     waits(second, "training of v2")
     os.kill(int(project.logged("training")[0]), signal.SIGKILL)
     assert second.wait(timeout=60) == 0, second.said()
+
+
+@pytest.mark.parametrize(
+    "cards, cuda, target, warning",
+    [
+        ("12.0", "ON", "120-real", ""),
+        ("8.6\\n12.0\\n8.6", "ON", "120-real;86-real", ""),
+        ("[N/A]", "ON", "", "couldn't read the type"),
+        (None, "OFF", "", "no NVIDIA GPU"),
+    ],
+    ids=["one card", "several cards", "unknown type", "no card"],
+)
+def test_the_image_is_built_for_the_gpus_of_the_worker(tmp_path, cards, cuda, target, warning):
+    setup = re.search(r"^docker_setup_script\(\) \{\n.*?<<'SETUP'\n(.*?)^SETUP$", (ROOT / "scripts/compute.sh").read_text(), re.M | re.S)[1]
+    (tmp_path / "setup.sh").write_text(setup)
+    program(tmp_path / "bin/docker", "import os, sys\nopen(os.environ['LOG'], 'a').write('|'.join(sys.argv[1:]) + '\\n')")
+    program(tmp_path / "bin/nvidia-smi", "raise SystemExit(9)" if cards is None else f'print("{cards}")')
+    done = subprocess.run(
+        ["bash", tmp_path / "setup.sh", tmp_path, "own:1", "gpu", "explainer_setup"],
+        env={**os.environ, "PATH": f"{tmp_path / 'bin'}:/usr/bin:/bin", "LOG": str(tmp_path / "log")},
+        capture_output=True,
+        text=True,
+    )
+    assert done.returncode == 0, done.stderr
+    build, *runs = (tmp_path / "log").read_text().splitlines()
+    assert build == f"build|--build-arg|CUDA={cuda}|--build-arg|CUDA_ARCHITECTURES={target}|-t|own:1|gpu"
+    assert len(runs) == 2 and all(("--gpus|all" in run) == (cards is not None) for run in runs)
+    assert warning in done.stderr and bool(done.stderr) == bool(warning)

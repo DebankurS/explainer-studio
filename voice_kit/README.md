@@ -32,7 +32,7 @@ explainer setup --gpu
 
 It installs the voice engines and Whisper, and checks the GPU. Over SSH, it also **replaces the voice clips on the worker with the ones on this computer.** If it finds no GPU, a warning says so: narration is then very slow, and training refuses to start. `VK_DEVICE` (`cuda`, `mps` or `cpu`) in `config.env` overrides its choice. Setup waits until nothing else runs on the worker, and later jobs wait for it.
 
-**With Docker** (optional), set `GPU_RUNTIME=docker` to run the voice engines, training and scoring in a container instead. It needs the NVIDIA Container Toolkit on Linux, or Docker Desktop with WSL2 on Windows, which is free for personal use, education and small businesses, and paid for larger companies. On a Mac, Docker can't use the GPU. To stop a training run, use `docker stop explainer_train_mine_<version>`.
+**With Docker** (optional), set `GPU_RUNTIME=docker` to run the voice engines, training and scoring in a container instead. It needs the NVIDIA Container Toolkit on Linux to use a GPU, or Docker Desktop with WSL2 on Windows, which is free for personal use, education and small businesses, and paid for larger companies. On a Mac, Docker can't use the GPU. To stop a training run, use `docker stop explainer_train_mine_<version>`.
 
 **On a rented GPU,** copy the exported checkpoints (`trained_N.pt`, about 0.7 GB each) back before you shut it down: `rsync -a $GPU_HOST:$GPU_DIR/ckpts/ backup/`.
 

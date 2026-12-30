@@ -7,9 +7,12 @@ ARG WHISPER_CPP_REF
 ARG WHISPER_CPP_COMMIT
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates cmake git \
     && rm -rf /var/lib/apt/lists/*
+ARG CUDA=ON
+ARG CUDA_ARCHITECTURES=
 RUN git clone -q --depth 1 --branch "${WHISPER_CPP_REF}" https://github.com/ggml-org/whisper.cpp /tmp/whisper.cpp \
     && test "$(git -C /tmp/whisper.cpp rev-parse HEAD)" = "${WHISPER_CPP_COMMIT}" \
-    && cmake -S /tmp/whisper.cpp -B /tmp/whisper.cpp/build -DGGML_CUDA=ON -DBUILD_SHARED_LIBS=OFF -DCMAKE_BUILD_TYPE=Release \
+    && cmake -S /tmp/whisper.cpp -B /tmp/whisper.cpp/build -DGGML_CUDA=${CUDA} -DBUILD_SHARED_LIBS=OFF -DCMAKE_BUILD_TYPE=Release \
+        ${CUDA_ARCHITECTURES:+"-DCMAKE_CUDA_ARCHITECTURES=${CUDA_ARCHITECTURES}"} \
     && cmake --build /tmp/whisper.cpp/build -j --config Release --target whisper-cli
 
 FROM nvidia/cuda:${CUDA_VERSION}-runtime-ubuntu24.04
@@ -23,6 +26,7 @@ ENV DEBIAN_FRONTEND=noninteractive \
     PATH="/opt/vk/venv/bin:${PATH}"
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
+    build-essential \
     ca-certificates \
     curl \
     ffmpeg \
@@ -32,7 +36,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && mkdir -p /cache/huggingface && chmod 1777 /cache/huggingface
 
 COPY --from=ghcr.io/astral-sh/uv:0.13.13 /uv /uvx /usr/local/bin/
-COPY --from=whisper /tmp/whisper.cpp/build/bin/whisper-cli /usr/local/bin/whisper-cli
 
 WORKDIR /opt/vk
 COPY pyproject.toml uv.lock /opt/vk/
@@ -46,5 +49,7 @@ COPY engines/ /opt/vk/engines/
 RUN for e in $GPU_ENGINES; do \
       UV_PROJECT_ENVIRONMENT="/opt/vk/engines/$e/venv" uv sync --project "/opt/vk/engines/$e" --locked --no-dev; \
     done
+
+COPY --from=whisper /tmp/whisper.cpp/build/bin/whisper-cli /usr/local/bin/whisper-cli
 
 WORKDIR /workspace
