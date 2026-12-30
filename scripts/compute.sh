@@ -21,10 +21,9 @@ usage: scripts/compute.sh <verb> [args]
   eval <version> <ckpt>...             export and score checkpoints
   fetch <version>                      copy evaluation samples back
   compare <name> <voice>...            score voices on one scale, into voice_kit/generated/eval/<name>/
-  render <video> <scene_class or ""> [format] [quality]
-                                       render a narrated video on the host, copy the mp4 back to \$RENDER_OUT (default: output/)
+  render <video> [format] [quality]    render a narrated Remotion video on the host, copy the mp4 back to \$RENDER_OUT (default: output/)
   scene <what> <video> <out_dir> <scene_class> [manim options]
-                                       run a Manim scene on the host, copy back what it made and its exit code
+                                       run a Manim scene on the host, for a draft or a render, copy back what it made and its exit code
   remotion-draft <what> <video> <out_dir> [remotion options]
                                        draw a Remotion draft on the host, copy back the mp4 and the exit code
 USAGE
@@ -539,57 +538,35 @@ REMOTE
 
 worker_render() {
   over_ssh || { echo "COMPUTE=local already renders locally; run: explainer render $1" >&2; exit 1; }
-  local video="$1" scene="${2:-}" src="$REPO/.work/$1" dir args word name size fps media scale
+  local video="$1" src="$REPO/.work/$1" out="${RENDER_OUT:-$REPO/output}" dir args word name scale t
   [[ -d "$src" ]] || { echo "no such video: .work/$video" >&2; exit 1; }
-  args="$(cd "$REPO" && uv run explainer format-args "$video" --format "${3:-landscape}" --quality "${4:-1080}")" || exit 1
+  [[ -f "$src/package.json" ]] || { echo ".work/$video isn't a Remotion video; run: explainer render $video --remote" >&2; exit 1; }
+  [[ -f "$src/public/timeline.json" ]] || { echo "no .work/$video/public/timeline.json: run explainer narrate $video first" >&2; exit 1; }
+  args="$(cd "$REPO" && uv run explainer format-args "$video" --format "${2:-landscape}" --quality "${3:-1080}")" || exit 1
   for word in $args; do
     case "$word" in
       name=*) name="${word#*=}" ;;
-      size=*) size="${word#*=}" ;;
-      fps=*) fps="${word#*=}" ;;
-      media=*) media="${word#*=}" ;;
       scale=*) scale="${word#*=}" ;;
     esac
   done
   new_job_folder "$video"
   dir="$JOB_FOLDER"
   echo "rendering on $GPU_HOST in a fresh folder, $dir (removed afterwards)"
-  local t
   t=$(now)
   copy_video "$video"
-  local out="${RENDER_OUT:-$REPO/output}"
   mkdir -p "$out"
-  if [[ -f "$src/package.json" ]]; then
-    [[ -f "$src/public/timeline.json" ]] || { echo "no .work/$video/public/timeline.json: run explainer narrate $video first" >&2; exit 1; }
-    copy_remotion_packages
-    {
-      prepare_remotion_script
-      cat <<'REMOTE'
+  copy_remotion_packages
+  {
+    prepare_remotion_script
+    cat <<'REMOTE'
 npx remotion render ".work/$2/src/index.ts" Video "output/$3.mp4" --config=".work/$2/remotion.config.ts" --public-dir=".work/$2/public" --props="{\"format\":\"$4\"}" --scale="$5"
 REMOTE
-    } | ssh "$GPU_HOST" "cat > $dir/render.sh"
-    stage_done upload "$t"
-    run_in_turn cpu "render of $(plain "$video")" "bash $dir/render.sh $dir $video $name ${3:-landscape} $scale" 2>&1 | show_job render
-    t=$(now)
-    rsync -a "$GPU_HOST:$dir/output/$name.mp4" "$out/"
-    stage_done download "$t"
-  else
-    [[ -n "$scene" ]] || { echo "no NarratedScene class found in .work/$video/$video.py" >&2; exit 1; }
-    {
-      prepare_manim_script
-      cat <<'REMOTE'
-cd ".work/$2"
-uv run manim -r "$5" --frame_rate "$6" --media_dir media "$2.py" "$3"
-if [[ -s voice/pending.json ]]; then echo "warning: some lines had no narration; run explainer narrate $2 first" >&2; fi
-mv "media/videos/$2/$7/$3.mp4" "../../output/$4.mp4"
-REMOTE
-    } | ssh "$GPU_HOST" "cat > $dir/render.sh"
-    stage_done upload "$t"
-    run_in_turn cpu "render of $(plain "$video")" "${EXPLAINER_VOICE:+export EXPLAINER_VOICE='$EXPLAINER_VOICE'; }${EXPLAINER_PUBLISH_VOICE:+export EXPLAINER_PUBLISH_VOICE='$EXPLAINER_PUBLISH_VOICE'; }bash $dir/render.sh $dir $video $scene $name $size $fps $media" 2>&1 | show_job render
-    t=$(now)
-    rsync -a "$GPU_HOST:$dir/output/$name.mp4" "$out/"
-    stage_done download "$t"
-  fi
+  } | ssh "$GPU_HOST" "cat > $dir/render.sh"
+  stage_done upload "$t"
+  run_in_turn cpu "render of $(plain "$video")" "bash $dir/render.sh $dir $video $name ${2:-landscape} $scale" 2>&1 | show_job render
+  t=$(now)
+  rsync -a "$GPU_HOST:$dir/output/$name.mp4" "$out/"
+  stage_done download "$t"
 }
 
 SCENE_SETTINGS=(EXPLAINER_VOICE EXPLAINER_PUBLISH_VOICE EXPLAINER_VIDEO_VOICE EXPLAINER_DRAFT_LINES EXPLAINER_FINAL_RENDER)

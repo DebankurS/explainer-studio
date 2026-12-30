@@ -328,12 +328,13 @@ $ (in .) uv run explainer format-args scene --format vertical --quality 1080
 $ ssh gpu mkdir -p explainer-render/scene-TIME/.work/scene explainer-render/scene-TIME/output
 $ rsync -a 'REPO/pyproject.toml' 'REPO/uv.lock' 'REPO/README.md' gpu:explainer-render/scene-TIME/
 $ rsync -a --exclude __pycache__ 'REPO/explainer/' gpu:explainer-render/scene-TIME/explainer/
-$ rsync -a --exclude /node_modules --exclude /out --exclude /media --exclude /sheets --exclude /draft.mp4 --exclude /wrong-size.mp4 --exclude '/rendered-*' --exclude '/*.log' --exclude __pycache__ --exclude pending.json 'REPO/.work/scene/' gpu:explainer-render/scene-TIME/.work/scene/
+$ rsync -a --exclude /node_modules --exclude /out --exclude /media --exclude /sheets --exclude /draft.mp4 --exclude /wrong-size.mp4 --exclude '/rendered-*' --exclude '/*.log' --exclude __pycache__ --exclude pending.json --exclude /voice 'REPO/.work/scene/' gpu:explainer-render/scene-TIME/.work/scene/
+$ rsync -a 'REPO/package.json' 'REPO/tsconfig.json' gpu:explainer-render/scene-TIME/
 $ ssh gpu cat > explainer-render/scene-TIME/render.sh
-  < a script that ends with: mv "media/videos/$2/$7/$3.mp4" "../../output/$4.mp4"
+  < a script that ends with: npx remotion render ".work/$2/src/index.ts" Video "output/$3.mp4" --config=".work/$2/remotion.config.ts" --public-dir=".work/$2/public" --props="{\"format\":\"$4\"}" --scale="$5"
 $ ssh gpu export PATH=$HOME/.local/bin:$PATH; cat > explainer-render/scene-TIME/worker_queue.py
   < a script that ends with:     sys.exit(main())
-$ ssh -o ServerAliveInterval=15 -o ServerAliveCountMax=8 gpu export PATH=$HOME/.local/bin:$PATH; command -v python3 > /dev/null || { echo 'error: Python 3 is not installed on the worker' >&2; exit 1; }; python3 explainer-render/scene-TIME/worker_queue.py --lane cpu --what 'render of scene' --folder explainer-render/scene-TIME nice bash -c 'bash explainer-render/scene-TIME/render.sh explainer-render/scene-TIME scene Scene demo.vertical 1080,1920 30 1920p30'
+$ ssh -o ServerAliveInterval=15 -o ServerAliveCountMax=8 gpu export PATH=$HOME/.local/bin:$PATH; command -v python3 > /dev/null || { echo 'error: Python 3 is not installed on the worker' >&2; exit 1; }; python3 explainer-render/scene-TIME/worker_queue.py --lane cpu --what 'render of scene' --folder explainer-render/scene-TIME nice bash -c 'bash explainer-render/scene-TIME/render.sh explainer-render/scene-TIME scene demo.vertical vertical 1'
 $ rsync -a gpu:explainer-render/scene-TIME/output/demo.vertical.mp4 'REPO/output/'
 $ ssh gpu export PATH=$HOME/.local/bin:$PATH; rm -rf explainer-render/scene-TIME
 > rendering on gpu in a fresh folder, explainer-render/scene-TIME (removed afterwards)
