@@ -13,6 +13,7 @@ from explainer.delivery import delivery_advice, delivery_path, delivery_warnings
 from explainer.formats import format_args, saved_format
 from explainer.line_match import differences
 from explainer.loudness import TARGET_LUFS, level_dir
+from explainer.render import Options, check_worker
 from explainer.result import TRY_AGAIN, Failed, Result, counted, stopped
 from explainer.script import build_track, script_lines
 from explainer.setup import find
@@ -38,21 +39,22 @@ from explainer.worker import KIT, ProgressBars, chosen_worker, compute, last_lin
 ON_WINDOWS = os.name == "nt"
 
 
-def add_words(voice_dir):
+def add_words(voice_dir, there=False):
     index_path = voice_dir / "index.json"
     index = json.loads(index_path.read_text()) if index_path.exists() else {}
     todo = [(voice_dir / f"{key}.wav", text) for key, text in index.items() if (voice_dir / f"{key}.wav").exists()]
     todo = [(wav, text) for wav, text in todo if load_words(wav) is None]
     if not todo:
         print("word timings up to date")
-    elif not whisper_available():
-        print(
-            f"{len(todo)} lines without word timings; whisper-cli or its model is missing (run: uv run explainer setup), so word times are estimated"
-        )
-    else:
-        for wav, text in todo:
-            ensure_words(wav, text, sf.info(str(wav)).duration)
-        print(f"word timings added for {len(todo)} lines")
+        return
+    ready = [(wav, text) for wav, text in todo if whisper_path(wav).exists()] if there or not whisper_available() else todo
+    for wav, text in ready:
+        ensure_words(wav, text, sf.info(str(wav)).duration)
+    if ready:
+        print(f"word timings added for {counted(len(ready), 'line')}")
+    if len(ready) < len(todo):
+        why = "Whisper doesn't run here with --remote" if there else "whisper-cli or its model is missing (run: uv run explainer setup)"
+        print(f"{counted(len(todo) - len(ready), 'line')} without word timings; {why}, so word times are estimated")
 
 
 def level(voice_dir):
@@ -90,10 +92,10 @@ def quiet_step(script, *words):
     return done.stdout
 
 
-def gpu_step(verb, *words, env):
+def worker_step(verb, *words, env):
     code, said, last = compute(verb, *words, env=env)
     if code:
-        raise Failed("not_narrated", "The GPU machine couldn't make the audio. The reason is above.", TRY_AGAIN, [{"problem": last}])
+        raise Failed("not_narrated", "The GPU worker couldn't make the audio. The reason is above.", TRY_AGAIN, [{"problem": last}])
     return said
 
 
@@ -106,9 +108,13 @@ def failed_keys(said):
 
 
 class Narration:
-    def __init__(self, video, publish=False, fresh=False, finishing=False, keep_warnings=False):
+    def __init__(self, video, publish=False, fresh=False, finishing=False, keep_warnings=False, options=None):
         self.video, self.fresh, self.finishing, self.keep_warnings = video, fresh, finishing, keep_warnings
         self.work, self.style = open_video(video)
+        options = options or Options()
+        self.remote = options.remote
+        if self.remote:
+            check_worker("narrate")
         self.voice = VOICE_PUBLISH if publish else saved_voice(self.work)
         self.voice_dir = self.work / "voice"
         self.pending = self.voice_dir / "pending.json"
@@ -117,7 +123,7 @@ class Narration:
         self.engine = self.compute = ""
         self.notes_are_current = False
         self.generated, self.new, self.takes, self.numbers = False, set(), [], {}
-        self.command = f"explainer narrate {video}"
+        self.command = " ".join(["explainer narrate", video, *options.place()])
 
     def lines(self):
         if self.style == "manim":
@@ -158,22 +164,27 @@ class Narration:
     def queued(self):
         return json.loads(self.pending.read_text()) if self.pending.exists() else []
 
+    def made_here(self):
+        return self.engine in LOCAL_ENGINES and not self.remote
+
     def leave_out_finished(self, items):
         self.engine = items[0]["engine"] if items else ""
         if not items:
             return []
-        local = self.engine in LOCAL_ENGINES
+        here = self.made_here()
         with self.watch.stage("compare"):
-            self.compute = "" if local else self.reachable_worker()
+            self.compute = "" if here else self.reachable_worker()
             said = quiet_step("changed.py", self.pending, self.voice_dir, self.compute, *(["fresh"] if self.fresh else []))
         print(said, end="", flush=True)
         todo = self.queued()
         if todo and self.compute == "no-bash":
             fix = "install bash (on Windows, run this inside WSL2), then run the command again"
-            raise Failed("bash_missing", "New audio is needed, and GPU voices need bash. On Windows, that means WSL2.", fix)
-        if todo and not local:
+            raise Failed(
+                "bash_missing", "New audio is needed, and the GPU worker needs bash on this computer. On Windows, that means WSL2.", fix
+            )
+        if todo and not here:
             chosen_worker()
-        if todo and local and not whisper_available():
+        if todo and here and not whisper_available():
             fix = "run: uv run explainer setup --check, install what it lists, then run the command again"
             raise Failed("whisper_missing", "Every line is checked with Whisper, and it isn't ready on this computer.", fix)
         return todo
@@ -190,9 +201,11 @@ class Narration:
         count, self.generated = len(items), True
         shutil.rmtree(self.raw, ignore_errors=True)
         self.staged.mkdir(parents=True)
-        if self.engine not in LOCAL_ENGINES:
-            print(f"{counted(count, 'line')} to generate with {self.engine}", flush=True)
-            return failed_keys(gpu_step("narrate", self.video, self.pending, self.staged, env=self.watch.for_compute_sh(count)))
+        if not self.made_here():
+            print(f"{counted(count, 'line')} to generate on the GPU worker with {self.engine}", flush=True)
+            lane = "cpu" if self.engine in LOCAL_ENGINES else "gpu"
+            words = self.video, self.pending, self.staged, lane, self.watch.attempt
+            return failed_keys(worker_step("narrate", *words, env=self.watch.for_compute_sh(count)))
         print(f"{counted(count, 'line')} to generate on this computer with Kokoro", flush=True)
         with self.watch.stage("generate", count):
             local_step("engines/kokoro_gen.py", self.pending, self.raw, self.watch.attempt)
@@ -297,7 +310,7 @@ class Narration:
         with self.watch.stage("level"):
             level(self.voice_dir)
         with self.watch.stage("words"):
-            add_words(self.voice_dir)
+            add_words(self.voice_dir, there=self.remote)
         if self.style == "manim":
             return lines, []
         with self.watch.stage("assemble"):
@@ -363,12 +376,12 @@ def speak(command, video, phrase=None, **options):
     return job.with_warnings(result)
 
 
-def narrate(video, publish=False, fresh=False, finishing=False, keep_warnings=False):
-    return speak("narrate", video, publish=publish, fresh=fresh, finishing=finishing, keep_warnings=keep_warnings)
+def narrate(video, publish=False, fresh=False, finishing=False, keep_warnings=False, options=None):
+    return speak("narrate", video, publish=publish, fresh=fresh, finishing=finishing, keep_warnings=keep_warnings, options=options)
 
 
-def redo(video, phrase, publish=False, finishing=False):
-    return speak("redo", video, phrase, publish=publish, finishing=finishing)
+def redo(video, phrase, publish=False, finishing=False, options=None):
+    return speak("redo", video, phrase, publish=publish, finishing=finishing, options=options)
 
 
 def names_only(video):

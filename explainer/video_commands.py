@@ -66,27 +66,36 @@ def use_settings():
     os.environ.update(unset_settings())
 
 
+def narrate_there(parser):
+    parser.add_argument("--remote", action="store_true", help="make and check the audio on the GPU worker, also with Kokoro")
+
+
 def narrate_options(parser):
     parser.add_argument("name", nargs="?", metavar="<name>", help="the video's name")
     parser.add_argument("--publish", action="store_true", help="use your publish voice for this video, from now on")
     parser.add_argument("--fresh", action="store_true", help="make every line again")
+    narrate_there(parser)
     parser.add_argument("--names-only", action="store_true", help="only check that every name has a pronunciation")
     parser.add_argument("--finishing", action="store_true", help=argparse.SUPPRESS)
 
 
 def run_narrate(args):
-    if args.names_only and (args.publish or args.fresh):
+    if args.names_only and (args.publish or args.fresh or args.remote):
         raise WrongUsage("narrate", "--names-only narrates nothing, so it doesn't go with other options.", "explainer narrate --help")
     video = args.name or ask("Which video?", "<name>", args)
     use_settings()
     from explainer.narrate import names_only, narrate
+    from explainer.render import Options
 
-    return names_only(video) if args.names_only else narrate(video, args.publish, args.fresh, args.finishing)
+    if args.names_only:
+        return names_only(video)
+    return narrate(video, args.publish, args.fresh, args.finishing, options=Options(remote=args.remote))
 
 
 def redo_options(parser):
     parser.add_argument("name", nargs="?", metavar="<name>", help="the video's name")
     parser.add_argument("phrase", nargs="?", metavar='"<phrase>"', help="words that the lines contain")
+    narrate_there(parser)
     parser.add_argument("--publish", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--finishing", action="store_true", help=argparse.SUPPRESS)
 
@@ -96,20 +105,21 @@ def run_redo(args):
     phrase = args.phrase or ask("Which words do the lines contain?", '"<phrase>"', args, f'explainer redo {video} "<phrase>"')
     use_settings()
     from explainer.narrate import redo
+    from explainer.render import Options
 
-    return redo(video, phrase, args.publish, args.finishing)
+    return redo(video, phrase, args.publish, args.finishing, options=Options(remote=args.remote))
 
 
-def result_options(parser):
+def result_options(parser, remote):
     shape_options(parser, "make the result")
     parser.add_argument("--4k", dest="quality", action="store_const", const="4k", default="1080", help="make it larger, in 4K")
-    parser.add_argument("--remote", action="store_true", help="render on the GPU worker")
+    parser.add_argument("--remote", action="store_true", help=remote)
     parser.add_argument("--keep", action="store_true", help="keep the working files, for more changes")
 
 
 def render_options(parser):
     parser.add_argument("name", nargs="?", metavar="<name>", help="the video's name")
-    result_options(parser)
+    result_options(parser, "render on the GPU worker")
 
 
 def run_render(args):
@@ -123,7 +133,7 @@ def run_render(args):
 def finish_options(parser):
     parser.add_argument("names", nargs="*", metavar="<name>", help="the videos' names")
     parser.add_argument("--publish", action="store_true", help="use your publish voice for these videos, from now on")
-    result_options(parser)
+    result_options(parser, "narrate and render on the GPU worker")
     parser.add_argument("--fresh", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--mixed", action="store_true", help=argparse.SUPPRESS)
 

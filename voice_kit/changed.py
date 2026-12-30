@@ -12,10 +12,10 @@ from explainer.voice import LOCAL_ENGINES
 COMPUTE_SH = Path(__file__).resolve().parents[1] / "scripts" / "compute.sh"
 UNREACHABLE = 255
 OLD_VERSION = 3
-OFF = "the GPU machine is off"
-NO_ANSWER = "the GPU machine couldn't answer"
-NO_WORKER = "no GPU machine is set up"
-NO_BASH = "GPU voices need bash, which isn't available here"
+OFF = "the GPU worker is off"
+NO_ANSWER = "the GPU worker couldn't answer"
+NO_WORKER = "no GPU worker is set up"
+NO_BASH = "asking the GPU worker needs bash, which isn't available here"
 MISSING = "a file is missing"
 WHAT_TO_DO = {
     OFF: "turn the machine on",
@@ -57,7 +57,8 @@ def ask_worker(pending, compute):
         return None, OFF
     if run.returncode == OLD_VERSION:
         sys.exit(
-            "The GPU machine has an older version of this project. Run explainer setup --gpu, then narrate again. Nothing was narrated."
+            "The GPU worker isn't set up for narration, or has an older version of this project."
+            " Run explainer setup --gpu, then narrate again. Nothing was narrated."
         )
     try:
         return json.loads(run.stdout.splitlines()[-1]), MISSING
@@ -69,7 +70,7 @@ def stop_if_worker_is_behind(here, there):
     behind = [part for voice in here for part, value in here[voice].items() if there[voice].get(part) != value]
     if behind:
         sys.exit(
-            f"Changed on this computer, but not yet where the GPU voices run: {listed(behind)}."
+            f"Changed on this computer, but not yet on the GPU worker: {listed(behind)}."
             " Run explainer setup --gpu, then narrate again. Nothing was narrated."
         )
 
@@ -100,12 +101,12 @@ def couldnt_check(unknown, why):
     return f"Couldn't check whether {what} changed, because {why}. If you {did}, {WHAT_TO_DO[why]} and narrate again."
 
 
-def main(pending_path, voice_dir, compute="", fresh=""):
+def main(pending_path, voice_dir, worker="", fresh=""):
     pending = Path(pending_path)
     items = json.loads(pending.read_text())
     now, why = every_voice(items, repo=True), MISSING
-    if items[0]["engine"] not in LOCAL_ENGINES:
-        there, why = ask_worker(pending, compute)
+    if worker:
+        there, why = ask_worker(pending, worker)
         if there:
             stop_if_worker_is_behind(now, there)
             now = there
@@ -113,7 +114,8 @@ def main(pending_path, voice_dir, compute="", fresh=""):
     for reason, count in reasons.items():
         print(f"{count} line{'' if count == 1 else 's'} again: {reason}", flush=True)
     if todo and why in (OFF, NO_ANSWER):
-        sys.exit(f"New audio is needed, but {why}. {WHAT_TO_DO[why].capitalize()}, then narrate again. Nothing was narrated.")
+        here = " Or leave out --remote to make it on this computer." if items[0]["engine"] in LOCAL_ENGINES else ""
+        sys.exit(f"New audio is needed, but {why}. {WHAT_TO_DO[why].capitalize()}, then narrate again.{here} Nothing was narrated.")
     if unknown:
         print(couldnt_check(unknown, why), flush=True)
     (Path(voice_dir) / "made_by.json").write_text(json.dumps(now, indent=1))

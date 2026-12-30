@@ -395,7 +395,7 @@ def test_the_saved_voice_is_used_and_no_other(tmp_path, tools, style):
     assert [line["file"] for line in json.loads(timeline.read_text())] == [f"{line_key(text, PUBLISH)}.wav" for text in LINES]
 
 
-@pytest.mark.parametrize("options", [{"quality": "4k"}, {"fmt": "vertical"}, {"fmt": "landscape"}, {"remote": True}])
+@pytest.mark.parametrize("options", [{"quality": "4k"}, {"fmt": "vertical"}, {"fmt": "landscape"}])
 def test_a_voice_over_takes_no_options_for_pictures(tmp_path, tools, options, monkeypatch):
     monkeypatch.setattr(finishing, "narrate", lambda *args, **options: pytest.fail("narrated"))
     work = start(tmp_path, "voiceover")
@@ -408,12 +408,30 @@ def test_a_voice_over_takes_no_options_for_pictures(tmp_path, tools, options, mo
     assert everything(tmp_path) == before and tools.calls == [] and work.exists()
 
 
+def test_rendering_a_voice_over_refuses_the_worker(tmp_path, tools):
+    work = start(tmp_path, "voiceover")
+    result = render("topic", remote=True)
+    assert result.reason == "no_pictures" and "--remote can't be used" in result.message
+    assert tools.calls == [] and work.exists()
+
+
+def test_finish_with_the_worker_narrates_a_voice_over_there_and_puts_it_together_here(tmp_path, tools, narrator):
+    start(tmp_path, "voiceover", "talk")
+    start(tmp_path, "remotion", "film")
+    result = finish(["talk", "film"], remote=True)
+    assert result.ok, result.message
+    assert narrator.options.remote and [call[0] for call in narrator.calls] == ["talk", "film"]
+    assert [command[:2] for command in tools.calls] == [["compute.sh", "render"]] and tools.calls[0][2] == "film"
+    assert (tmp_path / "output/talk/voiceover.wav").exists() and (tmp_path / "output/film.mp4").exists()
+
+
+@pytest.mark.parametrize("style", ["remotion", "voiceover"])
 @pytest.mark.parametrize("kind", ["none", "local", "kaggle"])
-def test_remote_needs_a_worker_that_renders(tmp_path, tools, kind, monkeypatch):
+def test_remote_needs_a_worker_over_ssh(tmp_path, tools, kind, style, monkeypatch):
     monkeypatch.setattr(finishing, "narrate", lambda *args, **options: pytest.fail("narrated"))
     tools.worker = kind
-    start(tmp_path, "remotion")
-    for result in (render("topic", remote=True), finish(["topic", "other"], remote=True)):
+    start(tmp_path, style)
+    for result in (finish(["topic", "other"], remote=True), *([render("topic", remote=True)] if style == "remotion" else [])):
         assert result.reason == "no_remote_worker" and "GPU_HOST" in result.next
     assert tools.calls == []
 
@@ -509,6 +527,7 @@ class Narrator:
         self.repo, self.calls, self.bad, self.doubtful, self.error = repo, [], set(), set(), None
 
     def __call__(self, video, publish=False, fresh=False, **options):
+        self.options = options.pop("options")
         assert options == {"finishing": True, "keep_warnings": True}
         self.calls.append((video, publish, fresh))
         work = self.repo / ".work" / video
@@ -581,6 +600,8 @@ def test_the_command_to_try_again_keeps_the_options(tmp_path, narrator, name):
     ("options", "again"),
     [
         ({"quality": "4k"}, "explainer finish film --4k --keep, then explainer finish talk --keep"),
+        ({"quality": "4k", "remote": True}, "explainer finish film --4k --remote --keep, then explainer finish talk --remote --keep"),
+        ({"remote": True}, "explainer finish talk film --remote --keep"),
         ({}, "explainer finish talk film --keep"),
     ],
 )

@@ -139,7 +139,7 @@ To start from any folder, install the two skills, `make-explainer-video` and `re
 
 | Voice string | Engine | Runs on | Use for |
 |---|---|---|---|
-| `kokoro:af_heart` (the default) | Kokoro, with 54 ready-made voices (`af_heart`, `am_michael`, `bm_george`, …) | your laptop, CPU | any video |
+| `kokoro:af_heart` (the default) | Kokoro, with 54 ready-made voices (`af_heart`, `am_michael`, `bm_george`, …) | your laptop, CPU, or the GPU worker with `--remote` | any video |
 | `chatterbox:s02+s05` | Chatterbox, a clone of your voice from a few seconds of it | GPU worker | any video, also published or monetised |
 | `mine:ftv2-2400:s02+s05:tuned` | F5-TTS, trained on your recordings | GPU worker | **personal and non-commercial videos only** |
 
@@ -160,11 +160,11 @@ Every command has `--help`, and `--json` prints its result for a program to read
 | `explainer new <name> [--style manim\|remotion\|voiceover] [--vertical]` | starts a video. Without `--style`, it asks |
 | `explainer draft <name> [--lines 12-15] [--vertical\|--landscape] [--remote]` | makes a quick preview, of the whole video or only those lines. `--remote` draws it on the GPU worker, and `--live` opens Remotion's live preview instead |
 | `explainer sheet <name>` | makes pictures of the newest render or draft, to check the layout |
-| `explainer narrate <name> [--publish] [--fresh]` | speaks and checks new and changed lines. `--publish` uses your publish voice from now on, and `--fresh` makes every line again |
+| `explainer narrate <name> [--publish] [--fresh] [--remote]` | speaks and checks new and changed lines. `--publish` uses your publish voice from now on, `--fresh` makes every line again, and `--remote` does it on the GPU worker, also with Kokoro |
 | `explainer narrate <name> --names-only` | lists names that have no pronunciation yet, and narrates nothing |
-| `explainer redo <name> "<phrase>"` | gives the lines with a phrase a new take |
+| `explainer redo <name> "<phrase>" [--remote]` | gives the lines with a phrase a new take |
 | `explainer render <name> [--vertical\|--landscape] [--4k] [--remote] [--keep]` | makes the final result. `--remote` renders on the GPU worker, and `--keep` keeps the working files |
-| `explainer finish <name> [<name>…]` | narrates and renders one or more videos, with `--publish` and the options of `render` |
+| `explainer finish <name> [<name>…]` | narrates and renders one or more videos, with `--publish` and the options of `render`. `--remote` also narrates on the GPU worker |
 | `explainer setup [--check] [--gpu]` | gets this computer ready. `--check` only shows what is missing, and `--gpu` sets up the GPU worker instead |
 
 **Making your own voice**

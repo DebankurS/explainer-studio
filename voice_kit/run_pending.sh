@@ -3,7 +3,8 @@ set -euo pipefail
 
 PENDING="$(realpath "$1")"
 OUT="$(realpath -m "$2")"
-VK="$(cd "$(dirname "$0")" && pwd)"
+ATTEMPT="${3:-0}"
+VK="$(cd "${VOICE_KIT:-$(dirname "$0")}" && pwd)"
 export PATH="$HOME/.local/bin:$PATH"
 
 run_py() {
@@ -23,7 +24,7 @@ ENGINE="$(run_py "$VK" -c "import json,sys; print(json.load(open(sys.argv[1]))[0
 
 case "$ENGINE" in
   f5)         run_py "$VK" narrate.py "$PENDING" "$OUT" ;;
-  kokoro)     run_py "$VK" engines/kokoro_gen.py "$PENDING" "$OUT" ;;
+  kokoro)     run_py "$VK" engines/kokoro_gen.py "$PENDING" "$OUT" "$ATTEMPT" ;;
   chatterbox) run_py "$VK/engines/chatterbox" chatterbox_gen.py "$PENDING" "$OUT" ;;
   *)          echo "unknown engine: $ENGINE" >&2; exit 1 ;;
 esac
