@@ -113,7 +113,7 @@ STEPS = {
     "eval": ["eval", "v2", "100", "200"],
     "fetch": ["fetch", "v2"],
     "compare": ["compare", "duel", "chatterbox:s02+s05", "kokoro:af_heart"],
-    "render": ["render", "scene", "Scene", "vertical", "1080"],
+    "render": ["render", "scene", "vertical", "1080"],
     "scene": ["scene", "draft", "scene", "{root}/work/made", "Scene", "-ql", "-r", "480,854"],
     "remotion-draft": ["remotion-draft", "draft", "scene", "{root}/work/made", '--props={{"format":"vertical"}}', "--frames=1-2"],
 }
@@ -228,6 +228,10 @@ def run(folder, worker, case):
             (root / "voice_kit" / name).parent.mkdir(parents=True)
             (root / "voice_kit" / name).touch()
         (root / "voice_kit/train_mine_v 2.log").write_text("update=7\n")
+    if step == "render":
+        for name in ("package.json", "public/timeline.json"):
+            (root / ".work/scene" / name).parent.mkdir(exist_ok=True)
+            (root / ".work/scene" / name).touch()
     before = files(root)
     env = {
         "PATH": f"{root / 'bin'}:/usr/bin:/bin",
