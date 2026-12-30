@@ -114,6 +114,8 @@ STEPS = {
     "fetch": ["fetch", "v2"],
     "compare": ["compare", "duel", "chatterbox:s02+s05", "kokoro:af_heart"],
     "render": ["render", "scene", "Scene", "vertical", "1080"],
+    "scene": ["scene", "draft", "scene", "{root}/work/made", "Scene", "-ql", "-r", "480,854"],
+    "remotion-draft": ["remotion-draft", "draft", "scene", "{root}/work/made", '--props={{"format":"vertical"}}', "--frames=1-2"],
 }
 SETTINGS = {"VK_DEVICE": "cuda", "VK_REFS": "s01", "GPU_DIR": "~/kit", "GPU_IMAGE": "own:1"}
 WITH_SETTINGS = ("info", "setup", "narrate", "made-by", "train", "eval", "compare")
@@ -125,6 +127,15 @@ FAILURES = {
     "status": "nvidia-smi=9",
     "eval": "export_trained.py=5",
     "compare": "compare_voices.py=4",
+    "scene": "worker_queue.py --lane=1",
+    "remotion-draft": "worker_queue.py --lane=1",
+}
+SCENE_SETTINGS = {
+    "EXPLAINER_VOICE": "kokoro:af_heart",
+    "EXPLAINER_PUBLISH_VOICE": "chatterbox:s01",
+    "EXPLAINER_VIDEO_VOICE": "it's",
+    "EXPLAINER_DRAFT_LINES": "2-3",
+    "EXPLAINER_FINAL_RENDER": "1",
 }
 CASES = {
     **{step: (step, {}) for step in STEPS},
@@ -133,6 +144,8 @@ CASES = {
     "narrate, failing in the check": ("narrate", {"FAIL": "check_pending.sh=8"}),
     "setup, without a GPU": ("setup", {"FAIL": "nvidia-smi=9"}),
     "train, for 100 epochs": ("train", {}),
+    "scene, with settings": ("scene", SCENE_SETTINGS),
+    "scene, without a connection": ("scene", {"FAIL": "worker_queue.py --lane=255"}),
 }
 SPACED = {
     "setup": ["setup"],

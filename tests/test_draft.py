@@ -12,6 +12,7 @@ import soundfile as sf
 from explainer import app
 from explainer import draft as module
 from explainer import new as starting
+from explainer import render as rendering
 from explainer import video as shared
 from explainer.checks import record_check
 from explainer.draft import draft
@@ -393,6 +394,21 @@ def test_a_real_manim_draft_of_some_lines(manim, monkeypatch):
     assert "this video has 3 lines" in past.message
 
 
+@pytest.mark.parametrize(
+    ("kind", "why"), [("none", "no GPU worker is set up"), ("local", "is this computer"), ("kaggle", "only for training")]
+)
+def test_a_remote_draft_needs_a_worker_over_ssh(remotion, tool, monkeypatch, kind, why):
+    monkeypatch.setattr(rendering, "worker_kind", lambda: kind)
+    result = draft("topic", remote=True)
+    assert (result.reason, tool.calls) == ("no_remote_worker", []) and why in result.message
+    assert "draft on this computer, without --remote" in result.next
+
+
+def test_a_local_draft_shows_and_saves_no_timings(remotion, capsys):
+    assert draft("topic").ok
+    assert "timings" not in capsys.readouterr().out and not (remotion / "timings.jsonl").exists()
+
+
 def test_a_voice_over_has_nothing_to_draft(repo, tool):
     work = repo / ".work/topic"
     work.mkdir()
@@ -434,6 +450,7 @@ def test_a_tool_never_writes_to_standard_output(capfd):
         (["--lines", "12-15"], {"lines": (12, 15)}),
         (["--lines", "12", "--vertical"], {"lines": (12, 12), "fmt": "vertical"}),
         (["--landscape", "--live"], {"fmt": "landscape", "live": True}),
+        (["--remote", "--lines", "3"], {"lines": (3, 3), "remote": True}),
     ],
 )
 def test_the_options(monkeypatch, capsys, argv, wanted):
@@ -445,11 +462,19 @@ def test_the_options(monkeypatch, capsys, argv, wanted):
 
     monkeypatch.setattr(module, "draft", fake)
     assert app.main(["draft", "topic", *argv]) == 0
-    assert seen == {"video": "topic", "lines": None, "fmt": None, "live": False, **wanted}
+    assert seen == {"video": "topic", "lines": None, "fmt": None, "live": False, "remote": False, **wanted}
 
 
 @pytest.mark.parametrize(
-    "argv", [["--lines", "x"], ["--lines", "5-2"], ["--lines=-3"], ["--vertical", "--landscape"], ["--live", "--lines", "3"]]
+    "argv",
+    [
+        ["--lines", "x"],
+        ["--lines", "5-2"],
+        ["--lines=-3"],
+        ["--vertical", "--landscape"],
+        ["--live", "--lines", "3"],
+        ["--live", "--remote"],
+    ],
 )
 def test_options_that_make_no_sense(capsys, argv):
     assert app.main(["draft", "topic", *argv]) == 2

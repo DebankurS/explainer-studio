@@ -46,6 +46,7 @@ def draft_options(parser):
     parser.add_argument("--lines", type=line_numbers, metavar="12-15", help="draft only these narration lines, or one: --lines 12")
     shape_options(parser, "make this draft")
     parser.add_argument("--live", action="store_true", help="open the live preview instead (Remotion)")
+    parser.add_argument("--remote", action="store_true", help="draw it on the GPU worker")
 
 
 def run_draft(args):
@@ -53,7 +54,10 @@ def run_draft(args):
 
     if args.live and args.lines:
         raise WrongUsage(args.command, "--live opens the whole video, so it doesn't take --lines.", "explainer draft --help")
-    return draft(args.name or ask("Which video?", "<name>", args), lines=args.lines, fmt=args.format, live=args.live)
+    if args.live and args.remote:
+        raise WrongUsage(args.command, "--live opens on this computer, so it doesn't take --remote.", "explainer draft --help")
+    video = args.name or ask("Which video?", "<name>", args)
+    return draft(video, lines=args.lines, fmt=args.format, live=args.live, remote=args.remote)
 
 
 def use_settings():

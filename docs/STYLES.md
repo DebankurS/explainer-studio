@@ -114,15 +114,18 @@ A voice-over's text files are in its folder. A video's are next to it, with its 
 | `narrate`, `redo` | makes and checks the audio there, also with Kokoro. A Manim scene still runs here first, to collect its lines | `explainer setup --gpu`, once |
 | `render` | renders there and copies the mp4 back. It uses that machine's CPU, so it isn't always faster | the tools below |
 | `finish` | both | both |
+| `draft` | draws the draft there and copies it back, also with that machine's CPU | the tools below |
 
-If the machine is only set up for rendering, narrate here and then use `render --remote`. To render, it needs Python 3 for every style, and:
+If the machine is only set up for rendering, narrate here and then use `render --remote`. To render or draft, it needs Python 3 for every style, and:
 
 | Style | On Ubuntu 24.04 |
 |---|---|
 | Manim | `uv`, and `sudo apt install texlive-latex-extra texlive-fonts-recommended texlive-science dvisvgm libpango1.0-dev libcairo2-dev pkg-config` |
 | Remotion | Node.js 20.19 or later, and the libraries of its browser, which WSL2 often lacks: `sudo apt install libnss3 libdbus-1-3 libatk1.0-0t64 libatk-bridge2.0-0t64 libcups2t64 libgbm1 libasound2t64 libxrandr2 libxkbcommon0 libxfixes3 libxcomposite1 libxdamage1 libpango-1.0-0 libcairo2` |
 
-Each render uses a new folder in `~/explainer-render` there (`RENDER_DIR` in `config.env`), which is deleted afterwards.
+Each job uses a new folder in `~/explainer-render` there (`RENDER_DIR` in `config.env`), which is deleted afterwards.
+
+A remote draft needs no LaTeX, Node.js or Remotion packages on this computer. It ends up where a local draft would be, so `explainer sheet` finds it. `--live` always opens here.
 
 ## Adding a new style
 

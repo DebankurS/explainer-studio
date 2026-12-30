@@ -263,18 +263,26 @@ Manim matches glyphs to characters one to one, and can switch off `liga` but not
 - **`npm install` first prefers its cache** and tries online when that fails, because npm's cached list of versions can be too old.
 - **Nothing is narrated there.** Lines are checked here before anything is copied, and the voice settings are passed on so that a scene finds the same audio.
 
+`explainer draft <n> --remote` uses the same folder, checks and lane, with the sizes of a local draft. A Remotion track is still assembled here.
+
+- **`run_scene()` in `video.py` runs a Manim scene there** when it gets an `OnWorker`, which holds the name of the job, the command that does the same here, and the stopwatch. It returns the exit code, the scene's name and its lines, as it does without one. `timeline.json`, `chapters.json` and the mp4 end up where Manim would have put them here.
+- **Files are copied back after a failure too,** and only then does `compute.sh` fail with the scene's exit code, so a range past the end gives the same message as here.
+- **The scene's exit code also comes back as a file.** If it is missing or differs from the one of `compute.sh`, the worker failed and not the scene, and nothing here is replaced.
+- **`timeline.json` and `chapters.json` aren't sent,** so what comes back was written by that run. A draft of some lines writes neither.
+- **Files that come back get this computer's time,** because `sheet` picks the newest video.
+
 ### Stage timings
 
-Every narration and render ends with a line of timings and adds one JSON object to `.work/<n>/timings.jsonl`:
+Every narration, render and remote draft ends with a line of timings and adds one JSON object to `.work/<n>/timings.jsonl`:
 
 | Field | Meaning |
 |---|---|
-| `at`, `video`, `kind`, `status` | when, which video, `narrate` or `render`, and the exit code |
+| `at`, `video`, `kind`, `status` | when, which video, `narrate`, `render` or `draft`, and the exit code |
 | `engine`, `compute` | the voice engine, and where the GPU work ran; null when not used |
 | `attempts`, `total` | tries, and seconds in total |
 | `stages` | each with `stage`, `seconds`, `attempt`, and `lines` for a stage that works line by line |
 
-Kokoro on this computer reports `generate`, `transcribe`, `trim` and `verify`. A GPU worker reports `generate` and `check`, which covers the last three and the word times, and over SSH also `transfer`. A remote render reports `upload`, `render` and `download`. Both report `wait` when another job on the worker was before them. Shell scripts add their stages to the file named in `EXPLAINER_TIMINGS`.
+Kokoro on this computer reports `generate`, `transcribe`, `trim` and `verify`. A GPU worker reports `generate` and `check`, which covers the last three and the word times, and over SSH also `transfer`. A remote render reports `upload`, `render` and `download`. A remote draft reports `upload`, `prepare` (installing packages), `draw` and `download`. All report `wait` when another job on the worker was before them. Shell scripts add their stages to the file named in `EXPLAINER_TIMINGS`.
 
 ## Your own voice
 
@@ -352,9 +360,9 @@ The recorder writes the raw sound to disk while you speak, so a crash still leav
 
 ### Jobs wait their turn
 
-`scripts/worker_queue.py` runs each render and narration on the worker, also on a local one. `compute.sh` sends it along with every job, so it uses only Python's standard library and works on a worker that was never set up.
+`scripts/worker_queue.py` runs each render, draft and narration on the worker, also on a local one. `compute.sh` sends it along with every job, so it uses only Python's standard library and works on a worker that was never set up.
 
-- **Two lanes, one job at a time in each:** `cpu` for renders and narrations with Kokoro, `gpu` for narrations with a GPU voice. Setup, training, scoring and comparing don't queue yet.
+- **Two lanes, one job at a time in each:** `cpu` for renders, drafts and narrations with Kokoro, `gpu` for narrations with a GPU voice. Setup, training, scoring and comparing don't queue yet.
 - **Whisper checks Kokoro's lines on the GPU if 3 GB of its memory is free,** measured with `nvidia-smi` when the check starts, and on the CPU otherwise. The job stays in the `cpu` lane, so it never waits for training. On the CPU a line takes about 13 seconds instead of half a second.
 - **The queue is in `~/.cache/explainer-queue/`** on the worker. Its place can't be set, because computers with different settings share it. Older versions of this project don't know it, and run at once.
 - **A ticket is a numbered file that its job keeps locked,** so the ticket of a job that died is recognised and removed. Numbers come from a counter. Taking a number, locking the ticket and looking at the others happen under one mutex; otherwise a ticket could be seen before it is locked, removed as dead, and two jobs would run at once.

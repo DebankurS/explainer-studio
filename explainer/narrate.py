@@ -113,7 +113,7 @@ class Narration:
         options = options or Options()
         self.remote = options.remote
         if self.remote:
-            check_worker()
+            check_worker("narrate")
         self.voice = VOICE_PUBLISH if publish else saved_voice(self.work)
         self.voice_dir = self.work / "voice"
         self.pending = self.voice_dir / "pending.json"

@@ -126,7 +126,7 @@ def finish(videos, publish=False, fmt=None, quality="1080", remote=False, keep=F
         if voiceovers and options.for_pictures() and not mixed:
             raise no_pictures(voiceovers, options.for_pictures(), alone=len(videos) == 1)
         if options.remote:
-            check_worker()
+            check_worker("finish it")
     except Failed as error:
         return stopped("finish", videos[0] if len(videos) == 1 else None, error)
     results = []
