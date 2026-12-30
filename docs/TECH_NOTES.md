@@ -29,6 +29,7 @@ What someone changing the code needs and can't see in the code itself: file form
 | 13 | Move the result to `output/`, then delete `.work/<n>/` | `render.py` |
 
 - **Previews:** `draft.py` makes drafts, for Remotion with the track from `script.py`, and `sheet.py` makes the pictures of a draft or render.
+- **Watching results:** `play.py` is the server behind `explainer play`, and `player.html` its page.
 - **Used by most steps:** `config.py` (settings and paths), `video.py` (a video's folder and style), `result.py` (what a command returns), `timings.py`.
 - **Not part of this path:** `setup.py` and `shortcut.py` prepare the computer, and [your own voice](#your-own-voice) has its own files.
 
@@ -232,6 +233,16 @@ Recordings, cleaned recordings and clips are mono, 48 kHz, 24-bit WAV. Narration
 They are written before the working files are deleted, and if that fails, the render fails. Manim's times come from its own clock, which also places the audio. A remote render brings them back from the run that drew the video. A run at another frame rate can give other times, because waits are rounded down to whole frames.
 
 Titles are read when the video is finished, so renaming a chapter needs no new narration. If the lines changed since the narration, the subtitles keep what is spoken, and chapters are placed by the lines that still match.
+
+### The player
+
+`explainer play` is a small server on top of Python's `http.server`, and one page without any library.
+
+- **Byte ranges:** `http.server` ignores them, and without them Chrome can't seek and Safari doesn't play. `play.py` answers one range with `206`, and a range outside the file with `416`. Anything else, such as several ranges, gets the whole file, which HTTP allows.
+- **Only listed files are served.** Each request reads `output/` again and looks its address up in that list, so an address is never used as a path. A link that leads out of `output/` isn't listed.
+- **Only this computer:** it listens on `127.0.0.1`, on a free port. A request with another `Host` is refused, because a website can point its own name at `127.0.0.1` to read what is there.
+- **An address holds the time the file was changed,** so a video that is rendered again while someone watches gives an error that asks to reload, not a mix of both files.
+- **Subtitles** are converted from `.srt` to WebVTT for each request, with `&`, `<` and `>` escaped, because WebVTT would read them as markup.
 
 ## Rendering
 

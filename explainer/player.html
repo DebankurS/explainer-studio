@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>explainer-studio</title>
+<link rel="icon" href="data:,">
+<style>
+  :root {
+    color-scheme: dark;
+    --ground: #0b0b0f;
+    --raised: #17171d;
+    --line: #2b2b34;
+    --text: #f2f1ec;
+    --quiet: #a5a4a0;
+    --teal: #5cd0b3;
+    --yellow: #f7d96f;
+    --coral: #ff6b5c;
+    --serif: Palatino, "Palatino Linotype", "TeX Gyre Pagella", "Book Antiqua", Georgia, serif;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    display: grid;
+    grid-template-columns: 17rem minmax(0, 1fr);
+    background: var(--ground);
+    color: var(--text);
+    font: 1rem/1.45 system-ui, sans-serif;
+  }
+  aside {
+    position: sticky;
+    top: 0;
+    height: 100vh;
+    overflow-y: auto;
+    padding: 1.5rem 0.75rem;
+    border-right: 1px solid var(--line);
+  }
+  .brand { margin: 0 0 1.25rem; padding: 0 0.75rem; font: 1.35rem/1.2 var(--serif); }
+  ul, ol { list-style: none; margin: 0; padding: 0; }
+  aside a {
+    display: block;
+    padding: 0.45rem 0.75rem;
+    border-radius: 6px;
+    color: var(--quiet);
+    text-decoration: none;
+    overflow-wrap: anywhere;
+  }
+  aside a:hover { background: var(--raised); color: var(--text); }
+  aside a[aria-current] { background: var(--raised); color: var(--teal); }
+  .kind { display: block; font-size: 0.8rem; color: var(--quiet); }
+  main { width: 100%; max-width: 76rem; margin: 0 auto; padding: 1.5rem 2rem 3rem; }
+  video { display: block; width: 100%; aspect-ratio: 16 / 9; max-height: 74vh; background: #000; border-radius: 8px; }
+  video.sound { aspect-ratio: auto; height: 12rem; background: var(--raised); }
+  header { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem 1.5rem; margin: 1.1rem 0 1.5rem; }
+  h1 { flex: 1 1 16rem; margin: 0; font: 1.8rem/1.2 var(--serif); overflow-wrap: anywhere; }
+  h2 { margin: 0 0 0.5rem; font: 1.2rem/1.3 var(--serif); }
+  select, button { font: inherit; color: inherit; }
+  select { padding: 0.4rem 0.6rem; background: var(--raised); border: 1px solid var(--line); border-radius: 6px; }
+  #chapters button {
+    display: grid;
+    grid-template-columns: 4.5rem 1fr;
+    width: 100%;
+    padding: 0.5rem 0.75rem;
+    border: 0;
+    border-radius: 6px;
+    background: none;
+    text-align: left;
+    cursor: pointer;
+  }
+  #chapters button:hover { background: var(--raised); }
+  #chapters time { color: var(--quiet); font-variant-numeric: tabular-nums; }
+  #chapters [aria-current] { background: var(--raised); }
+  #chapters [aria-current] time { color: var(--yellow); }
+  #problem { margin: 0 0 1rem; padding: 0.75rem 1rem; border: 1px solid var(--coral); border-radius: 6px; }
+  :focus-visible { outline: 2px solid var(--teal); outline-offset: 2px; }
+  @media (max-width: 50rem) {
+    body { display: flex; flex-direction: column; }
+    main { padding: 1rem; }
+    aside { order: 2; position: static; height: auto; border-right: 0; border-top: 1px solid var(--line); }
+  }
+</style>
+</head>
+<body>
+<aside>
+  <p class="brand">explainer-studio</p>
+  <nav id="list" aria-label="Finished videos"></nav>
+</aside>
+<main>
+  <p id="problem" role="alert" hidden></p>
+  <div id="stage" hidden>
+    <video id="video" controls playsinline preload="metadata"></video>
+    <header>
+      <h1 id="title"></h1>
+      <label id="versions">Version <select id="version"></select></label>
+    </header>
+    <section id="chapters" aria-labelledby="chapters-title">
+      <h2 id="chapters-title">Chapters</h2>
+      <ol></ol>
+    </section>
+  </div>
+</main>
+<script>
+"use strict";
+const find = (selector) => document.querySelector(selector);
+const make = (tag, text = "", settings = {}) => Object.assign(document.createElement(tag), { textContent: text }, settings);
+const video = find("#video");
+let entries = [];
+let current = null;
+let version = null;
+let startAt = null;
+let subtitles = false;
+
+function complain(text) {
+  find("#problem").textContent = text;
+  find("#problem").hidden = !text;
+}
+
+function goTo(seconds) {
+  if (video.readyState) video.currentTime = seconds;
+  else startAt = seconds;
+}
+
+function setSubtitles() {
+  for (const track of video.textTracks) track.mode = subtitles ? "showing" : "disabled";
+}
+
+function markChapter() {
+  const buttons = [...document.querySelectorAll("#chapters button")];
+  const now = version.chapters.findLastIndex((chapter) => chapter.start <= video.currentTime);
+  buttons.forEach((button, number) => {
+    if (number === now) button.setAttribute("aria-current", "true");
+    else button.removeAttribute("aria-current");
+  });
+}
+
+function showChapters() {
+  find("#chapters").hidden = !version.chapters.length;
+  find("#chapters ol").replaceChildren(...version.chapters.map((chapter) => {
+    const button = make("button", "", { type: "button", onclick: () => goTo(chapter.start) });
+    button.append(make("time", chapter.time), make("span", chapter.title));
+    const item = make("li");
+    item.append(button);
+    return item;
+  }));
+}
+
+function load(next) {
+  version = next;
+  complain("");
+  video.replaceChildren();
+  video.src = version.media;
+  if (version.subtitles) {
+    video.append(make("track", "", { kind: "subtitles", label: "Subtitles", srclang: "en", src: version.subtitles }));
+    setSubtitles();
+  }
+  showChapters();
+  markChapter();
+}
+
+function open(entry) {
+  current = entry;
+  startAt = null;
+  document.title = `${entry.name} · explainer-studio`;
+  find("#title").textContent = entry.name;
+  find("#stage").hidden = false;
+  find("#versions").hidden = entry.versions.length < 2;
+  find("#version").replaceChildren(...entry.versions.map((one, number) => make("option", one.label, { value: number })));
+  video.className = entry.voiceover ? "sound" : "";
+  for (const link of document.querySelectorAll("#list a")) {
+    if (link.hash === `#${entry.id}`) link.setAttribute("aria-current", "page");
+    else link.removeAttribute("aria-current");
+  }
+  load(entry.versions[0]);
+}
+
+function follow() {
+  const wanted = location.hash.slice(1);
+  const entry = wanted ? entries.find((one) => one.id === wanted) : entries[0];
+  if (entry && entry !== current) open(entry);
+  if (!entry) complain(wanted ? "That video isn't in output/ any more. Choose another one." : "There are no finished videos in output/.");
+}
+
+function showList() {
+  const list = make("ul");
+  for (const entry of entries) {
+    const link = make("a", entry.name, { href: `#${entry.id}` });
+    if (entry.voiceover) link.append(make("span", "voice-over", { className: "kind" }));
+    const item = make("li");
+    item.append(link);
+    list.append(item);
+  }
+  find("#list").replaceChildren(list);
+}
+
+find("#version").addEventListener("change", (event) => {
+  const [seconds, playing] = [video.readyState ? video.currentTime : startAt, !video.paused];
+  load(current.versions[event.target.value]);
+  startAt = seconds;
+  if (playing) video.play().catch(() => {});
+});
+video.addEventListener("loadedmetadata", () => {
+  setSubtitles();
+  if (startAt !== null) video.currentTime = startAt;
+  startAt = null;
+});
+video.textTracks.addEventListener("change", () => {
+  if (video.readyState && video.textTracks.length) subtitles = [...video.textTracks].some((track) => track.mode === "showing");
+});
+video.addEventListener("timeupdate", markChapter);
+video.addEventListener("seeking", markChapter);
+video.addEventListener("error", () => {
+  complain("This video can't be played. If it was made again or moved, reload the page. If that doesn't help, check that explainer play is still running.");
+});
+addEventListener("hashchange", follow);
+fetch("/list").then((answer) => answer.json()).then((found) => {
+  entries = found;
+  showList();
+  follow();
+}).catch(() => complain("The list of videos can't be read. Check that explainer play is still running, then reload the page."));
+</script>
+</body>
+</html>

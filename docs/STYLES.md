@@ -88,6 +88,15 @@ A voice-over's text files are in its folder. A video's are next to it, with its 
 - **The transcript** has each chapter's title followed by its lines, in normal spelling.
 - **Subtitles** have one cue for each narration line.
 
+## Watching finished videos
+
+`explainer play` opens a page in your browser with every video and voice-over directly in `output/`. `explainer play my_topic` opens that one first. It prints the address too, in case the browser doesn't open. Press Ctrl+C to stop it.
+
+- **Chapters and subtitles** come from the text files next to a video. Click a chapter to jump to it. Subtitles are off until you switch them on in the video's controls. A video without these files just plays.
+- **Shapes and sizes** of one video are one entry, with a choice of version.
+- **New results** appear when you reload the page.
+- **It only reads:** nothing in `output/` changes, and no other computer can open the page.
+
 ## Vertical and 4K
 
 `explainer new my_topic --vertical` starts a video for a phone held upright, and saves that shape with it. `--vertical` or `--landscape` on `draft`, `render` and `finish` gives the other shape once. Every video is 30 fps.

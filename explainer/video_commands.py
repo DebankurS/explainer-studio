@@ -210,6 +210,16 @@ def run_setup(args):
     return setup(check=args.check, training=args.training, models_only=args.models_only)
 
 
+def play_options(parser):
+    parser.add_argument("name", nargs="?", metavar="<name>", help="the video to open first; without it, the first one")
+
+
+def run_play(args):
+    from explainer.play import play
+
+    return play(args.name)
+
+
 EVERYDAY = {
     "new": Command("start a video", new_options, run_new),
     "draft": Command("make a quick preview", draft_options, run_draft),
@@ -220,5 +230,6 @@ OTHERS = {
     "redo": Command("give the lines with a phrase a new take", redo_options, run_redo, example=' gradient_descent "rate"'),
     "render": Command("make the final result", render_options, run_render),
     "sheet": Command("make pictures of the newest render or draft, to check the layout", sheet_options, run_sheet),
+    "play": Command("watch finished videos in the browser", play_options, run_play),
     "setup": Command("get this computer ready to make videos", setup_options, run_setup, example=""),
 }
