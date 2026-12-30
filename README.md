@@ -158,7 +158,7 @@ Every command has `--help`, and `--json` prints its result for a program to read
 | Command | What it does |
 |---|---|
 | `explainer new <name> [--style manim\|remotion\|voiceover] [--vertical]` | starts a video. Without `--style`, it asks |
-| `explainer draft <name> [--lines 12-15] [--vertical\|--landscape]` | makes a quick preview, of the whole video or only those lines. `--live` opens Remotion's live preview instead |
+| `explainer draft <name> [--lines 12-15] [--vertical\|--landscape] [--remote]` | makes a quick preview, of the whole video or only those lines. `--remote` draws it on the GPU worker, and `--live` opens Remotion's live preview instead |
 | `explainer sheet <name>` | makes pictures of the newest render or draft, to check the layout |
 | `explainer narrate <name> [--publish] [--fresh]` | speaks and checks new and changed lines. `--publish` uses your publish voice from now on, and `--fresh` makes every line again |
 | `explainer narrate <name> --names-only` | lists names that have no pronunciation yet, and narrates nothing |

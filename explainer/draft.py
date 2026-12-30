@@ -1,9 +1,23 @@
+from contextlib import contextmanager, nullcontext
+
+from explainer import config
 from explainer.config import ROOT
 from explainer.formats import format_args, saved_format
 from explainer.ranges import DRAFT_LINES, frame_range, past_the_end
+from explainer.render import check_worker
 from explainer.result import Failed, Result, stopped
 from explainer.script import draft_track
-from explainer.video import open_video, remotion_project, remotion_tool, run_scene, run_tool, unlisted_names
+from explainer.timings import Stopwatch
+from explainer.video import (
+    OnWorker,
+    open_video,
+    remotion_project,
+    remotion_tool,
+    run_on_worker,
+    run_scene,
+    run_tool,
+    unlisted_names,
+)
 from explainer.voice import PRONUNCIATIONS_FILE, VOICE_MINE, VOICE_PUBLISH, saved_voice
 
 VOICES = (VOICE_MINE, VOICE_PUBLISH)
@@ -32,8 +46,8 @@ def notes(timeline):
     return said, names
 
 
-def draft_remotion(video, work, lines, fmt, live):
-    remotion = remotion_tool()
+def draft_remotion(video, work, lines, fmt, live, worker):
+    remotion = [] if worker else remotion_tool()
     script, public = work / "script.md", work / "public"
     timeline = draft_track(script, VOICES, work / "voice", public, saved_voice(work)) if script.is_file() else []
     if not timeline:
@@ -59,23 +73,37 @@ def draft_remotion(video, work, lines, fmt, live):
     mp4 = work / "draft.mp4"
     frames = ["--frames={}-{}".format(*frame_range(timeline, *lines))] if lines else []
     small = ["--scale=0.25", "--jpeg-quality=60", "--log=error"]
+    if worker:
+        return run_on_worker(video, work, worker, "remotion-draft", props, *frames, *small)[0], mp4, drafted, shape
     code = run_tool([*remotion, "render", entry, "Video", str(mp4), *project, props, *frames, *small], cwd=ROOT)
     return code, mp4, drafted, shape
 
 
-def draft_manim(video, work, lines, fmt):
+def draft_manim(video, work, lines, fmt, worker):
     shape = fmt or saved_format(work)
     sizes = format_args(video, shape)
     drafted_lines = "{}-{}".format(*lines) if lines else ""
     options = ["-ql", "-r", sizes["draft_size"], "--disable_caching"]
-    code, scene, timeline = run_scene(video, work, options, {DRAFT_LINES: drafted_lines})
+    code, scene, timeline = run_scene(video, work, options, {DRAFT_LINES: drafted_lines}, worker)
     if timeline is None:
         return code or 1, None, [], shape
     drafted = chosen(timeline, lines)
     return code, work / "media/videos" / video / sizes["draft_media"] / f"{scene}.mp4", drafted, shape
 
 
-def make_draft(video, lines, fmt, live):
+@contextmanager
+def on_worker(video, lines, fmt):
+    check_worker("draft")
+    typed = [*(["--lines {}-{}".format(*lines)] if lines else []), *([f"--{fmt}"] if fmt else [])]
+    watch, status = Stopwatch(), 1
+    try:
+        yield OnWorker("draft", " ".join([f"explainer draft {video}", *typed]), watch)
+        status = 0
+    finally:
+        watch.finish(config.WORK, video, status, "", "ssh", "draft")
+
+
+def make_draft(video, lines, fmt, live, remote):
     work, style = open_video(video)
     remotion = style == "remotion"
     if style == "voiceover":
@@ -83,11 +111,15 @@ def make_draft(video, lines, fmt, live):
         raise Failed("nothing_to_draft", message, f"explainer finish {video}")
     if live and not remotion:
         raise Failed("no_live_preview", "Only Remotion videos have a live preview, and this is a Manim video.", f"explainer draft {video}")
-    code, mp4, timeline, shape = draft_remotion(video, work, lines, fmt, live) if remotion else draft_manim(video, work, lines, fmt)
-    if code or (mp4 and not mp4.is_file()):
-        tool = "Remotion" if remotion else "Manim"
-        fix = "correct what the error above names, then run the command again"
-        raise Failed("draft_failed", f"{tool} couldn't {'open' if live else 'draft'} {video}. Its error is above.", fix)
+    with on_worker(video, lines, fmt) if remote else nullcontext() as worker:
+        if remotion:
+            code, mp4, timeline, shape = draft_remotion(video, work, lines, fmt, live, worker)
+        else:
+            code, mp4, timeline, shape = draft_manim(video, work, lines, fmt, worker)
+        if code or (mp4 and not mp4.is_file()):
+            tool = "Remotion" if remotion else "Manim"
+            fix = "correct what the error above names, then run the command again"
+            raise Failed("draft_failed", f"{tool} couldn't {'open' if live else 'draft'} {video}. Its error is above.", fix)
     if live:
         return Result(True, "draft", video, message=f"Closed the live preview of {video}.", next=f"explainer draft {video}")
     said, names = notes(timeline)
@@ -101,8 +133,8 @@ def make_draft(video, lines, fmt, live):
     return Result(True, "draft", video, message=message, problems=names, files=[str(mp4)], next=f"explainer sheet {video}")
 
 
-def draft(video, lines=None, fmt=None, live=False):
+def draft(video, lines=None, fmt=None, live=False, remote=False):
     try:
-        return make_draft(video, lines, fmt, live)
+        return make_draft(video, lines, fmt, live, remote)
     except Failed as error:
         return stopped("draft", video, error)

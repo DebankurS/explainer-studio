@@ -261,18 +261,26 @@ Manim matches glyphs to characters one to one, and can switch off `liga` but not
 - **`npm install` first prefers its cache** and tries online when that fails, because npm's cached list of versions can be too old.
 - **Nothing is narrated there.** Lines are checked here before anything is copied, and the voice settings are passed on so that a scene finds the same audio.
 
+`explainer draft <n> --remote` uses the same folder, checks and lane, with the sizes of a local draft. A Remotion track is still assembled here.
+
+- **`run_scene()` in `video.py` runs a Manim scene there** when it gets an `OnWorker`, which holds the name of the job, the command that does the same here, and the stopwatch. It returns the exit code, the scene's name and its lines, as it does without one. `timeline.json`, `chapters.json` and the mp4 end up where Manim would have put them here.
+- **Files are copied back after a failure too,** and only then does `compute.sh` fail with the scene's exit code, so a range past the end gives the same message as here.
+- **The scene's exit code also comes back as a file.** If it is missing or differs from the one of `compute.sh`, the worker failed and not the scene, and nothing here is replaced.
+- **`timeline.json` and `chapters.json` aren't sent,** so what comes back was written by that run. A draft of some lines writes neither.
+- **Files that come back get this computer's time,** because `sheet` picks the newest video.
+
 ### Stage timings
 
-Every narration and render ends with a line of timings and adds one JSON object to `.work/<n>/timings.jsonl`:
+Every narration, render and remote draft ends with a line of timings and adds one JSON object to `.work/<n>/timings.jsonl`:
 
 | Field | Meaning |
 |---|---|
-| `at`, `video`, `kind`, `status` | when, which video, `narrate` or `render`, and the exit code |
+| `at`, `video`, `kind`, `status` | when, which video, `narrate`, `render` or `draft`, and the exit code |
 | `engine`, `compute` | the voice engine, and where the GPU work ran; null when not used |
 | `attempts`, `total` | tries, and seconds in total |
 | `stages` | each with `stage`, `seconds`, `attempt`, and `lines` for a stage that works line by line |
 
-Kokoro reports `generate`, `transcribe`, `trim` and `verify`. A GPU worker reports `generate` and `check`, which covers the last three and the word times, and over SSH also `transfer`. A remote render reports `upload`, `render` and `download`. Both report `wait` when another job on the worker was before them. Shell scripts add their stages to the file named in `EXPLAINER_TIMINGS`.
+Kokoro reports `generate`, `transcribe`, `trim` and `verify`. A GPU worker reports `generate` and `check`, which covers the last three and the word times, and over SSH also `transfer`. A remote render reports `upload`, `render` and `download`. A remote draft reports `upload`, `prepare` (installing packages), `draw` and `download`. All report `wait` when another job on the worker was before them. Shell scripts add their stages to the file named in `EXPLAINER_TIMINGS`.
 
 ## Your own voice
 
@@ -350,9 +358,9 @@ The recorder writes the raw sound to disk while you speak, so a crash still leav
 
 ### Jobs wait their turn
 
-`scripts/worker_queue.py` runs each render, narration, training, scoring, comparison and setup on the worker, also on a local one. `compute.sh` sends it along with every job, so it uses only Python's standard library and works on a worker that was never set up.
+`scripts/worker_queue.py` runs each render, draft, narration, training, scoring, comparison and setup on the worker, also on a local one. `compute.sh` sends it along with every job, so it uses only Python's standard library and works on a worker that was never set up.
 
-- **Two lanes, one job at a time in each:** `cpu` for renders, `gpu` for narrations with a GPU voice, training, scoring and comparing. `info`, `made-by`, `status`, `versions` and copying results back never wait.
+- **Two lanes, one job at a time in each:** `cpu` for renders and drafts, `gpu` for narrations with a GPU voice, training, scoring and comparing. `info`, `made-by`, `status`, `versions` and copying results back never wait.
 - **Setup takes both lanes,** because it replaces files that any job may be using. It waits for `cpu` first and keeps it while it waits for `gpu`. Nothing else takes two lanes, so jobs can't wait for each other in a circle. Behind a long training, renders therefore wait for the setup too. This computer copies the files once the job has started on the worker, which waits for them and then installs.
 - **`explainer voice train` queues twice,** once for setup and once for training. Setup has given up its lanes by then, so the two can't block each other.
 - **Training outlives its runner** (`--background`). Once it has started, the runner leaves its processes and its ticket alone. Without Docker, the training inherits the lock; with Docker, a `docker wait` that goes on in the background holds it. The ticket ends with the last process that holds it, or with the container, and the next job removes the file. A client that is lost during the preparation still stops everything.
