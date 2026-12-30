@@ -30,7 +30,7 @@ It needs about 16 GB of GPU memory for training, and `python3`, `uv`, `rsync`, `
 explainer setup --gpu
 ```
 
-It installs the voice engines and Whisper, and checks the GPU. Over SSH, it also **replaces the voice clips on the worker with the ones on this computer.** If it finds no GPU, a warning says so: narration is then very slow, and training refuses to start. `VK_DEVICE` (`cuda`, `mps` or `cpu`) in `config.env` overrides its choice.
+It installs the voice engines and Whisper, and checks the GPU. Over SSH, it also **replaces the voice clips on the worker with the ones on this computer.** If it finds no GPU, a warning says so: narration is then very slow, and training refuses to start. `VK_DEVICE` (`cuda`, `mps` or `cpu`) in `config.env` overrides its choice. Setup waits until nothing else runs on the worker, and later jobs wait for it.
 
 **With Docker** (optional), set `GPU_RUNTIME=docker` to run the voice engines, training and scoring in a container instead. It needs the NVIDIA Container Toolkit on Linux, or Docker Desktop with WSL2 on Windows, which is free for personal use, education and small businesses, and paid for larger companies. On a Mac, Docker can't use the GPU. To stop a training run, use `docker stop explainer_train_mine_<version>`.
 
@@ -97,7 +97,7 @@ explainer voice train v2
 explainer voice status v2
 ```
 
-The first copies the clips to the worker and starts training in the background: 300 epochs, or as many as you give with `--epochs`. On a recent 16 GB GPU, 5 minutes of clips take about 30 minutes. It has ended when `status` shows an idle GPU.
+The first copies the clips to the worker and starts training in the background: 300 epochs, or as many as you give with `--epochs`. On a recent 16 GB GPU, 5 minutes of clips take about 30 minutes. It has ended when `status` shows an idle GPU. Training waits for the jobs before it, and narrations, scoring and setup started later wait until it has ended. While a setup waits, renders on the worker wait too.
 
 Each version has its own folder on the worker, `ckpts/mine_v2/`, with a checkpoint every 300 updates. `run-<time>.json` there records what it was trained with. It contains what you said, so keep it as private as the clips.
 

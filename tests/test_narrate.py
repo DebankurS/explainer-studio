@@ -529,7 +529,7 @@ def test_a_new_kokoro_model_makes_every_line_again(project):
 def test_a_changed_clip_asks_for_a_deploy_and_then_makes_the_lines_again(project):
     project.write("The first line.", "This one is flaky.")
     assert project.narrate().returncode == 0
-    assert len(project.logged("asked")) == 1
+    assert len(project.logged("asked")) == 3
     write_clip(project.repo / "voice_kit", "s02", b"another sound")
     stopped = project.narrate()
     assert stopped.returncode == 1 and "the reference clip s02" in stopped.shown and "explainer setup --gpu" in stopped.shown

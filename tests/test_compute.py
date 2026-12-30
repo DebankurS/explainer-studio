@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from test_narrate import until
 
 ROOT = Path(__file__).resolve().parents[1]
 REFERENCE = ROOT / "tests" / "compute_commands.txt"
@@ -18,7 +19,7 @@ import os, shlex, sys
 from pathlib import Path
 
 name, args, root = Path(sys.argv[0]).name, sys.argv[1:], Path(os.environ["ROOT"])
-if name == "bash" and args[0] != "-s":
+if name == "bash" and not args[0].endswith("/setup.sh"):
     os.execv(os.environ["REAL_BASH"], ["bash", *args])
 if name == "uname":
     sys.exit(print("Linux"))
@@ -41,9 +42,13 @@ def fail_if_asked():
 
 
 def read_input():
-    if name == "python3" or "worker_queue.py --lane" in args[-1]:
+    if name == "python3":
         return
-    if name in ("ssh", "bash") or "made_by.py" in args:
+    if name == "ssh" and "worker_queue.py --lane" in args[-1]:
+        return print("QUEUE started", flush=True)
+    if name == "bash":
+        return log(f"  < a script that ends with: {Path(args[0]).read_text().splitlines()[-1]}")
+    if name == "ssh" or "made_by.py" in args:
         lines = [] if sys.stdin.isatty() else sys.stdin.read().splitlines()
         if lines:
             log("  < " + (lines[0] if len(lines) == 1 else f"a script that ends with: {lines[-1]}"))
@@ -116,7 +121,7 @@ STEPS = {
 SETTINGS = {"VK_DEVICE": "cuda", "VK_REFS": "s01", "GPU_DIR": "~/kit", "GPU_IMAGE": "own:1"}
 WITH_SETTINGS = ("info", "setup", "narrate", "made-by", "train", "eval", "compare")
 FAILURES = {
-    "setup": "bash -s=6",
+    "setup": "/setup.sh =6",
     "narrate": "run_pending.sh=7",
     "made-by": "made_by.py=3",
     "train": "train.sh=9",
@@ -192,6 +197,7 @@ def make_repo(root):
         (root / name).touch()
     (root / "work").mkdir()
     (root / "work/batch.json").write_text('[{"key": "a"}]\n')
+    (root / "work/made_by.json").write_text('{"chatterbox:s02": {}}\n')
 
 
 def files(root):
@@ -236,6 +242,8 @@ def run(folder, worker, case):
         stderr=subprocess.STDOUT,
         text=True,
     )
+    if worker == "local-docker" and step == "train" and not done.returncode:
+        assert until(lambda: "docker wait" in (folder / "log").read_text())
     after = files(root)
     timings = (folder / "timings").read_text().splitlines() if (folder / "timings").exists() else []
     stages = [" ".join(filter(None, (line.split("\t")[0], line.split("\t")[2]))) for line in timings]

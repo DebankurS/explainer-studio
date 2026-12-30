@@ -253,6 +253,92 @@ def test_a_job_counts_as_running_while_its_container_runs(worker):
     assert ended(second) == 0
 
 
+TRAINING = "sleep 60 > /dev/null 2>&1 & echo $! > training"
+
+
+def start_training(worker, command=TRAINING, **options):
+    training = worker.start(command, what="training of v2", lane="gpu", options=["--background", *options.pop("options", [])])
+    assert ended(training) == 0, training.said()
+    return training
+
+
+def test_what_a_background_job_leaves_running_keeps_its_place_until_it_ends(worker):
+    start_training(worker)
+    [pid] = worker.written("training")
+    narration = worker.waiting("echo spoken", what="narration of demo", lane="gpu")
+    assert "1 job ahead (training of v2, running for less than a minute)" in narration.said()
+    time.sleep(1.5)
+    assert alive(pid) and narration.poll() is None
+    os.kill(int(pid), signal.SIGKILL)
+    assert ended(narration) == 0 and worker.tickets("gpu") == []
+
+
+def test_a_background_job_that_fails_leaves_nothing_running_and_gives_up_its_place(worker):
+    failed = worker.start("sleep 60 & echo $! > left; exit 3", lane="gpu", options=["--background"])
+    assert ended(failed) == 3 and gone(worker.written("left"))
+    assert ended(worker.start("true", lane="gpu")) == 0
+
+
+@pytest.mark.parametrize("who", ["the client", "the runner", "its other half"])
+def test_a_background_job_that_loses_its_runner_before_it_has_started_is_stopped(worker, who):
+    job = worker.running(lane="gpu", options=["--background"])
+    pids = worker.written("job")
+    if who == "the client":
+        job.stdin.close()
+    else:
+        os.kill(job.pid if who == "the runner" else other_half(job), signal.SIGKILL)
+    assert ended(job) != 0 and gone(pids)
+    assert ended(worker.start("true", lane="gpu")) == 0
+
+
+def test_a_background_container_keeps_its_place_and_is_never_killed_by_the_queue(worker):
+    program(worker.home / "bin/docker", DOCKER)
+    container = worker.home / "container"
+    options = {"options": ["--container", "explainer_train_mine_v2"]}
+    start_training(worker, "touch container", **options)
+    again = worker.waiting("true", what="training of v2", lane="gpu", options=["--background", *options["options"]])
+    again.stdin.close()
+    assert ended(again) != 0 and container.exists()
+    narration = worker.waiting("true", lane="gpu")
+    assert "1 job ahead (training of v2" in narration.said()
+    container.unlink()
+    assert ended(narration) == 0
+
+
+def test_a_job_in_both_lanes_waits_for_each_and_holds_both(worker):
+    render, narration = worker.running("render", lane="cpu"), worker.running("narration", lane="gpu")
+    setup = worker.waiting("touch installed; while [ ! -e go ]; do sleep 0.1; done", what="setup of the worker", lane="cpu,gpu")
+    assert len(worker.tickets("gpu")) == 1
+    render.stdin.close()
+    assert until(lambda: len(worker.tickets("gpu")) == 2)
+    assert not (worker.home / "installed").exists()
+    later_render = worker.waiting("true", lane="cpu")
+    narration.stdin.close()
+    assert until((worker.home / "installed").exists)
+    later_narration = worker.waiting("true", lane="gpu")
+    assert all("1 job ahead (setup of the worker" in job.said() for job in (later_render, later_narration))
+    (worker.home / "go").touch()
+    assert [ended(job) for job in (setup, later_render, later_narration)] == [0, 0, 0]
+    assert worker.tickets("cpu") == worker.tickets("gpu") == []
+
+
+def test_jobs_in_both_lanes_never_block_each_other(worker):
+    jobs = [worker.start("sleep 0.2", lane=lane) for lane in ("cpu,gpu", "gpu", "cpu,gpu", "cpu", "cpu,gpu", "gpu")]
+    assert [ended(job) for job in jobs] == [0] * len(jobs)
+
+
+@pytest.mark.parametrize("who", ["the client", "the runner", "its other half"])
+def test_a_killed_job_in_both_lanes_frees_both(worker, who):
+    setup = worker.running(lane="cpu,gpu")
+    pids = worker.written("job")
+    if who == "the client":
+        setup.stdin.close()
+    else:
+        os.kill(setup.pid if who == "the runner" else other_half(setup), signal.SIGKILL)
+    assert ended(setup) != 0 and gone(pids)
+    assert ended(worker.start("true", lane="cpu")) == ended(worker.start("true", lane="gpu")) == 0
+
+
 def test_the_queue_runs_on_the_python_of_an_older_worker():
     source = QUEUE.read_text()
     ast.parse(source, feature_version=(3, 8))

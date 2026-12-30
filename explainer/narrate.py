@@ -35,6 +35,7 @@ from explainer.words import ensure_words, load_words, parse_text, whisper_availa
 from explainer.worker import KIT, ProgressBars, chosen_worker, compute, last_line, stream, worker_kind
 
 ON_WINDOWS = os.name == "nt"
+ENGINE_CHANGED = 75
 
 
 def add_words(voice_dir):
@@ -91,6 +92,12 @@ def quiet_step(script, *words):
 
 def gpu_step(verb, *words, env):
     code, said, last = compute(verb, *words, env=env)
+    if code == ENGINE_CHANGED:
+        message = (
+            "The GPU machine's voice engine or voice was changed while this narration waited for its turn."
+            " It stopped before making new audio. Lines that were already done are kept."
+        )
+        raise Failed("engine_changed", message, f"explainer narrate {words[0]}", [{"problem": last}])
     if code:
         raise Failed("not_narrated", "The GPU machine couldn't make the audio. The reason is above.", TRY_AGAIN, [{"problem": last}])
     return said

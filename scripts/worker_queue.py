@@ -68,25 +68,32 @@ def is_live(path):
             fcntl.flock(ticket, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             return True
-    return container_runs(read_json(path).get("container"))
+    about = read_json(path)
+    return bool(about.get("started")) and container_runs(about.get("container"))
 
 
 class Ticket:
     def __init__(self, lane, what, container):
         self.about = {"what": what, "container": container}
+        self.paths, self.locks = [], []
+        self.queue_in(lane)
+
+    def queue_in(self, lane):
         (QUEUE / lane).mkdir(parents=True, exist_ok=True)
         with alone():
             number = last_number() + 1
             (QUEUE / "counter").write_text(str(number))
             self.path = QUEUE / lane / f"{number:08}"
-            self.lock = os.open(self.path, os.O_CREAT | os.O_EXCL | os.O_RDWR, 0o600)
-            fcntl.flock(self.lock, fcntl.LOCK_SH)
+            self.locks.append(os.open(self.path, os.O_CREAT | os.O_EXCL | os.O_RDWR, 0o600))
+            fcntl.flock(self.locks[-1], fcntl.LOCK_SH)
             self.path.write_text(json.dumps(self.about))
+            self.paths.append(self.path)
 
     def add(self, **facts):
         self.about.update(facts)
         with alone():
-            self.path.write_text(json.dumps(self.about))
+            for path in self.paths:
+                path.write_text(json.dumps(self.about))
 
     def ahead(self):
         found = []
@@ -102,8 +109,9 @@ class Ticket:
 
     def remove(self):
         with alone():
-            if self.path.exists():
-                self.path.unlink()
+            for path in self.paths:
+                if path.exists():
+                    path.unlink()
 
 
 def say(text):
@@ -166,35 +174,42 @@ def stop(group, container, job=None):
         docker("kill", container)
 
 
-def clean_up(ticket, folder, job=None):
+def clean_up(ticket, args, job=None):
     for number in SIGNALS:
         signal.signal(number, signal.SIG_IGN)
+    code = job and job.returncode
+    started = ticket.about.get("started")
+    in_background = args.background and started
     try:
-        stop(ticket.about.get("group"), ticket.about["container"], job)
-        if folder:
-            shutil.rmtree(folder, ignore_errors=True)
+        if not (in_background and code == 0):
+            stop(ticket.about.get("group"), ticket.about["container"] if started and not in_background else None, job)
+        if args.folder and code is None:
+            shutil.rmtree(args.folder, ignore_errors=True)
     finally:
-        ticket.remove()
+        if not in_background:
+            ticket.remove()
 
 
-def run_in_turn(ticket, client, command, folder):
+def run_in_turn(ticket, client, args):
     job = None
     try:
         waited = wait_for_turn(ticket, client)
+        for lane in args.lane.split(",")[1:]:
+            ticket.queue_in(lane)
+            waited = wait_for_turn(ticket, client) or waited
         ticket.add(started=time.time())
         print("QUEUE started after waiting" if waited else "QUEUE started", flush=True)
-        job = subprocess.Popen(command, stdin=subprocess.DEVNULL, start_new_session=True, pass_fds=[ticket.lock])
+        job = subprocess.Popen(args.command, stdin=subprocess.DEVNULL, start_new_session=True, pass_fds=ticket.locks)
         ticket.about["group"] = job.pid
         ticket.add()
         while job.poll() is None:
             if select.select([client], [], [], 0.1)[0]:
                 raise Lost
-        folder = None
         return job.returncode if job.returncode >= 0 else 128 - job.returncode
     except Lost as lost:
         return lost.code
     finally:
-        clean_up(ticket, folder, job)
+        clean_up(ticket, args, job)
 
 
 def listen(ended, silence):
@@ -226,7 +241,7 @@ def supervise(ticket, args):
             os.close(client_here)
             os.close(ended)
             os.dup2(os.open(os.devnull, os.O_RDONLY), 0)
-            code = run_in_turn(ticket, client, args.command, args.folder)
+            code = run_in_turn(ticket, client, args)
         except Exception as error:
             say(f"error: the queue on the worker failed: {error}")
         finally:
@@ -244,17 +259,18 @@ def supervise(ticket, args):
     status = os.waitpid(other_half, 0)[1]
     if os.WIFSIGNALED(status):
         ticket.about.update(read_json(ticket.path))
-        clean_up(ticket, args.folder)
+        clean_up(ticket, args)
         return code or 128 + os.WTERMSIG(status)
     return code or os.WEXITSTATUS(status)
 
 
 def main():
     parser = argparse.ArgumentParser(description="Run a command on the GPU worker when the jobs before it are done.")
-    parser.add_argument("--lane", choices=("cpu", "gpu"), required=True)
+    parser.add_argument("--lane", choices=("cpu", "gpu", "cpu,gpu"), required=True)
     parser.add_argument("--what", required=True)
     parser.add_argument("--folder", help="deleted when the job is stopped before its end")
     parser.add_argument("--container", help="the Docker container that the command runs")
+    parser.add_argument("--background", action="store_true", help="what the command leaves running keeps the place in the queue")
     parser.add_argument("--silence", type=float, default=SILENCE)
     parser.add_argument("command", nargs=argparse.REMAINDER)
     args = parser.parse_args()
@@ -262,7 +278,7 @@ def main():
     for number in SIGNALS:
         signal.signal(number, lose)
     try:
-        ticket = Ticket(args.lane, args.what, args.container)
+        ticket = Ticket(args.lane.split(",")[0], args.what, args.container)
         return supervise(ticket, args)
     except Lost as lost:
         return lost.code

@@ -20,6 +20,12 @@ $  a command            <  its input            >  what was shown            + a
 > compute: local (REPO/voice_kit; device picked at run time: cuda, mps, then cpu; runtime: docker (explainer-gpu:latest))
 
 == setup [ssh]
+$ ssh gpu export PATH=$HOME/.local/bin:$PATH; mkdir -p voice_kit/generated/setup-TIME-RANDOM
+$ ssh gpu export PATH=$HOME/.local/bin:$PATH; cat > voice_kit/generated/setup-TIME-RANDOM/setup.sh
+  < a script that ends with: uv run python device.py
+$ ssh gpu export PATH=$HOME/.local/bin:$PATH; cat > voice_kit/generated/setup-TIME-RANDOM/worker_queue.py
+  < a script that ends with:     sys.exit(main())
+$ ssh -o ServerAliveInterval=15 -o ServerAliveCountMax=8 gpu export PATH=$HOME/.local/bin:$PATH; command -v python3 > /dev/null || { echo 'error: Python 3 is not installed on the worker' >&2; exit 1; }; python3 voice_kit/generated/setup-TIME-RANDOM/worker_queue.py --lane cpu,gpu --what 'setup of the worker' --folder voice_kit/generated/setup-TIME-RANDOM bash -c 'until [ -e voice_kit/generated/setup-TIME-RANDOM/copied ]; do [ -d voice_kit/generated/setup-TIME-RANDOM ] || exit 1; sleep 1; done; bash voice_kit/generated/setup-TIME-RANDOM/setup.sh voice_kit'
 $ ssh gpu mkdir -p voice_kit/clips voice_kit/ckpts voice_kit/generated voice_kit/models voice_kit/train_data/Emilia_ZH_EN_pinyin voice_kit/engines/chatterbox voice_kit/engines/dia 
 $ rsync -a [the scripts] REPO/gpu/pyproject.toml REPO/gpu/uv.lock gpu:voice_kit/
 $ rsync -a --delete --exclude __pycache__ 'REPO/explainer/' gpu:voice_kit/explainer/
@@ -27,10 +33,16 @@ $ rsync -a 'REPO/voice_kit/engines/kokoro_gen.py' gpu:voice_kit/engines/
 $ rsync -a 'REPO/voice_kit/engines/chatterbox_gen.py' 'REPO/gpu/engines/chatterbox/pyproject.toml' 'REPO/gpu/engines/chatterbox/uv.lock' gpu:voice_kit/engines/chatterbox/
 $ rsync -a 'REPO/voice_kit/engines/dia_gen.py' 'REPO/gpu/engines/dia/pyproject.toml' 'REPO/gpu/engines/dia/uv.lock' gpu:voice_kit/engines/dia/
 $ rsync -a --delete 'REPO/voice_kit/clips/' gpu:voice_kit/clips/
-$ ssh gpu export PATH=$HOME/.local/bin:$PATH; bash -s -- voice_kit
-  < a script that ends with: uv run python device.py
+$ ssh gpu export PATH=$HOME/.local/bin:$PATH; touch voice_kit/generated/setup-TIME-RANDOM/copied
+$ ssh gpu export PATH=$HOME/.local/bin:$PATH; rm -rf voice_kit/generated/setup-TIME-RANDOM
 
 == setup [ssh-docker]
+$ ssh gpu export PATH=$HOME/.local/bin:$PATH; mkdir -p voice_kit/generated/setup-TIME-RANDOM
+$ ssh gpu export PATH=$HOME/.local/bin:$PATH; cat > voice_kit/generated/setup-TIME-RANDOM/setup.sh
+  < a script that ends with: run python device.py
+$ ssh gpu export PATH=$HOME/.local/bin:$PATH; cat > voice_kit/generated/setup-TIME-RANDOM/worker_queue.py
+  < a script that ends with:     sys.exit(main())
+$ ssh -o ServerAliveInterval=15 -o ServerAliveCountMax=8 gpu export PATH=$HOME/.local/bin:$PATH; command -v python3 > /dev/null || { echo 'error: Python 3 is not installed on the worker' >&2; exit 1; }; python3 voice_kit/generated/setup-TIME-RANDOM/worker_queue.py --lane cpu,gpu --what 'setup of the worker' --folder voice_kit/generated/setup-TIME-RANDOM --container explainer_setup-TIME-RANDOM bash -c 'until [ -e voice_kit/generated/setup-TIME-RANDOM/copied ]; do [ -d voice_kit/generated/setup-TIME-RANDOM ] || exit 1; sleep 1; done; bash voice_kit/generated/setup-TIME-RANDOM/setup.sh voice_kit explainer-gpu:latest gpu explainer_setup-TIME-RANDOM'
 $ ssh gpu mkdir -p voice_kit/clips voice_kit/ckpts voice_kit/generated voice_kit/models voice_kit/train_data/Emilia_ZH_EN_pinyin voice_kit/engines/chatterbox voice_kit/engines/dia 
 $ rsync -a [the scripts] REPO/gpu/pyproject.toml REPO/gpu/uv.lock gpu:voice_kit/
 $ rsync -a --delete --exclude __pycache__ 'REPO/explainer/' gpu:voice_kit/explainer/
@@ -39,12 +51,13 @@ $ rsync -a 'REPO/voice_kit/engines/chatterbox_gen.py' 'REPO/gpu/engines/chatterb
 $ rsync -a 'REPO/voice_kit/engines/dia_gen.py' 'REPO/gpu/engines/dia/pyproject.toml' 'REPO/gpu/engines/dia/uv.lock' gpu:voice_kit/engines/dia/
 $ rsync -a --delete 'REPO/voice_kit/clips/' gpu:voice_kit/clips/
 $ rsync -a --delete --exclude .venv --exclude __pycache__ 'REPO/gpu/' gpu:voice_kit/gpu/
-$ ssh gpu export PATH=$HOME/.local/bin:$PATH; bash -s -- voice_kit explainer-gpu:latest gpu
-  < a script that ends with: run python device.py
+$ ssh gpu export PATH=$HOME/.local/bin:$PATH; touch voice_kit/generated/setup-TIME-RANDOM/copied
+$ ssh gpu export PATH=$HOME/.local/bin:$PATH; rm -rf voice_kit/generated/setup-TIME-RANDOM
 
 == setup [local]
 $ nvidia-smi -L
-$ bash -s -- 'REPO/voice_kit'
+$ (in ..) python3 'REPO/scripts/worker_queue.py' --lane cpu,gpu --what 'setup of the worker' --folder 'REPO/voice_kit/generated/setup-TIME-RANDOM' bash -c 'until [ -e REPO/voice_kit/generated/setup-TIME-RANDOM/copied ]; do [ -d REPO/voice_kit/generated/setup-TIME-RANDOM ] || exit 1; sleep 1; done; bash REPO/voice_kit/generated/setup-TIME-RANDOM/setup.sh REPO/voice_kit'
+$ bash 'REPO/voice_kit/generated/setup-TIME-RANDOM/setup.sh' 'REPO/voice_kit'
   < a script that ends with: uv run python device.py
 + voice_kit/engines/chatterbox/chatterbox_gen.py -> ../chatterbox_gen.py
 + voice_kit/engines/chatterbox/pyproject.toml
@@ -60,8 +73,11 @@ $ bash -s -- 'REPO/voice_kit'
 
 == setup [local-docker]
 $ nvidia-smi -L
-$ bash -s -- 'REPO/voice_kit' explainer-gpu:latest 'REPO/gpu'
+$ (in ..) python3 'REPO/scripts/worker_queue.py' --lane cpu,gpu --what 'setup of the worker' --folder 'REPO/voice_kit/generated/setup-TIME-RANDOM' --container explainer_setup-TIME-RANDOM bash -c 'until [ -e REPO/voice_kit/generated/setup-TIME-RANDOM/copied ]; do [ -d REPO/voice_kit/generated/setup-TIME-RANDOM ] || exit 1; sleep 1; done; bash REPO/voice_kit/generated/setup-TIME-RANDOM/setup.sh REPO/voice_kit explainer-gpu:latest REPO/gpu explainer_setup-TIME-RANDOM'
+$ bash 'REPO/voice_kit/generated/setup-TIME-RANDOM/setup.sh' 'REPO/voice_kit' explainer-gpu:latest 'REPO/gpu' explainer_setup-TIME-RANDOM
   < a script that ends with: run python device.py
+$ docker kill explainer_setup-TIME-RANDOM
+$ docker inspect -f '{{.State.Running}}' explainer_setup-TIME-RANDOM
 + voice_kit/engines/chatterbox/chatterbox_gen.py -> ../chatterbox_gen.py
 + voice_kit/engines/dia/dia_gen.py -> ../dia_gen.py
 + voice_kit/models/
@@ -70,9 +86,11 @@ $ bash -s -- 'REPO/voice_kit' explainer-gpu:latest 'REPO/gpu'
 == narrate [ssh]
 $ ssh gpu export PATH=$HOME/.local/bin:$PATH; mkdir voice_kit/generated/scene-TIME-RANDOM && cat > voice_kit/generated/scene-TIME-RANDOM/pending.json
   < [{"key": "a"}]
+$ ssh gpu export PATH=$HOME/.local/bin:$PATH; cat > voice_kit/generated/scene-TIME-RANDOM/made_by.json
+  < {"chatterbox:s02": {}}
 $ ssh gpu export PATH=$HOME/.local/bin:$PATH; cat > voice_kit/generated/scene-TIME-RANDOM/worker_queue.py
   < a script that ends with:     sys.exit(main())
-$ ssh -o ServerAliveInterval=15 -o ServerAliveCountMax=8 gpu export PATH=$HOME/.local/bin:$PATH; command -v python3 > /dev/null || { echo 'error: Python 3 is not installed on the worker' >&2; exit 1; }; python3 voice_kit/generated/scene-TIME-RANDOM/worker_queue.py --lane gpu --what 'narration of scene' --folder voice_kit/generated/scene-TIME-RANDOM bash -c 'voice_kit/run_pending.sh voice_kit/generated/scene-TIME-RANDOM/pending.json voice_kit/generated/scene-TIME-RANDOM/raw && echo NARRATION GENERATED && voice_kit/check_pending.sh voice_kit/generated/scene-TIME-RANDOM/pending.json voice_kit/generated/scene-TIME-RANDOM/raw voice_kit/generated/scene-TIME-RANDOM/checked'
+$ ssh -o ServerAliveInterval=15 -o ServerAliveCountMax=8 gpu export PATH=$HOME/.local/bin:$PATH; command -v python3 > /dev/null || { echo 'error: Python 3 is not installed on the worker' >&2; exit 1; }; python3 voice_kit/generated/scene-TIME-RANDOM/worker_queue.py --lane gpu --what 'narration of scene' --folder voice_kit/generated/scene-TIME-RANDOM bash -c '(cd voice_kit && uv run python made_by.py < generated/scene-TIME-RANDOM/pending.json > generated/scene-TIME-RANDOM/made_by_now.json && uv run python -c '\''import json, sys; before, now = (json.load(open(path)) for path in sys.argv[1:]); sys.exit(75 * any(before.get(voice) != made_by for voice, made_by in now.items()))'\'' generated/scene-TIME-RANDOM/made_by.json generated/scene-TIME-RANDOM/made_by_now.json) && voice_kit/run_pending.sh voice_kit/generated/scene-TIME-RANDOM/pending.json voice_kit/generated/scene-TIME-RANDOM/raw && echo NARRATION GENERATED && voice_kit/check_pending.sh voice_kit/generated/scene-TIME-RANDOM/pending.json voice_kit/generated/scene-TIME-RANDOM/raw voice_kit/generated/scene-TIME-RANDOM/checked'
 $ rsync -a gpu:voice_kit/generated/scene-TIME-RANDOM/checked/ 'REPO/voice_kit/generated/scene_raw/checked/'
 $ ssh gpu export PATH=$HOME/.local/bin:$PATH; rm -rf voice_kit/generated/scene-TIME-RANDOM
 > generating on gpu
@@ -82,9 +100,11 @@ stages: transfer, transfer
 == narrate [ssh-docker]
 $ ssh gpu export PATH=$HOME/.local/bin:$PATH; mkdir voice_kit/generated/scene-TIME-RANDOM && cat > voice_kit/generated/scene-TIME-RANDOM/pending.json
   < [{"key": "a"}]
+$ ssh gpu export PATH=$HOME/.local/bin:$PATH; cat > voice_kit/generated/scene-TIME-RANDOM/made_by.json
+  < {"chatterbox:s02": {}}
 $ ssh gpu export PATH=$HOME/.local/bin:$PATH; cat > voice_kit/generated/scene-TIME-RANDOM/worker_queue.py
   < a script that ends with:     sys.exit(main())
-$ ssh -o ServerAliveInterval=15 -o ServerAliveCountMax=8 gpu export PATH=$HOME/.local/bin:$PATH; command -v python3 > /dev/null || { echo 'error: Python 3 is not installed on the worker' >&2; exit 1; }; python3 voice_kit/generated/scene-TIME-RANDOM/worker_queue.py --lane gpu --what 'narration of scene' --folder voice_kit/generated/scene-TIME-RANDOM --container explainer_scene-TIME-RANDOM bash -c 'cd voice_kit && [docker run on the host] --name explainer_scene-TIME-RANDOM explainer-gpu:latest bash -c '\''./run_pending.sh generated/scene-TIME-RANDOM/pending.json generated/scene-TIME-RANDOM/raw && echo NARRATION GENERATED && ./check_pending.sh generated/scene-TIME-RANDOM/pending.json generated/scene-TIME-RANDOM/raw generated/scene-TIME-RANDOM/checked'\'''
+$ ssh -o ServerAliveInterval=15 -o ServerAliveCountMax=8 gpu export PATH=$HOME/.local/bin:$PATH; command -v python3 > /dev/null || { echo 'error: Python 3 is not installed on the worker' >&2; exit 1; }; python3 voice_kit/generated/scene-TIME-RANDOM/worker_queue.py --lane gpu --what 'narration of scene' --folder voice_kit/generated/scene-TIME-RANDOM --container explainer_scene-TIME-RANDOM bash -c 'cd voice_kit && [docker run on the host] --name explainer_scene-TIME-RANDOM explainer-gpu:latest bash -c '\''/opt/vk/venv/bin/python made_by.py < generated/scene-TIME-RANDOM/pending.json > generated/scene-TIME-RANDOM/made_by_now.json && /opt/vk/venv/bin/python -c '\''\'\'''\''import json, sys; before, now = (json.load(open(path)) for path in sys.argv[1:]); sys.exit(75 * any(before.get(voice) != made_by for voice, made_by in now.items()))'\''\'\'''\'' generated/scene-TIME-RANDOM/made_by.json generated/scene-TIME-RANDOM/made_by_now.json && ./run_pending.sh generated/scene-TIME-RANDOM/pending.json generated/scene-TIME-RANDOM/raw && echo NARRATION GENERATED && ./check_pending.sh generated/scene-TIME-RANDOM/pending.json generated/scene-TIME-RANDOM/raw generated/scene-TIME-RANDOM/checked'\'''
 $ rsync -a gpu:voice_kit/generated/scene-TIME-RANDOM/checked/ 'REPO/voice_kit/generated/scene_raw/checked/'
 $ ssh gpu export PATH=$HOME/.local/bin:$PATH; rm -rf voice_kit/generated/scene-TIME-RANDOM
 > generating on gpu
@@ -92,7 +112,10 @@ stages: transfer, transfer
 + voice_kit/generated/scene_raw/checked/
 
 == narrate [local]
-$ (in ..) python3 'REPO/scripts/worker_queue.py' --lane gpu --what 'narration of scene' --folder 'REPO/voice_kit/generated/scene-TIME-RANDOM' bash -c 'REPO/voice_kit/run_pending.sh REPO/voice_kit/generated/scene-TIME-RANDOM/pending.json REPO/voice_kit/generated/scene-TIME-RANDOM/raw && echo NARRATION GENERATED && REPO/voice_kit/check_pending.sh REPO/voice_kit/generated/scene-TIME-RANDOM/pending.json REPO/voice_kit/generated/scene-TIME-RANDOM/raw REPO/voice_kit/generated/scene-TIME-RANDOM/checked'
+$ (in ..) python3 'REPO/scripts/worker_queue.py' --lane gpu --what 'narration of scene' --folder 'REPO/voice_kit/generated/scene-TIME-RANDOM' bash -c '(cd REPO/voice_kit && uv run python made_by.py < generated/scene-TIME-RANDOM/pending.json > generated/scene-TIME-RANDOM/made_by_now.json && uv run python -c '"'"'import json, sys; before, now = (json.load(open(path)) for path in sys.argv[1:]); sys.exit(75 * any(before.get(voice) != made_by for voice, made_by in now.items()))'"'"' generated/scene-TIME-RANDOM/made_by.json generated/scene-TIME-RANDOM/made_by_now.json) && REPO/voice_kit/run_pending.sh REPO/voice_kit/generated/scene-TIME-RANDOM/pending.json REPO/voice_kit/generated/scene-TIME-RANDOM/raw && echo NARRATION GENERATED && REPO/voice_kit/check_pending.sh REPO/voice_kit/generated/scene-TIME-RANDOM/pending.json REPO/voice_kit/generated/scene-TIME-RANDOM/raw REPO/voice_kit/generated/scene-TIME-RANDOM/checked'
+$ (in voice_kit) uv run python made_by.py
+  < [{"key": "a"}]
+$ (in voice_kit) uv run python -c 'import json, sys; before, now = (json.load(open(path)) for path in sys.argv[1:]); sys.exit(75 * any(before.get(voice) != made_by for voice, made_by in now.items()))' generated/scene-TIME-RANDOM/made_by.json generated/scene-TIME-RANDOM/made_by_now.json
 $ voice_kit/run_pending.sh 'REPO/voice_kit/generated/scene-TIME-RANDOM/pending.json' 'REPO/voice_kit/generated/scene-TIME-RANDOM/raw'
 $ voice_kit/check_pending.sh 'REPO/voice_kit/generated/scene-TIME-RANDOM/pending.json' 'REPO/voice_kit/generated/scene-TIME-RANDOM/raw' 'REPO/voice_kit/generated/scene-TIME-RANDOM/checked'
 > generating locally
@@ -101,8 +124,11 @@ stages: generate 1, check 1
 + voice_kit/generated/scene_raw/checked/from_check_pending.sh.wav
 
 == narrate [local-docker]
-$ (in ..) python3 'REPO/scripts/worker_queue.py' --lane gpu --what 'narration of scene' --folder 'REPO/voice_kit/generated/scene-TIME-RANDOM' --container explainer_scene-TIME-RANDOM bash -c 'cd REPO/voice_kit && docker run --rm --gpus all --user $(id -u):$(id -g) -e HOME=/tmp -v "$PWD:/workspace" -v REPO/explainer:/workspace/explainer:ro -v explainer-hf-cache:/cache/huggingface -w /workspace --name explainer_scene-TIME-RANDOM explainer-gpu:latest bash -c '"'"'./run_pending.sh generated/scene-TIME-RANDOM/pending.json generated/scene-TIME-RANDOM/raw && echo NARRATION GENERATED && ./check_pending.sh generated/scene-TIME-RANDOM/pending.json generated/scene-TIME-RANDOM/raw generated/scene-TIME-RANDOM/checked'"'"''
+$ (in ..) python3 'REPO/scripts/worker_queue.py' --lane gpu --what 'narration of scene' --folder 'REPO/voice_kit/generated/scene-TIME-RANDOM' --container explainer_scene-TIME-RANDOM bash -c 'cd REPO/voice_kit && docker run --rm --gpus all --user $(id -u):$(id -g) -e HOME=/tmp -v "$PWD:/workspace" -v REPO/explainer:/workspace/explainer:ro -v explainer-hf-cache:/cache/huggingface -w /workspace --name explainer_scene-TIME-RANDOM explainer-gpu:latest bash -c '"'"'/opt/vk/venv/bin/python made_by.py < generated/scene-TIME-RANDOM/pending.json > generated/scene-TIME-RANDOM/made_by_now.json && /opt/vk/venv/bin/python -c '"'"'\'"'"''"'"'import json, sys; before, now = (json.load(open(path)) for path in sys.argv[1:]); sys.exit(75 * any(before.get(voice) != made_by for voice, made_by in now.items()))'"'"'\'"'"''"'"' generated/scene-TIME-RANDOM/made_by.json generated/scene-TIME-RANDOM/made_by_now.json && ./run_pending.sh generated/scene-TIME-RANDOM/pending.json generated/scene-TIME-RANDOM/raw && echo NARRATION GENERATED && ./check_pending.sh generated/scene-TIME-RANDOM/pending.json generated/scene-TIME-RANDOM/raw generated/scene-TIME-RANDOM/checked'"'"''
 $ [docker run here] --name explainer_scene-TIME-RANDOM explainer-gpu:latest
+$ HOME=/tmp (in voice_kit) python made_by.py
+  < [{"key": "a"}]
+$ HOME=/tmp (in voice_kit) python -c 'import json, sys; before, now = (json.load(open(path)) for path in sys.argv[1:]); sys.exit(75 * any(before.get(voice) != made_by for voice, made_by in now.items()))' generated/scene-TIME-RANDOM/made_by.json generated/scene-TIME-RANDOM/made_by_now.json
 $ HOME=/tmp voice_kit/run_pending.sh generated/scene-TIME-RANDOM/pending.json generated/scene-TIME-RANDOM/raw
 $ HOME=/tmp voice_kit/check_pending.sh generated/scene-TIME-RANDOM/pending.json generated/scene-TIME-RANDOM/raw generated/scene-TIME-RANDOM/checked
 $ docker kill explainer_scene-TIME-RANDOM
@@ -130,18 +156,29 @@ $ HOME=/tmp (in voice_kit) python made_by.py
   < [{"key": "a"}]
 
 == train [ssh]
-$ ssh gpu export PATH=$HOME/.local/bin:$PATH; cd voice_kit && VK_COMMIT=c0ff1e ./train.sh v2 300
+$ ssh gpu export PATH=$HOME/.local/bin:$PATH; mkdir -p voice_kit/generated/train-v2-TIME-RANDOM
+$ ssh gpu export PATH=$HOME/.local/bin:$PATH; cat > voice_kit/generated/train-v2-TIME-RANDOM/worker_queue.py
+  < a script that ends with:     sys.exit(main())
+$ ssh -o ServerAliveInterval=15 -o ServerAliveCountMax=8 gpu export PATH=$HOME/.local/bin:$PATH; command -v python3 > /dev/null || { echo 'error: Python 3 is not installed on the worker' >&2; exit 1; }; python3 voice_kit/generated/train-v2-TIME-RANDOM/worker_queue.py --lane gpu --what 'training of v2' --folder voice_kit/generated/train-v2-TIME-RANDOM --background bash -c 'cd voice_kit && VK_COMMIT=c0ff1e ./train.sh v2 300'
+$ ssh gpu export PATH=$HOME/.local/bin:$PATH; rm -rf voice_kit/generated/train-v2-TIME-RANDOM
 
 == train [ssh-docker]
-$ ssh gpu export PATH=$HOME/.local/bin:$PATH; cd voice_kit && [docker run on the host] -d --name explainer_train_mine_v2 -e VK_TRAIN_FG=1 -e VK_COMMIT=c0ff1e explainer-gpu:latest ./train.sh v2 300
+$ ssh gpu export PATH=$HOME/.local/bin:$PATH; mkdir -p voice_kit/generated/train-v2-TIME-RANDOM
+$ ssh gpu export PATH=$HOME/.local/bin:$PATH; cat > voice_kit/generated/train-v2-TIME-RANDOM/worker_queue.py
+  < a script that ends with:     sys.exit(main())
+$ ssh -o ServerAliveInterval=15 -o ServerAliveCountMax=8 gpu export PATH=$HOME/.local/bin:$PATH; command -v python3 > /dev/null || { echo 'error: Python 3 is not installed on the worker' >&2; exit 1; }; python3 voice_kit/generated/train-v2-TIME-RANDOM/worker_queue.py --lane gpu --what 'training of v2' --folder voice_kit/generated/train-v2-TIME-RANDOM --container explainer_train_mine_v2 --background bash -c 'cd voice_kit && [docker run on the host] -d --name explainer_train_mine_v2 -e VK_TRAIN_FG=1 -e VK_COMMIT=c0ff1e explainer-gpu:latest ./train.sh v2 300 && { nohup docker wait explainer_train_mine_v2 > /dev/null 2>&1 < /dev/null & }'
+$ ssh gpu export PATH=$HOME/.local/bin:$PATH; rm -rf voice_kit/generated/train-v2-TIME-RANDOM
 > training mine_v2 in container explainer_train_mine_v2 on gpu (ssh gpu docker logs -f explainer_train_mine_v2; docker stop explainer_train_mine_v2 to cancel)
 
 == train [local]
+$ (in ..) python3 'REPO/scripts/worker_queue.py' --lane gpu --what 'training of v2' --folder 'REPO/voice_kit/generated/train-v2-TIME-RANDOM' --background bash -c 'cd REPO/voice_kit && VK_COMMIT=c0ff1e ./train.sh v2 300'
 $ VK_COMMIT=c0ff1e voice_kit/train.sh v2 300
 
 == train [local-docker]
+$ (in ..) python3 'REPO/scripts/worker_queue.py' --lane gpu --what 'training of v2' --folder 'REPO/voice_kit/generated/train-v2-TIME-RANDOM' --container explainer_train_mine_v2 --background bash -c 'cd REPO/voice_kit && docker run --rm --gpus all --user $(id -u):$(id -g) -e HOME=/tmp -v "$PWD:/workspace" -v REPO/explainer:/workspace/explainer:ro -v explainer-hf-cache:/cache/huggingface -w /workspace -d --name explainer_train_mine_v2 -e VK_TRAIN_FG=1 -e VK_COMMIT=c0ff1e explainer-gpu:latest ./train.sh v2 300 && { nohup docker wait explainer_train_mine_v2 > /dev/null 2>&1 < /dev/null & }'
 $ [docker run here] -d --name explainer_train_mine_v2 explainer-gpu:latest
 $ HOME=/tmp VK_COMMIT=c0ff1e VK_TRAIN_FG=1 voice_kit/train.sh v2 300
+$ docker wait explainer_train_mine_v2
 > training mine_v2 in container explainer_train_mine_v2 (docker logs -f explainer_train_mine_v2; docker stop explainer_train_mine_v2 to cancel)
 
 == status [ssh ssh-docker]
@@ -164,19 +201,31 @@ $ ssh gpu export PATH=$HOME/.local/bin:$PATH; cd voice_kit && {
 > v2
 
 == eval [ssh]
-$ ssh gpu export PATH=$HOME/.local/bin:$PATH; cd voice_kit && VK_DATASET=mine_v2 VK_REFS=s02+s05 uv run python export_trained.py 100 200 && VK_DATASET=mine_v2 VK_REFS=s02+s05 uv run python eval_ckpts.py trained_100 trained_200
+$ ssh gpu export PATH=$HOME/.local/bin:$PATH; mkdir -p voice_kit/generated/eval-v2-TIME-RANDOM
+$ ssh gpu export PATH=$HOME/.local/bin:$PATH; cat > voice_kit/generated/eval-v2-TIME-RANDOM/worker_queue.py
+  < a script that ends with:     sys.exit(main())
+$ ssh -o ServerAliveInterval=15 -o ServerAliveCountMax=8 gpu export PATH=$HOME/.local/bin:$PATH; command -v python3 > /dev/null || { echo 'error: Python 3 is not installed on the worker' >&2; exit 1; }; python3 voice_kit/generated/eval-v2-TIME-RANDOM/worker_queue.py --lane gpu --what 'scoring of v2' --folder voice_kit/generated/eval-v2-TIME-RANDOM bash -c 'cd voice_kit && VK_DATASET=mine_v2 VK_REFS=s02+s05 uv run python export_trained.py 100 200 && VK_DATASET=mine_v2 VK_REFS=s02+s05 uv run python eval_ckpts.py trained_100 trained_200'
+$ ssh gpu export PATH=$HOME/.local/bin:$PATH; rm -rf voice_kit/generated/eval-v2-TIME-RANDOM
 
 == eval [ssh-docker]
-$ ssh gpu export PATH=$HOME/.local/bin:$PATH; cd voice_kit && [docker run on the host] -e VK_DATASET=mine_v2 -e VK_REFS=s02+s05 explainer-gpu:latest bash -c '/opt/vk/venv/bin/python export_trained.py 100 200 && /opt/vk/venv/bin/python eval_ckpts.py trained_100 trained_200'
+$ ssh gpu export PATH=$HOME/.local/bin:$PATH; mkdir -p voice_kit/generated/eval-v2-TIME-RANDOM
+$ ssh gpu export PATH=$HOME/.local/bin:$PATH; cat > voice_kit/generated/eval-v2-TIME-RANDOM/worker_queue.py
+  < a script that ends with:     sys.exit(main())
+$ ssh -o ServerAliveInterval=15 -o ServerAliveCountMax=8 gpu export PATH=$HOME/.local/bin:$PATH; command -v python3 > /dev/null || { echo 'error: Python 3 is not installed on the worker' >&2; exit 1; }; python3 voice_kit/generated/eval-v2-TIME-RANDOM/worker_queue.py --lane gpu --what 'scoring of v2' --folder voice_kit/generated/eval-v2-TIME-RANDOM --container explainer_eval-v2-TIME-RANDOM bash -c 'cd voice_kit && [docker run on the host] --name explainer_eval-v2-TIME-RANDOM -e VK_DATASET=mine_v2 -e VK_REFS=s02+s05 explainer-gpu:latest bash -c '\''/opt/vk/venv/bin/python export_trained.py 100 200 && /opt/vk/venv/bin/python eval_ckpts.py trained_100 trained_200'\'''
+$ ssh gpu export PATH=$HOME/.local/bin:$PATH; rm -rf voice_kit/generated/eval-v2-TIME-RANDOM
 
 == eval [local]
+$ (in ..) python3 'REPO/scripts/worker_queue.py' --lane gpu --what 'scoring of v2' --folder 'REPO/voice_kit/generated/eval-v2-TIME-RANDOM' bash -c 'cd REPO/voice_kit && VK_DATASET=mine_v2 VK_REFS=s02+s05 uv run python export_trained.py 100 200 && VK_DATASET=mine_v2 VK_REFS=s02+s05 uv run python eval_ckpts.py trained_100 trained_200'
 $ VK_DATASET=mine_v2 VK_REFS=s02+s05 (in voice_kit) uv run python export_trained.py 100 200
 $ VK_DATASET=mine_v2 VK_REFS=s02+s05 (in voice_kit) uv run python eval_ckpts.py trained_100 trained_200
 
 == eval [local-docker]
-$ [docker run here] explainer-gpu:latest
+$ (in ..) python3 'REPO/scripts/worker_queue.py' --lane gpu --what 'scoring of v2' --folder 'REPO/voice_kit/generated/eval-v2-TIME-RANDOM' --container explainer_eval-v2-TIME-RANDOM bash -c 'cd REPO/voice_kit && docker run --rm --gpus all --user $(id -u):$(id -g) -e HOME=/tmp -v "$PWD:/workspace" -v REPO/explainer:/workspace/explainer:ro -v explainer-hf-cache:/cache/huggingface -w /workspace --name explainer_eval-v2-TIME-RANDOM -e VK_DATASET=mine_v2 -e VK_REFS=s02+s05 explainer-gpu:latest bash -c '"'"'/opt/vk/venv/bin/python export_trained.py 100 200 && /opt/vk/venv/bin/python eval_ckpts.py trained_100 trained_200'"'"''
+$ [docker run here] --name explainer_eval-v2-TIME-RANDOM explainer-gpu:latest
 $ HOME=/tmp VK_DATASET=mine_v2 VK_REFS=s02+s05 (in voice_kit) python export_trained.py 100 200
 $ HOME=/tmp VK_DATASET=mine_v2 VK_REFS=s02+s05 (in voice_kit) python eval_ckpts.py trained_100 trained_200
+$ docker kill explainer_eval-v2-TIME-RANDOM
+$ docker inspect -f '{{.State.Running}}' explainer_eval-v2-TIME-RANDOM
 
 == fetch [ssh ssh-docker]
 $ rsync -a gpu:voice_kit/generated/eval/mine_v2/ 'REPO/voice_kit/generated/eval/mine_v2/'
@@ -185,23 +234,35 @@ $ rsync -a gpu:voice_kit/generated/eval/mine_v2/ 'REPO/voice_kit/generated/eval/
 == fetch [local local-docker]
 
 == compare [ssh]
-$ rsync -a 'REPO/explainer/pronunciations.json' gpu:voice_kit/explainer/
-$ ssh gpu export PATH=$HOME/.local/bin:$PATH; cd voice_kit && uv run python compare_voices.py duel chatterbox:s02+s05 kokoro:af_heart
+$ ssh gpu export PATH=$HOME/.local/bin:$PATH; mkdir -p voice_kit/generated/compare-TIME-RANDOM
+$ ssh gpu export PATH=$HOME/.local/bin:$PATH; cat > voice_kit/generated/compare-TIME-RANDOM/pronunciations.json
+$ ssh gpu export PATH=$HOME/.local/bin:$PATH; cat > voice_kit/generated/compare-TIME-RANDOM/worker_queue.py
+  < a script that ends with:     sys.exit(main())
+$ ssh -o ServerAliveInterval=15 -o ServerAliveCountMax=8 gpu export PATH=$HOME/.local/bin:$PATH; command -v python3 > /dev/null || { echo 'error: Python 3 is not installed on the worker' >&2; exit 1; }; python3 voice_kit/generated/compare-TIME-RANDOM/worker_queue.py --lane gpu --what 'comparison of 2 voices' --folder voice_kit/generated/compare-TIME-RANDOM bash -c 'cp voice_kit/generated/compare-TIME-RANDOM/pronunciations.json voice_kit/explainer/ && cd voice_kit && uv run python compare_voices.py duel chatterbox:s02+s05 kokoro:af_heart'
 $ rsync -a gpu:voice_kit/generated/eval/duel/ 'REPO/voice_kit/generated/eval/duel/'
+$ ssh gpu export PATH=$HOME/.local/bin:$PATH; rm -rf voice_kit/generated/compare-TIME-RANDOM
 + voice_kit/generated/eval/duel/
 
 == compare [ssh-docker]
-$ rsync -a 'REPO/explainer/pronunciations.json' gpu:voice_kit/explainer/
-$ ssh gpu export PATH=$HOME/.local/bin:$PATH; cd voice_kit && [docker run on the host] explainer-gpu:latest python compare_voices.py duel chatterbox:s02+s05 kokoro:af_heart
+$ ssh gpu export PATH=$HOME/.local/bin:$PATH; mkdir -p voice_kit/generated/compare-TIME-RANDOM
+$ ssh gpu export PATH=$HOME/.local/bin:$PATH; cat > voice_kit/generated/compare-TIME-RANDOM/pronunciations.json
+$ ssh gpu export PATH=$HOME/.local/bin:$PATH; cat > voice_kit/generated/compare-TIME-RANDOM/worker_queue.py
+  < a script that ends with:     sys.exit(main())
+$ ssh -o ServerAliveInterval=15 -o ServerAliveCountMax=8 gpu export PATH=$HOME/.local/bin:$PATH; command -v python3 > /dev/null || { echo 'error: Python 3 is not installed on the worker' >&2; exit 1; }; python3 voice_kit/generated/compare-TIME-RANDOM/worker_queue.py --lane gpu --what 'comparison of 2 voices' --folder voice_kit/generated/compare-TIME-RANDOM --container explainer_compare-TIME-RANDOM bash -c 'cp voice_kit/generated/compare-TIME-RANDOM/pronunciations.json voice_kit/explainer/ && cd voice_kit && [docker run on the host] --name explainer_compare-TIME-RANDOM explainer-gpu:latest python compare_voices.py duel chatterbox:s02+s05 kokoro:af_heart'
 $ rsync -a gpu:voice_kit/generated/eval/duel/ 'REPO/voice_kit/generated/eval/duel/'
+$ ssh gpu export PATH=$HOME/.local/bin:$PATH; rm -rf voice_kit/generated/compare-TIME-RANDOM
 + voice_kit/generated/eval/duel/
 
 == compare [local]
+$ (in ..) python3 'REPO/scripts/worker_queue.py' --lane gpu --what 'comparison of 2 voices' --folder 'REPO/voice_kit/generated/compare-TIME-RANDOM' bash -c 'cd REPO/voice_kit && uv run python compare_voices.py duel chatterbox:s02+s05 kokoro:af_heart'
 $ (in voice_kit) uv run python compare_voices.py duel chatterbox:s02+s05 kokoro:af_heart
 
 == compare [local-docker]
-$ [docker run here] explainer-gpu:latest
+$ (in ..) python3 'REPO/scripts/worker_queue.py' --lane gpu --what 'comparison of 2 voices' --folder 'REPO/voice_kit/generated/compare-TIME-RANDOM' --container explainer_compare-TIME-RANDOM bash -c 'cd REPO/voice_kit && docker run --rm --gpus all --user $(id -u):$(id -g) -e HOME=/tmp -v "$PWD:/workspace" -v REPO/explainer:/workspace/explainer:ro -v explainer-hf-cache:/cache/huggingface -w /workspace --name explainer_compare-TIME-RANDOM explainer-gpu:latest python compare_voices.py duel chatterbox:s02+s05 kokoro:af_heart'
+$ [docker run here] --name explainer_compare-TIME-RANDOM explainer-gpu:latest
 $ HOME=/tmp (in voice_kit) python compare_voices.py duel chatterbox:s02+s05 kokoro:af_heart
+$ docker kill explainer_compare-TIME-RANDOM
+$ docker inspect -f '{{.State.Running}}' explainer_compare-TIME-RANDOM
 
 == render [ssh ssh-docker]
 $ (in .) uv run explainer format-args scene --format vertical --quality 1080
@@ -217,7 +278,7 @@ $ ssh -o ServerAliveInterval=15 -o ServerAliveCountMax=8 gpu export PATH=$HOME/.
 $ rsync -a gpu:explainer-render/scene-TIME/output/demo.vertical.mp4 'REPO/output/'
 $ ssh gpu export PATH=$HOME/.local/bin:$PATH; rm -rf explainer-render/scene-TIME
 > rendering on gpu in a fresh folder, explainer-render/scene-TIME (removed afterwards)
-stages: upload, download
+stages: upload, render, download
 
 == render [local local-docker]
 > COMPUTE=local already renders locally; run: explainer render scene
@@ -236,6 +297,12 @@ exit code 1
 > compute: local (REPO/voice_kit; device picked at run time: cuda, mps, then cpu; runtime: docker (own:1))
 
 == setup, with settings [ssh]
+$ ssh gpu export PATH=$HOME/.local/bin:$PATH VK_DEVICE=cuda; mkdir -p ~/kit/generated/setup-TIME-RANDOM
+$ ssh gpu export PATH=$HOME/.local/bin:$PATH VK_DEVICE=cuda; cat > ~/kit/generated/setup-TIME-RANDOM/setup.sh
+  < a script that ends with: uv run python device.py
+$ ssh gpu export PATH=$HOME/.local/bin:$PATH VK_DEVICE=cuda; cat > ~/kit/generated/setup-TIME-RANDOM/worker_queue.py
+  < a script that ends with:     sys.exit(main())
+$ ssh -o ServerAliveInterval=15 -o ServerAliveCountMax=8 gpu export PATH=$HOME/.local/bin:$PATH VK_DEVICE=cuda; command -v python3 > /dev/null || { echo 'error: Python 3 is not installed on the worker' >&2; exit 1; }; python3 ~/kit/generated/setup-TIME-RANDOM/worker_queue.py --lane cpu,gpu --what 'setup of the worker' --folder ~/kit/generated/setup-TIME-RANDOM bash -c 'until [ -e ~/kit/generated/setup-TIME-RANDOM/copied ]; do [ -d ~/kit/generated/setup-TIME-RANDOM ] || exit 1; sleep 1; done; bash ~/kit/generated/setup-TIME-RANDOM/setup.sh ~/kit'
 $ ssh gpu mkdir -p ~/kit/clips ~/kit/ckpts ~/kit/generated ~/kit/models ~/kit/train_data/Emilia_ZH_EN_pinyin ~/kit/engines/chatterbox ~/kit/engines/dia 
 $ rsync -a [the scripts] REPO/gpu/pyproject.toml REPO/gpu/uv.lock gpu:~/kit/
 $ rsync -a --delete --exclude __pycache__ 'REPO/explainer/' 'gpu:~/kit/explainer/'
@@ -243,10 +310,16 @@ $ rsync -a 'REPO/voice_kit/engines/kokoro_gen.py' 'gpu:~/kit/engines/'
 $ rsync -a 'REPO/voice_kit/engines/chatterbox_gen.py' 'REPO/gpu/engines/chatterbox/pyproject.toml' 'REPO/gpu/engines/chatterbox/uv.lock' 'gpu:~/kit/engines/chatterbox/'
 $ rsync -a 'REPO/voice_kit/engines/dia_gen.py' 'REPO/gpu/engines/dia/pyproject.toml' 'REPO/gpu/engines/dia/uv.lock' 'gpu:~/kit/engines/dia/'
 $ rsync -a --delete 'REPO/voice_kit/clips/' 'gpu:~/kit/clips/'
-$ ssh gpu export PATH=$HOME/.local/bin:$PATH VK_DEVICE=cuda; bash -s -- ~/kit
-  < a script that ends with: uv run python device.py
+$ ssh gpu export PATH=$HOME/.local/bin:$PATH VK_DEVICE=cuda; touch ~/kit/generated/setup-TIME-RANDOM/copied
+$ ssh gpu export PATH=$HOME/.local/bin:$PATH VK_DEVICE=cuda; rm -rf ~/kit/generated/setup-TIME-RANDOM
 
 == setup, with settings [ssh-docker]
+$ ssh gpu export PATH=$HOME/.local/bin:$PATH VK_DEVICE=cuda; mkdir -p ~/kit/generated/setup-TIME-RANDOM
+$ ssh gpu export PATH=$HOME/.local/bin:$PATH VK_DEVICE=cuda; cat > ~/kit/generated/setup-TIME-RANDOM/setup.sh
+  < a script that ends with: run python device.py
+$ ssh gpu export PATH=$HOME/.local/bin:$PATH VK_DEVICE=cuda; cat > ~/kit/generated/setup-TIME-RANDOM/worker_queue.py
+  < a script that ends with:     sys.exit(main())
+$ ssh -o ServerAliveInterval=15 -o ServerAliveCountMax=8 gpu export PATH=$HOME/.local/bin:$PATH VK_DEVICE=cuda; command -v python3 > /dev/null || { echo 'error: Python 3 is not installed on the worker' >&2; exit 1; }; python3 ~/kit/generated/setup-TIME-RANDOM/worker_queue.py --lane cpu,gpu --what 'setup of the worker' --folder ~/kit/generated/setup-TIME-RANDOM --container explainer_setup-TIME-RANDOM bash -c 'until [ -e ~/kit/generated/setup-TIME-RANDOM/copied ]; do [ -d ~/kit/generated/setup-TIME-RANDOM ] || exit 1; sleep 1; done; bash ~/kit/generated/setup-TIME-RANDOM/setup.sh ~/kit own:1 gpu explainer_setup-TIME-RANDOM'
 $ ssh gpu mkdir -p ~/kit/clips ~/kit/ckpts ~/kit/generated ~/kit/models ~/kit/train_data/Emilia_ZH_EN_pinyin ~/kit/engines/chatterbox ~/kit/engines/dia 
 $ rsync -a [the scripts] REPO/gpu/pyproject.toml REPO/gpu/uv.lock gpu:~/kit/
 $ rsync -a --delete --exclude __pycache__ 'REPO/explainer/' 'gpu:~/kit/explainer/'
@@ -255,12 +328,13 @@ $ rsync -a 'REPO/voice_kit/engines/chatterbox_gen.py' 'REPO/gpu/engines/chatterb
 $ rsync -a 'REPO/voice_kit/engines/dia_gen.py' 'REPO/gpu/engines/dia/pyproject.toml' 'REPO/gpu/engines/dia/uv.lock' 'gpu:~/kit/engines/dia/'
 $ rsync -a --delete 'REPO/voice_kit/clips/' 'gpu:~/kit/clips/'
 $ rsync -a --delete --exclude .venv --exclude __pycache__ 'REPO/gpu/' 'gpu:~/kit/gpu/'
-$ ssh gpu export PATH=$HOME/.local/bin:$PATH VK_DEVICE=cuda; bash -s -- ~/kit own:1 gpu
-  < a script that ends with: run python device.py
+$ ssh gpu export PATH=$HOME/.local/bin:$PATH VK_DEVICE=cuda; touch ~/kit/generated/setup-TIME-RANDOM/copied
+$ ssh gpu export PATH=$HOME/.local/bin:$PATH VK_DEVICE=cuda; rm -rf ~/kit/generated/setup-TIME-RANDOM
 
 == setup, with settings [local]
 $ nvidia-smi -L
-$ bash -s -- 'REPO/voice_kit'
+$ VK_DEVICE=cuda VK_REFS=s01 (in ..) python3 'REPO/scripts/worker_queue.py' --lane cpu,gpu --what 'setup of the worker' --folder 'REPO/voice_kit/generated/setup-TIME-RANDOM' bash -c 'until [ -e REPO/voice_kit/generated/setup-TIME-RANDOM/copied ]; do [ -d REPO/voice_kit/generated/setup-TIME-RANDOM ] || exit 1; sleep 1; done; bash REPO/voice_kit/generated/setup-TIME-RANDOM/setup.sh REPO/voice_kit'
+$ bash 'REPO/voice_kit/generated/setup-TIME-RANDOM/setup.sh' 'REPO/voice_kit'
   < a script that ends with: uv run python device.py
 + voice_kit/engines/chatterbox/chatterbox_gen.py -> ../chatterbox_gen.py
 + voice_kit/engines/chatterbox/pyproject.toml
@@ -276,8 +350,11 @@ $ bash -s -- 'REPO/voice_kit'
 
 == setup, with settings [local-docker]
 $ nvidia-smi -L
-$ bash -s -- 'REPO/voice_kit' own:1 'REPO/gpu'
+$ VK_DEVICE=cuda VK_REFS=s01 (in ..) python3 'REPO/scripts/worker_queue.py' --lane cpu,gpu --what 'setup of the worker' --folder 'REPO/voice_kit/generated/setup-TIME-RANDOM' --container explainer_setup-TIME-RANDOM bash -c 'until [ -e REPO/voice_kit/generated/setup-TIME-RANDOM/copied ]; do [ -d REPO/voice_kit/generated/setup-TIME-RANDOM ] || exit 1; sleep 1; done; bash REPO/voice_kit/generated/setup-TIME-RANDOM/setup.sh REPO/voice_kit own:1 REPO/gpu explainer_setup-TIME-RANDOM'
+$ bash 'REPO/voice_kit/generated/setup-TIME-RANDOM/setup.sh' 'REPO/voice_kit' own:1 'REPO/gpu' explainer_setup-TIME-RANDOM
   < a script that ends with: run python device.py
+$ docker kill explainer_setup-TIME-RANDOM
+$ docker inspect -f '{{.State.Running}}' explainer_setup-TIME-RANDOM
 + voice_kit/engines/chatterbox/chatterbox_gen.py -> ../chatterbox_gen.py
 + voice_kit/engines/dia/dia_gen.py -> ../dia_gen.py
 + voice_kit/models/
@@ -286,9 +363,11 @@ $ bash -s -- 'REPO/voice_kit' own:1 'REPO/gpu'
 == narrate, with settings [ssh]
 $ ssh gpu export PATH=$HOME/.local/bin:$PATH VK_DEVICE=cuda; mkdir ~/kit/generated/scene-TIME-RANDOM && cat > ~/kit/generated/scene-TIME-RANDOM/pending.json
   < [{"key": "a"}]
+$ ssh gpu export PATH=$HOME/.local/bin:$PATH VK_DEVICE=cuda; cat > ~/kit/generated/scene-TIME-RANDOM/made_by.json
+  < {"chatterbox:s02": {}}
 $ ssh gpu export PATH=$HOME/.local/bin:$PATH VK_DEVICE=cuda; cat > ~/kit/generated/scene-TIME-RANDOM/worker_queue.py
   < a script that ends with:     sys.exit(main())
-$ ssh -o ServerAliveInterval=15 -o ServerAliveCountMax=8 gpu export PATH=$HOME/.local/bin:$PATH VK_DEVICE=cuda; command -v python3 > /dev/null || { echo 'error: Python 3 is not installed on the worker' >&2; exit 1; }; python3 ~/kit/generated/scene-TIME-RANDOM/worker_queue.py --lane gpu --what 'narration of scene' --folder ~/kit/generated/scene-TIME-RANDOM bash -c '~/kit/run_pending.sh ~/kit/generated/scene-TIME-RANDOM/pending.json ~/kit/generated/scene-TIME-RANDOM/raw && echo NARRATION GENERATED && ~/kit/check_pending.sh ~/kit/generated/scene-TIME-RANDOM/pending.json ~/kit/generated/scene-TIME-RANDOM/raw ~/kit/generated/scene-TIME-RANDOM/checked'
+$ ssh -o ServerAliveInterval=15 -o ServerAliveCountMax=8 gpu export PATH=$HOME/.local/bin:$PATH VK_DEVICE=cuda; command -v python3 > /dev/null || { echo 'error: Python 3 is not installed on the worker' >&2; exit 1; }; python3 ~/kit/generated/scene-TIME-RANDOM/worker_queue.py --lane gpu --what 'narration of scene' --folder ~/kit/generated/scene-TIME-RANDOM bash -c '(cd ~/kit && uv run python made_by.py < generated/scene-TIME-RANDOM/pending.json > generated/scene-TIME-RANDOM/made_by_now.json && uv run python -c '\''import json, sys; before, now = (json.load(open(path)) for path in sys.argv[1:]); sys.exit(75 * any(before.get(voice) != made_by for voice, made_by in now.items()))'\'' generated/scene-TIME-RANDOM/made_by.json generated/scene-TIME-RANDOM/made_by_now.json) && ~/kit/run_pending.sh ~/kit/generated/scene-TIME-RANDOM/pending.json ~/kit/generated/scene-TIME-RANDOM/raw && echo NARRATION GENERATED && ~/kit/check_pending.sh ~/kit/generated/scene-TIME-RANDOM/pending.json ~/kit/generated/scene-TIME-RANDOM/raw ~/kit/generated/scene-TIME-RANDOM/checked'
 $ rsync -a 'gpu:~/kit/generated/scene-TIME-RANDOM/checked/' 'REPO/voice_kit/generated/scene_raw/checked/'
 $ ssh gpu export PATH=$HOME/.local/bin:$PATH VK_DEVICE=cuda; rm -rf ~/kit/generated/scene-TIME-RANDOM
 > generating on gpu
@@ -298,9 +377,11 @@ stages: transfer, transfer
 == narrate, with settings [ssh-docker]
 $ ssh gpu export PATH=$HOME/.local/bin:$PATH VK_DEVICE=cuda; mkdir ~/kit/generated/scene-TIME-RANDOM && cat > ~/kit/generated/scene-TIME-RANDOM/pending.json
   < [{"key": "a"}]
+$ ssh gpu export PATH=$HOME/.local/bin:$PATH VK_DEVICE=cuda; cat > ~/kit/generated/scene-TIME-RANDOM/made_by.json
+  < {"chatterbox:s02": {}}
 $ ssh gpu export PATH=$HOME/.local/bin:$PATH VK_DEVICE=cuda; cat > ~/kit/generated/scene-TIME-RANDOM/worker_queue.py
   < a script that ends with:     sys.exit(main())
-$ ssh -o ServerAliveInterval=15 -o ServerAliveCountMax=8 gpu export PATH=$HOME/.local/bin:$PATH VK_DEVICE=cuda; command -v python3 > /dev/null || { echo 'error: Python 3 is not installed on the worker' >&2; exit 1; }; python3 ~/kit/generated/scene-TIME-RANDOM/worker_queue.py --lane gpu --what 'narration of scene' --folder ~/kit/generated/scene-TIME-RANDOM --container explainer_scene-TIME-RANDOM bash -c 'cd ~/kit && [docker run on the host] -e VK_DEVICE=cuda -e VK_REFS=s01 --name explainer_scene-TIME-RANDOM own:1 bash -c '\''./run_pending.sh generated/scene-TIME-RANDOM/pending.json generated/scene-TIME-RANDOM/raw && echo NARRATION GENERATED && ./check_pending.sh generated/scene-TIME-RANDOM/pending.json generated/scene-TIME-RANDOM/raw generated/scene-TIME-RANDOM/checked'\'''
+$ ssh -o ServerAliveInterval=15 -o ServerAliveCountMax=8 gpu export PATH=$HOME/.local/bin:$PATH VK_DEVICE=cuda; command -v python3 > /dev/null || { echo 'error: Python 3 is not installed on the worker' >&2; exit 1; }; python3 ~/kit/generated/scene-TIME-RANDOM/worker_queue.py --lane gpu --what 'narration of scene' --folder ~/kit/generated/scene-TIME-RANDOM --container explainer_scene-TIME-RANDOM bash -c 'cd ~/kit && [docker run on the host] -e VK_DEVICE=cuda -e VK_REFS=s01 --name explainer_scene-TIME-RANDOM own:1 bash -c '\''/opt/vk/venv/bin/python made_by.py < generated/scene-TIME-RANDOM/pending.json > generated/scene-TIME-RANDOM/made_by_now.json && /opt/vk/venv/bin/python -c '\''\'\'''\''import json, sys; before, now = (json.load(open(path)) for path in sys.argv[1:]); sys.exit(75 * any(before.get(voice) != made_by for voice, made_by in now.items()))'\''\'\'''\'' generated/scene-TIME-RANDOM/made_by.json generated/scene-TIME-RANDOM/made_by_now.json && ./run_pending.sh generated/scene-TIME-RANDOM/pending.json generated/scene-TIME-RANDOM/raw && echo NARRATION GENERATED && ./check_pending.sh generated/scene-TIME-RANDOM/pending.json generated/scene-TIME-RANDOM/raw generated/scene-TIME-RANDOM/checked'\'''
 $ rsync -a 'gpu:~/kit/generated/scene-TIME-RANDOM/checked/' 'REPO/voice_kit/generated/scene_raw/checked/'
 $ ssh gpu export PATH=$HOME/.local/bin:$PATH VK_DEVICE=cuda; rm -rf ~/kit/generated/scene-TIME-RANDOM
 > generating on gpu
@@ -308,7 +389,10 @@ stages: transfer, transfer
 + voice_kit/generated/scene_raw/checked/
 
 == narrate, with settings [local]
-$ VK_DEVICE=cuda VK_REFS=s01 (in ..) python3 'REPO/scripts/worker_queue.py' --lane gpu --what 'narration of scene' --folder 'REPO/voice_kit/generated/scene-TIME-RANDOM' bash -c 'REPO/voice_kit/run_pending.sh REPO/voice_kit/generated/scene-TIME-RANDOM/pending.json REPO/voice_kit/generated/scene-TIME-RANDOM/raw && echo NARRATION GENERATED && REPO/voice_kit/check_pending.sh REPO/voice_kit/generated/scene-TIME-RANDOM/pending.json REPO/voice_kit/generated/scene-TIME-RANDOM/raw REPO/voice_kit/generated/scene-TIME-RANDOM/checked'
+$ VK_DEVICE=cuda VK_REFS=s01 (in ..) python3 'REPO/scripts/worker_queue.py' --lane gpu --what 'narration of scene' --folder 'REPO/voice_kit/generated/scene-TIME-RANDOM' bash -c '(cd REPO/voice_kit && uv run python made_by.py < generated/scene-TIME-RANDOM/pending.json > generated/scene-TIME-RANDOM/made_by_now.json && uv run python -c '"'"'import json, sys; before, now = (json.load(open(path)) for path in sys.argv[1:]); sys.exit(75 * any(before.get(voice) != made_by for voice, made_by in now.items()))'"'"' generated/scene-TIME-RANDOM/made_by.json generated/scene-TIME-RANDOM/made_by_now.json) && REPO/voice_kit/run_pending.sh REPO/voice_kit/generated/scene-TIME-RANDOM/pending.json REPO/voice_kit/generated/scene-TIME-RANDOM/raw && echo NARRATION GENERATED && REPO/voice_kit/check_pending.sh REPO/voice_kit/generated/scene-TIME-RANDOM/pending.json REPO/voice_kit/generated/scene-TIME-RANDOM/raw REPO/voice_kit/generated/scene-TIME-RANDOM/checked'
+$ VK_DEVICE=cuda VK_REFS=s01 (in voice_kit) uv run python made_by.py
+  < [{"key": "a"}]
+$ VK_DEVICE=cuda VK_REFS=s01 (in voice_kit) uv run python -c 'import json, sys; before, now = (json.load(open(path)) for path in sys.argv[1:]); sys.exit(75 * any(before.get(voice) != made_by for voice, made_by in now.items()))' generated/scene-TIME-RANDOM/made_by.json generated/scene-TIME-RANDOM/made_by_now.json
 $ VK_DEVICE=cuda VK_REFS=s01 voice_kit/run_pending.sh 'REPO/voice_kit/generated/scene-TIME-RANDOM/pending.json' 'REPO/voice_kit/generated/scene-TIME-RANDOM/raw'
 $ VK_DEVICE=cuda VK_REFS=s01 voice_kit/check_pending.sh 'REPO/voice_kit/generated/scene-TIME-RANDOM/pending.json' 'REPO/voice_kit/generated/scene-TIME-RANDOM/raw' 'REPO/voice_kit/generated/scene-TIME-RANDOM/checked'
 > generating locally
@@ -317,8 +401,11 @@ stages: generate 1, check 1
 + voice_kit/generated/scene_raw/checked/from_check_pending.sh.wav
 
 == narrate, with settings [local-docker]
-$ VK_DEVICE=cuda VK_REFS=s01 (in ..) python3 'REPO/scripts/worker_queue.py' --lane gpu --what 'narration of scene' --folder 'REPO/voice_kit/generated/scene-TIME-RANDOM' --container explainer_scene-TIME-RANDOM bash -c 'cd REPO/voice_kit && docker run --rm --gpus all --user $(id -u):$(id -g) -e HOME=/tmp -v "$PWD:/workspace" -v REPO/explainer:/workspace/explainer:ro -v explainer-hf-cache:/cache/huggingface -w /workspace -e VK_DEVICE=cuda -e VK_REFS=s01 --name explainer_scene-TIME-RANDOM own:1 bash -c '"'"'./run_pending.sh generated/scene-TIME-RANDOM/pending.json generated/scene-TIME-RANDOM/raw && echo NARRATION GENERATED && ./check_pending.sh generated/scene-TIME-RANDOM/pending.json generated/scene-TIME-RANDOM/raw generated/scene-TIME-RANDOM/checked'"'"''
+$ VK_DEVICE=cuda VK_REFS=s01 (in ..) python3 'REPO/scripts/worker_queue.py' --lane gpu --what 'narration of scene' --folder 'REPO/voice_kit/generated/scene-TIME-RANDOM' --container explainer_scene-TIME-RANDOM bash -c 'cd REPO/voice_kit && docker run --rm --gpus all --user $(id -u):$(id -g) -e HOME=/tmp -v "$PWD:/workspace" -v REPO/explainer:/workspace/explainer:ro -v explainer-hf-cache:/cache/huggingface -w /workspace -e VK_DEVICE=cuda -e VK_REFS=s01 --name explainer_scene-TIME-RANDOM own:1 bash -c '"'"'/opt/vk/venv/bin/python made_by.py < generated/scene-TIME-RANDOM/pending.json > generated/scene-TIME-RANDOM/made_by_now.json && /opt/vk/venv/bin/python -c '"'"'\'"'"''"'"'import json, sys; before, now = (json.load(open(path)) for path in sys.argv[1:]); sys.exit(75 * any(before.get(voice) != made_by for voice, made_by in now.items()))'"'"'\'"'"''"'"' generated/scene-TIME-RANDOM/made_by.json generated/scene-TIME-RANDOM/made_by_now.json && ./run_pending.sh generated/scene-TIME-RANDOM/pending.json generated/scene-TIME-RANDOM/raw && echo NARRATION GENERATED && ./check_pending.sh generated/scene-TIME-RANDOM/pending.json generated/scene-TIME-RANDOM/raw generated/scene-TIME-RANDOM/checked'"'"''
 $ [docker run here] --name explainer_scene-TIME-RANDOM own:1
+$ HOME=/tmp VK_DEVICE=cuda VK_REFS=s01 (in voice_kit) python made_by.py
+  < [{"key": "a"}]
+$ HOME=/tmp VK_DEVICE=cuda VK_REFS=s01 (in voice_kit) python -c 'import json, sys; before, now = (json.load(open(path)) for path in sys.argv[1:]); sys.exit(75 * any(before.get(voice) != made_by for voice, made_by in now.items()))' generated/scene-TIME-RANDOM/made_by.json generated/scene-TIME-RANDOM/made_by_now.json
 $ HOME=/tmp VK_DEVICE=cuda VK_REFS=s01 voice_kit/run_pending.sh generated/scene-TIME-RANDOM/pending.json generated/scene-TIME-RANDOM/raw
 $ HOME=/tmp VK_DEVICE=cuda VK_REFS=s01 voice_kit/check_pending.sh generated/scene-TIME-RANDOM/pending.json generated/scene-TIME-RANDOM/raw generated/scene-TIME-RANDOM/checked
 $ docker kill explainer_scene-TIME-RANDOM
@@ -346,66 +433,101 @@ $ HOME=/tmp VK_DEVICE=cuda VK_REFS=s01 (in voice_kit) python made_by.py
   < [{"key": "a"}]
 
 == train, with settings [ssh]
-$ ssh gpu export PATH=$HOME/.local/bin:$PATH VK_DEVICE=cuda; cd ~/kit && VK_COMMIT=c0ff1e ./train.sh v2 300
+$ ssh gpu export PATH=$HOME/.local/bin:$PATH VK_DEVICE=cuda; mkdir -p ~/kit/generated/train-v2-TIME-RANDOM
+$ ssh gpu export PATH=$HOME/.local/bin:$PATH VK_DEVICE=cuda; cat > ~/kit/generated/train-v2-TIME-RANDOM/worker_queue.py
+  < a script that ends with:     sys.exit(main())
+$ ssh -o ServerAliveInterval=15 -o ServerAliveCountMax=8 gpu export PATH=$HOME/.local/bin:$PATH VK_DEVICE=cuda; command -v python3 > /dev/null || { echo 'error: Python 3 is not installed on the worker' >&2; exit 1; }; python3 ~/kit/generated/train-v2-TIME-RANDOM/worker_queue.py --lane gpu --what 'training of v2' --folder ~/kit/generated/train-v2-TIME-RANDOM --background bash -c 'cd ~/kit && VK_COMMIT=c0ff1e ./train.sh v2 300'
+$ ssh gpu export PATH=$HOME/.local/bin:$PATH VK_DEVICE=cuda; rm -rf ~/kit/generated/train-v2-TIME-RANDOM
 
 == train, with settings [ssh-docker]
-$ ssh gpu export PATH=$HOME/.local/bin:$PATH VK_DEVICE=cuda; cd ~/kit && [docker run on the host] -e VK_DEVICE=cuda -e VK_REFS=s01 -d --name explainer_train_mine_v2 -e VK_TRAIN_FG=1 -e VK_COMMIT=c0ff1e own:1 ./train.sh v2 300
+$ ssh gpu export PATH=$HOME/.local/bin:$PATH VK_DEVICE=cuda; mkdir -p ~/kit/generated/train-v2-TIME-RANDOM
+$ ssh gpu export PATH=$HOME/.local/bin:$PATH VK_DEVICE=cuda; cat > ~/kit/generated/train-v2-TIME-RANDOM/worker_queue.py
+  < a script that ends with:     sys.exit(main())
+$ ssh -o ServerAliveInterval=15 -o ServerAliveCountMax=8 gpu export PATH=$HOME/.local/bin:$PATH VK_DEVICE=cuda; command -v python3 > /dev/null || { echo 'error: Python 3 is not installed on the worker' >&2; exit 1; }; python3 ~/kit/generated/train-v2-TIME-RANDOM/worker_queue.py --lane gpu --what 'training of v2' --folder ~/kit/generated/train-v2-TIME-RANDOM --container explainer_train_mine_v2 --background bash -c 'cd ~/kit && [docker run on the host] -e VK_DEVICE=cuda -e VK_REFS=s01 -d --name explainer_train_mine_v2 -e VK_TRAIN_FG=1 -e VK_COMMIT=c0ff1e own:1 ./train.sh v2 300 && { nohup docker wait explainer_train_mine_v2 > /dev/null 2>&1 < /dev/null & }'
+$ ssh gpu export PATH=$HOME/.local/bin:$PATH VK_DEVICE=cuda; rm -rf ~/kit/generated/train-v2-TIME-RANDOM
 > training mine_v2 in container explainer_train_mine_v2 on gpu (ssh gpu docker logs -f explainer_train_mine_v2; docker stop explainer_train_mine_v2 to cancel)
 
 == train, with settings [local]
+$ VK_DEVICE=cuda VK_REFS=s01 (in ..) python3 'REPO/scripts/worker_queue.py' --lane gpu --what 'training of v2' --folder 'REPO/voice_kit/generated/train-v2-TIME-RANDOM' --background bash -c 'cd REPO/voice_kit && VK_COMMIT=c0ff1e ./train.sh v2 300'
 $ VK_COMMIT=c0ff1e VK_DEVICE=cuda VK_REFS=s01 voice_kit/train.sh v2 300
 
 == train, with settings [local-docker]
+$ VK_DEVICE=cuda VK_REFS=s01 (in ..) python3 'REPO/scripts/worker_queue.py' --lane gpu --what 'training of v2' --folder 'REPO/voice_kit/generated/train-v2-TIME-RANDOM' --container explainer_train_mine_v2 --background bash -c 'cd REPO/voice_kit && docker run --rm --gpus all --user $(id -u):$(id -g) -e HOME=/tmp -v "$PWD:/workspace" -v REPO/explainer:/workspace/explainer:ro -v explainer-hf-cache:/cache/huggingface -w /workspace -e VK_DEVICE=cuda -e VK_REFS=s01 -d --name explainer_train_mine_v2 -e VK_TRAIN_FG=1 -e VK_COMMIT=c0ff1e own:1 ./train.sh v2 300 && { nohup docker wait explainer_train_mine_v2 > /dev/null 2>&1 < /dev/null & }'
 $ [docker run here] -d --name explainer_train_mine_v2 own:1
 $ HOME=/tmp VK_COMMIT=c0ff1e VK_DEVICE=cuda VK_REFS=s01 VK_TRAIN_FG=1 voice_kit/train.sh v2 300
+$ docker wait explainer_train_mine_v2
 > training mine_v2 in container explainer_train_mine_v2 (docker logs -f explainer_train_mine_v2; docker stop explainer_train_mine_v2 to cancel)
 
 == eval, with settings [ssh]
-$ ssh gpu export PATH=$HOME/.local/bin:$PATH VK_DEVICE=cuda; cd ~/kit && VK_DATASET=mine_v2 VK_REFS=s01 uv run python export_trained.py 100 200 && VK_DATASET=mine_v2 VK_REFS=s01 uv run python eval_ckpts.py trained_100 trained_200
+$ ssh gpu export PATH=$HOME/.local/bin:$PATH VK_DEVICE=cuda; mkdir -p ~/kit/generated/eval-v2-TIME-RANDOM
+$ ssh gpu export PATH=$HOME/.local/bin:$PATH VK_DEVICE=cuda; cat > ~/kit/generated/eval-v2-TIME-RANDOM/worker_queue.py
+  < a script that ends with:     sys.exit(main())
+$ ssh -o ServerAliveInterval=15 -o ServerAliveCountMax=8 gpu export PATH=$HOME/.local/bin:$PATH VK_DEVICE=cuda; command -v python3 > /dev/null || { echo 'error: Python 3 is not installed on the worker' >&2; exit 1; }; python3 ~/kit/generated/eval-v2-TIME-RANDOM/worker_queue.py --lane gpu --what 'scoring of v2' --folder ~/kit/generated/eval-v2-TIME-RANDOM bash -c 'cd ~/kit && VK_DATASET=mine_v2 VK_REFS=s01 uv run python export_trained.py 100 200 && VK_DATASET=mine_v2 VK_REFS=s01 uv run python eval_ckpts.py trained_100 trained_200'
+$ ssh gpu export PATH=$HOME/.local/bin:$PATH VK_DEVICE=cuda; rm -rf ~/kit/generated/eval-v2-TIME-RANDOM
 
 == eval, with settings [ssh-docker]
-$ ssh gpu export PATH=$HOME/.local/bin:$PATH VK_DEVICE=cuda; cd ~/kit && [docker run on the host] -e VK_DEVICE=cuda -e VK_REFS=s01 -e VK_DATASET=mine_v2 -e VK_REFS=s01 own:1 bash -c '/opt/vk/venv/bin/python export_trained.py 100 200 && /opt/vk/venv/bin/python eval_ckpts.py trained_100 trained_200'
+$ ssh gpu export PATH=$HOME/.local/bin:$PATH VK_DEVICE=cuda; mkdir -p ~/kit/generated/eval-v2-TIME-RANDOM
+$ ssh gpu export PATH=$HOME/.local/bin:$PATH VK_DEVICE=cuda; cat > ~/kit/generated/eval-v2-TIME-RANDOM/worker_queue.py
+  < a script that ends with:     sys.exit(main())
+$ ssh -o ServerAliveInterval=15 -o ServerAliveCountMax=8 gpu export PATH=$HOME/.local/bin:$PATH VK_DEVICE=cuda; command -v python3 > /dev/null || { echo 'error: Python 3 is not installed on the worker' >&2; exit 1; }; python3 ~/kit/generated/eval-v2-TIME-RANDOM/worker_queue.py --lane gpu --what 'scoring of v2' --folder ~/kit/generated/eval-v2-TIME-RANDOM --container explainer_eval-v2-TIME-RANDOM bash -c 'cd ~/kit && [docker run on the host] -e VK_DEVICE=cuda -e VK_REFS=s01 --name explainer_eval-v2-TIME-RANDOM -e VK_DATASET=mine_v2 -e VK_REFS=s01 own:1 bash -c '\''/opt/vk/venv/bin/python export_trained.py 100 200 && /opt/vk/venv/bin/python eval_ckpts.py trained_100 trained_200'\'''
+$ ssh gpu export PATH=$HOME/.local/bin:$PATH VK_DEVICE=cuda; rm -rf ~/kit/generated/eval-v2-TIME-RANDOM
 
 == eval, with settings [local]
+$ VK_DEVICE=cuda VK_REFS=s01 (in ..) python3 'REPO/scripts/worker_queue.py' --lane gpu --what 'scoring of v2' --folder 'REPO/voice_kit/generated/eval-v2-TIME-RANDOM' bash -c 'cd REPO/voice_kit && VK_DATASET=mine_v2 VK_REFS=s01 uv run python export_trained.py 100 200 && VK_DATASET=mine_v2 VK_REFS=s01 uv run python eval_ckpts.py trained_100 trained_200'
 $ VK_DATASET=mine_v2 VK_DEVICE=cuda VK_REFS=s01 (in voice_kit) uv run python export_trained.py 100 200
 $ VK_DATASET=mine_v2 VK_DEVICE=cuda VK_REFS=s01 (in voice_kit) uv run python eval_ckpts.py trained_100 trained_200
 
 == eval, with settings [local-docker]
-$ [docker run here] own:1
+$ VK_DEVICE=cuda VK_REFS=s01 (in ..) python3 'REPO/scripts/worker_queue.py' --lane gpu --what 'scoring of v2' --folder 'REPO/voice_kit/generated/eval-v2-TIME-RANDOM' --container explainer_eval-v2-TIME-RANDOM bash -c 'cd REPO/voice_kit && docker run --rm --gpus all --user $(id -u):$(id -g) -e HOME=/tmp -v "$PWD:/workspace" -v REPO/explainer:/workspace/explainer:ro -v explainer-hf-cache:/cache/huggingface -w /workspace -e VK_DEVICE=cuda -e VK_REFS=s01 --name explainer_eval-v2-TIME-RANDOM -e VK_DATASET=mine_v2 -e VK_REFS=s01 own:1 bash -c '"'"'/opt/vk/venv/bin/python export_trained.py 100 200 && /opt/vk/venv/bin/python eval_ckpts.py trained_100 trained_200'"'"''
+$ [docker run here] --name explainer_eval-v2-TIME-RANDOM own:1
 $ HOME=/tmp VK_DATASET=mine_v2 VK_DEVICE=cuda VK_REFS=s01 (in voice_kit) python export_trained.py 100 200
 $ HOME=/tmp VK_DATASET=mine_v2 VK_DEVICE=cuda VK_REFS=s01 (in voice_kit) python eval_ckpts.py trained_100 trained_200
+$ docker kill explainer_eval-v2-TIME-RANDOM
+$ docker inspect -f '{{.State.Running}}' explainer_eval-v2-TIME-RANDOM
 
 == compare, with settings [ssh]
-$ rsync -a 'REPO/explainer/pronunciations.json' 'gpu:~/kit/explainer/'
-$ ssh gpu export PATH=$HOME/.local/bin:$PATH VK_DEVICE=cuda; cd ~/kit && uv run python compare_voices.py duel chatterbox:s02+s05 kokoro:af_heart
+$ ssh gpu export PATH=$HOME/.local/bin:$PATH VK_DEVICE=cuda; mkdir -p ~/kit/generated/compare-TIME-RANDOM
+$ ssh gpu export PATH=$HOME/.local/bin:$PATH VK_DEVICE=cuda; cat > ~/kit/generated/compare-TIME-RANDOM/pronunciations.json
+$ ssh gpu export PATH=$HOME/.local/bin:$PATH VK_DEVICE=cuda; cat > ~/kit/generated/compare-TIME-RANDOM/worker_queue.py
+  < a script that ends with:     sys.exit(main())
+$ ssh -o ServerAliveInterval=15 -o ServerAliveCountMax=8 gpu export PATH=$HOME/.local/bin:$PATH VK_DEVICE=cuda; command -v python3 > /dev/null || { echo 'error: Python 3 is not installed on the worker' >&2; exit 1; }; python3 ~/kit/generated/compare-TIME-RANDOM/worker_queue.py --lane gpu --what 'comparison of 2 voices' --folder ~/kit/generated/compare-TIME-RANDOM bash -c 'cp ~/kit/generated/compare-TIME-RANDOM/pronunciations.json ~/kit/explainer/ && cd ~/kit && uv run python compare_voices.py duel chatterbox:s02+s05 kokoro:af_heart'
 $ rsync -a 'gpu:~/kit/generated/eval/duel/' 'REPO/voice_kit/generated/eval/duel/'
+$ ssh gpu export PATH=$HOME/.local/bin:$PATH VK_DEVICE=cuda; rm -rf ~/kit/generated/compare-TIME-RANDOM
 + voice_kit/generated/eval/duel/
 
 == compare, with settings [ssh-docker]
-$ rsync -a 'REPO/explainer/pronunciations.json' 'gpu:~/kit/explainer/'
-$ ssh gpu export PATH=$HOME/.local/bin:$PATH VK_DEVICE=cuda; cd ~/kit && [docker run on the host] -e VK_DEVICE=cuda -e VK_REFS=s01 own:1 python compare_voices.py duel chatterbox:s02+s05 kokoro:af_heart
+$ ssh gpu export PATH=$HOME/.local/bin:$PATH VK_DEVICE=cuda; mkdir -p ~/kit/generated/compare-TIME-RANDOM
+$ ssh gpu export PATH=$HOME/.local/bin:$PATH VK_DEVICE=cuda; cat > ~/kit/generated/compare-TIME-RANDOM/pronunciations.json
+$ ssh gpu export PATH=$HOME/.local/bin:$PATH VK_DEVICE=cuda; cat > ~/kit/generated/compare-TIME-RANDOM/worker_queue.py
+  < a script that ends with:     sys.exit(main())
+$ ssh -o ServerAliveInterval=15 -o ServerAliveCountMax=8 gpu export PATH=$HOME/.local/bin:$PATH VK_DEVICE=cuda; command -v python3 > /dev/null || { echo 'error: Python 3 is not installed on the worker' >&2; exit 1; }; python3 ~/kit/generated/compare-TIME-RANDOM/worker_queue.py --lane gpu --what 'comparison of 2 voices' --folder ~/kit/generated/compare-TIME-RANDOM --container explainer_compare-TIME-RANDOM bash -c 'cp ~/kit/generated/compare-TIME-RANDOM/pronunciations.json ~/kit/explainer/ && cd ~/kit && [docker run on the host] -e VK_DEVICE=cuda -e VK_REFS=s01 --name explainer_compare-TIME-RANDOM own:1 python compare_voices.py duel chatterbox:s02+s05 kokoro:af_heart'
 $ rsync -a 'gpu:~/kit/generated/eval/duel/' 'REPO/voice_kit/generated/eval/duel/'
+$ ssh gpu export PATH=$HOME/.local/bin:$PATH VK_DEVICE=cuda; rm -rf ~/kit/generated/compare-TIME-RANDOM
 + voice_kit/generated/eval/duel/
 
 == compare, with settings [local]
+$ VK_DEVICE=cuda VK_REFS=s01 (in ..) python3 'REPO/scripts/worker_queue.py' --lane gpu --what 'comparison of 2 voices' --folder 'REPO/voice_kit/generated/compare-TIME-RANDOM' bash -c 'cd REPO/voice_kit && uv run python compare_voices.py duel chatterbox:s02+s05 kokoro:af_heart'
 $ VK_DEVICE=cuda VK_REFS=s01 (in voice_kit) uv run python compare_voices.py duel chatterbox:s02+s05 kokoro:af_heart
 
 == compare, with settings [local-docker]
-$ [docker run here] own:1
+$ VK_DEVICE=cuda VK_REFS=s01 (in ..) python3 'REPO/scripts/worker_queue.py' --lane gpu --what 'comparison of 2 voices' --folder 'REPO/voice_kit/generated/compare-TIME-RANDOM' --container explainer_compare-TIME-RANDOM bash -c 'cd REPO/voice_kit && docker run --rm --gpus all --user $(id -u):$(id -g) -e HOME=/tmp -v "$PWD:/workspace" -v REPO/explainer:/workspace/explainer:ro -v explainer-hf-cache:/cache/huggingface -w /workspace -e VK_DEVICE=cuda -e VK_REFS=s01 --name explainer_compare-TIME-RANDOM own:1 python compare_voices.py duel chatterbox:s02+s05 kokoro:af_heart'
+$ [docker run here] --name explainer_compare-TIME-RANDOM own:1
 $ HOME=/tmp VK_DEVICE=cuda VK_REFS=s01 (in voice_kit) python compare_voices.py duel chatterbox:s02+s05 kokoro:af_heart
+$ docker kill explainer_compare-TIME-RANDOM
+$ docker inspect -f '{{.State.Running}}' explainer_compare-TIME-RANDOM
 
 == setup, failing [ssh]
-sent before it stopped: 8
+sent before it stopped: 13
 > warning: about to stop
 exit code 6
 
 == setup, failing [ssh-docker]
-sent before it stopped: 9
+sent before it stopped: 14
 > warning: about to stop
 exit code 6
 
 == setup, failing [local]
-sent before it stopped: 2
+sent before it stopped: 3
 > warning: about to stop
 + voice_kit/engines/chatterbox/chatterbox_gen.py -> ../chatterbox_gen.py
 + voice_kit/engines/chatterbox/pyproject.toml
@@ -421,7 +543,7 @@ sent before it stopped: 2
 exit code 6
 
 == setup, failing [local-docker]
-sent before it stopped: 2
+sent before it stopped: 5
 > warning: about to stop
 + voice_kit/engines/chatterbox/chatterbox_gen.py -> ../chatterbox_gen.py
 + voice_kit/engines/dia/dia_gen.py -> ../dia_gen.py
@@ -430,7 +552,7 @@ sent before it stopped: 2
 exit code 6
 
 == narrate, failing [ssh ssh-docker]
-sent before it stopped: 4
+sent before it stopped: 5
 > generating on gpu
 > warning: about to stop
 > the narration engine failed (exit 7); its last output:
@@ -440,7 +562,7 @@ stages: transfer
 exit code 7
 
 == narrate, failing [local]
-sent before it stopped: 2
+sent before it stopped: 4
 > generating locally
 > warning: about to stop
 > the narration engine failed (exit 7); its last output:
@@ -449,7 +571,7 @@ sent before it stopped: 2
 exit code 7
 
 == narrate, failing [local-docker]
-sent before it stopped: 5
+sent before it stopped: 7
 > generating locally
 > warning: about to stop
 > the narration engine failed (exit 7); its last output:
@@ -467,13 +589,18 @@ sent before it stopped: 2
 > warning: about to stop
 exit code 3
 
-== train, failing [ssh ssh-docker local]
-sent before it stopped: 1
+== train, failing [ssh ssh-docker]
+sent before it stopped: 4
+> warning: about to stop
+exit code 9
+
+== train, failing [local]
+sent before it stopped: 2
 > warning: about to stop
 exit code 9
 
 == train, failing [local-docker]
-sent before it stopped: 2
+sent before it stopped: 3
 > warning: about to stop
 exit code 9
 
@@ -488,28 +615,33 @@ sent before it stopped: 1
 > update=100
 > trained_100.pt
 
-== eval, failing [ssh ssh-docker local]
-sent before it stopped: 1
+== eval, failing [ssh ssh-docker]
+sent before it stopped: 4
+> warning: about to stop
+exit code 5
+
+== eval, failing [local]
+sent before it stopped: 2
 > warning: about to stop
 exit code 5
 
 == eval, failing [local-docker]
-sent before it stopped: 2
+sent before it stopped: 5
 > warning: about to stop
 exit code 5
 
 == compare, failing [ssh ssh-docker local-docker]
-sent before it stopped: 2
+sent before it stopped: 5
 > warning: about to stop
 exit code 4
 
 == compare, failing [local]
-sent before it stopped: 1
+sent before it stopped: 2
 > warning: about to stop
 exit code 4
 
 == narrate, failing in the check [ssh ssh-docker]
-sent before it stopped: 4
+sent before it stopped: 5
 > generating on gpu
 > warning: about to stop
 > the narration engine failed (exit 8); its last output:
@@ -519,7 +651,7 @@ stages: transfer
 exit code 8
 
 == narrate, failing in the check [local]
-sent before it stopped: 3
+sent before it stopped: 5
 > generating locally
 >   generate  ██████████████████████████████ 1/1
 > warning: about to stop
@@ -528,7 +660,7 @@ stages: generate 1, check 1
 exit code 8
 
 == narrate, failing in the check [local-docker]
-sent before it stopped: 6
+sent before it stopped: 8
 > generating locally
 >   generate  ██████████████████████████████ 1/1
 > warning: about to stop
@@ -537,10 +669,10 @@ stages: generate 1, check 1
 exit code 8
 
 == setup, without a GPU [ssh]
-sent before it stopped: 8
+sent before it stopped: 13
 
 == setup, without a GPU [ssh-docker]
-sent before it stopped: 9
+sent before it stopped: 14
 
 == setup, without a GPU [local local-docker]
 sent before it stopped: 1
@@ -548,23 +680,35 @@ sent before it stopped: 1
 exit code 1
 
 == train, for 100 epochs [ssh]
-$ ssh gpu export PATH=$HOME/.local/bin:$PATH; cd voice_kit && VK_COMMIT=c0ff1e ./train.sh v2 100
+$ ssh gpu export PATH=$HOME/.local/bin:$PATH; mkdir -p voice_kit/generated/train-v2-TIME-RANDOM
+$ ssh gpu export PATH=$HOME/.local/bin:$PATH; cat > voice_kit/generated/train-v2-TIME-RANDOM/worker_queue.py
+  < a script that ends with:     sys.exit(main())
+$ ssh -o ServerAliveInterval=15 -o ServerAliveCountMax=8 gpu export PATH=$HOME/.local/bin:$PATH; command -v python3 > /dev/null || { echo 'error: Python 3 is not installed on the worker' >&2; exit 1; }; python3 voice_kit/generated/train-v2-TIME-RANDOM/worker_queue.py --lane gpu --what 'training of v2' --folder voice_kit/generated/train-v2-TIME-RANDOM --background bash -c 'cd voice_kit && VK_COMMIT=c0ff1e ./train.sh v2 100'
+$ ssh gpu export PATH=$HOME/.local/bin:$PATH; rm -rf voice_kit/generated/train-v2-TIME-RANDOM
 
 == train, for 100 epochs [ssh-docker]
-$ ssh gpu export PATH=$HOME/.local/bin:$PATH; cd voice_kit && [docker run on the host] -d --name explainer_train_mine_v2 -e VK_TRAIN_FG=1 -e VK_COMMIT=c0ff1e explainer-gpu:latest ./train.sh v2 100
+$ ssh gpu export PATH=$HOME/.local/bin:$PATH; mkdir -p voice_kit/generated/train-v2-TIME-RANDOM
+$ ssh gpu export PATH=$HOME/.local/bin:$PATH; cat > voice_kit/generated/train-v2-TIME-RANDOM/worker_queue.py
+  < a script that ends with:     sys.exit(main())
+$ ssh -o ServerAliveInterval=15 -o ServerAliveCountMax=8 gpu export PATH=$HOME/.local/bin:$PATH; command -v python3 > /dev/null || { echo 'error: Python 3 is not installed on the worker' >&2; exit 1; }; python3 voice_kit/generated/train-v2-TIME-RANDOM/worker_queue.py --lane gpu --what 'training of v2' --folder voice_kit/generated/train-v2-TIME-RANDOM --container explainer_train_mine_v2 --background bash -c 'cd voice_kit && [docker run on the host] -d --name explainer_train_mine_v2 -e VK_TRAIN_FG=1 -e VK_COMMIT=c0ff1e explainer-gpu:latest ./train.sh v2 100 && { nohup docker wait explainer_train_mine_v2 > /dev/null 2>&1 < /dev/null & }'
+$ ssh gpu export PATH=$HOME/.local/bin:$PATH; rm -rf voice_kit/generated/train-v2-TIME-RANDOM
 > training mine_v2 in container explainer_train_mine_v2 on gpu (ssh gpu docker logs -f explainer_train_mine_v2; docker stop explainer_train_mine_v2 to cancel)
 
 == train, for 100 epochs [local]
+$ (in ..) python3 'REPO/scripts/worker_queue.py' --lane gpu --what 'training of v2' --folder 'REPO/voice_kit/generated/train-v2-TIME-RANDOM' --background bash -c 'cd REPO/voice_kit && VK_COMMIT=c0ff1e ./train.sh v2 100'
 $ VK_COMMIT=c0ff1e voice_kit/train.sh v2 100
 
 == train, for 100 epochs [local-docker]
+$ (in ..) python3 'REPO/scripts/worker_queue.py' --lane gpu --what 'training of v2' --folder 'REPO/voice_kit/generated/train-v2-TIME-RANDOM' --container explainer_train_mine_v2 --background bash -c 'cd REPO/voice_kit && docker run --rm --gpus all --user $(id -u):$(id -g) -e HOME=/tmp -v "$PWD:/workspace" -v REPO/explainer:/workspace/explainer:ro -v explainer-hf-cache:/cache/huggingface -w /workspace -d --name explainer_train_mine_v2 -e VK_TRAIN_FG=1 -e VK_COMMIT=c0ff1e explainer-gpu:latest ./train.sh v2 100 && { nohup docker wait explainer_train_mine_v2 > /dev/null 2>&1 < /dev/null & }'
 $ [docker run here] -d --name explainer_train_mine_v2 explainer-gpu:latest
 $ HOME=/tmp VK_COMMIT=c0ff1e VK_TRAIN_FG=1 voice_kit/train.sh v2 100
+$ docker wait explainer_train_mine_v2
 > training mine_v2 in container explainer_train_mine_v2 (docker logs -f explainer_train_mine_v2; docker stop explainer_train_mine_v2 to cancel)
 
 == setup, with spaces [local]
 $ nvidia-smi -L
-$ bash -s -- 'REPO/voice_kit'
+$ VK_DEVICE=a gpu VK_REFS=s 1 (in ..) python3 'REPO/scripts/worker_queue.py' --lane cpu,gpu --what 'setup of the worker' --folder 'REPO/voice_kit/generated/setup-TIME-RANDOM' bash -c 'until [ -e REPO/voice_kit/generated/setup-TIME-RANDOM/copied ]; do [ -d REPO/voice_kit/generated/setup-TIME-RANDOM ] || exit 1; sleep 1; done; bash REPO/voice_kit/generated/setup-TIME-RANDOM/setup.sh REPO/voice_kit'
+$ bash 'REPO/voice_kit/generated/setup-TIME-RANDOM/setup.sh' 'REPO/voice_kit'
   < a script that ends with: uv run python device.py
 + voice_kit/engines/chatterbox/chatterbox_gen.py -> ../chatterbox_gen.py
 + voice_kit/engines/chatterbox/pyproject.toml
@@ -580,15 +724,21 @@ $ bash -s -- 'REPO/voice_kit'
 
 == setup, with spaces [local-docker]
 $ nvidia-smi -L
-$ bash -s -- 'REPO/voice_kit' 'own image' 'REPO/gpu'
+$ VK_DEVICE=a gpu VK_REFS=s 1 (in ..) python3 'REPO/scripts/worker_queue.py' --lane cpu,gpu --what 'setup of the worker' --folder 'REPO/voice_kit/generated/setup-TIME-RANDOM' --container explainer_setup-TIME-RANDOM bash -c 'until [ -e REPO/voice_kit/generated/setup-TIME-RANDOM/copied ]; do [ -d REPO/voice_kit/generated/setup-TIME-RANDOM ] || exit 1; sleep 1; done; bash REPO/voice_kit/generated/setup-TIME-RANDOM/setup.sh REPO/voice_kit own\ image REPO/gpu explainer_setup-TIME-RANDOM'
+$ bash 'REPO/voice_kit/generated/setup-TIME-RANDOM/setup.sh' 'REPO/voice_kit' 'own image' 'REPO/gpu' explainer_setup-TIME-RANDOM
   < a script that ends with: run python device.py
+$ docker kill explainer_setup-TIME-RANDOM
+$ docker inspect -f '{{.State.Running}}' explainer_setup-TIME-RANDOM
 + voice_kit/engines/chatterbox/chatterbox_gen.py -> ../chatterbox_gen.py
 + voice_kit/engines/dia/dia_gen.py -> ../dia_gen.py
 + voice_kit/models/
 + voice_kit/train_data/Emilia_ZH_EN_pinyin/
 
 == narrate, with spaces [local]
-$ VK_DEVICE=a gpu VK_REFS=s 1 (in ..) python3 'REPO/scripts/worker_queue.py' --lane gpu --what 'narration of two_words' --folder 'REPO/voice_kit/generated/two_words-TIME-RANDOM' bash -c 'REPO/voice_kit/run_pending.sh REPO/voice_kit/generated/two_words-TIME-RANDOM/pending.json REPO/voice_kit/generated/two_words-TIME-RANDOM/raw && echo NARRATION GENERATED && REPO/voice_kit/check_pending.sh REPO/voice_kit/generated/two_words-TIME-RANDOM/pending.json REPO/voice_kit/generated/two_words-TIME-RANDOM/raw REPO/voice_kit/generated/two_words-TIME-RANDOM/checked'
+$ VK_DEVICE=a gpu VK_REFS=s 1 (in ..) python3 'REPO/scripts/worker_queue.py' --lane gpu --what 'narration of two_words' --folder 'REPO/voice_kit/generated/two_words-TIME-RANDOM' bash -c '(cd REPO/voice_kit && uv run python made_by.py < generated/two_words-TIME-RANDOM/pending.json > generated/two_words-TIME-RANDOM/made_by_now.json && uv run python -c '"'"'import json, sys; before, now = (json.load(open(path)) for path in sys.argv[1:]); sys.exit(75 * any(before.get(voice) != made_by for voice, made_by in now.items()))'"'"' generated/two_words-TIME-RANDOM/made_by.json generated/two_words-TIME-RANDOM/made_by_now.json) && REPO/voice_kit/run_pending.sh REPO/voice_kit/generated/two_words-TIME-RANDOM/pending.json REPO/voice_kit/generated/two_words-TIME-RANDOM/raw && echo NARRATION GENERATED && REPO/voice_kit/check_pending.sh REPO/voice_kit/generated/two_words-TIME-RANDOM/pending.json REPO/voice_kit/generated/two_words-TIME-RANDOM/raw REPO/voice_kit/generated/two_words-TIME-RANDOM/checked'
+$ VK_DEVICE=a gpu VK_REFS=s 1 (in voice_kit) uv run python made_by.py
+  < [{"key": "a"}]
+$ VK_DEVICE=a gpu VK_REFS=s 1 (in voice_kit) uv run python -c 'import json, sys; before, now = (json.load(open(path)) for path in sys.argv[1:]); sys.exit(75 * any(before.get(voice) != made_by for voice, made_by in now.items()))' generated/two_words-TIME-RANDOM/made_by.json generated/two_words-TIME-RANDOM/made_by_now.json
 $ VK_DEVICE=a gpu VK_REFS=s 1 voice_kit/run_pending.sh 'REPO/voice_kit/generated/two_words-TIME-RANDOM/pending.json' 'REPO/voice_kit/generated/two_words-TIME-RANDOM/raw'
 $ VK_DEVICE=a gpu VK_REFS=s 1 voice_kit/check_pending.sh 'REPO/voice_kit/generated/two_words-TIME-RANDOM/pending.json' 'REPO/voice_kit/generated/two_words-TIME-RANDOM/raw' 'REPO/voice_kit/generated/two_words-TIME-RANDOM/checked'
 > generating locally
@@ -597,8 +747,11 @@ stages: generate 1, check 1
 + voice_kit/generated/two words_raw/checked/from_check_pending.sh.wav
 
 == narrate, with spaces [local-docker]
-$ VK_DEVICE=a gpu VK_REFS=s 1 (in ..) python3 'REPO/scripts/worker_queue.py' --lane gpu --what 'narration of two_words' --folder 'REPO/voice_kit/generated/two_words-TIME-RANDOM' --container explainer_two_words-TIME-RANDOM bash -c 'cd REPO/voice_kit && docker run --rm --gpus all --user $(id -u):$(id -g) -e HOME=/tmp -v "$PWD:/workspace" -v REPO/explainer:/workspace/explainer:ro -v explainer-hf-cache:/cache/huggingface -w /workspace -e VK_DEVICE=a\ gpu -e VK_REFS=s\ 1 --name explainer_two_words-TIME-RANDOM own\ image bash -c '"'"'./run_pending.sh generated/two_words-TIME-RANDOM/pending.json generated/two_words-TIME-RANDOM/raw && echo NARRATION GENERATED && ./check_pending.sh generated/two_words-TIME-RANDOM/pending.json generated/two_words-TIME-RANDOM/raw generated/two_words-TIME-RANDOM/checked'"'"''
+$ VK_DEVICE=a gpu VK_REFS=s 1 (in ..) python3 'REPO/scripts/worker_queue.py' --lane gpu --what 'narration of two_words' --folder 'REPO/voice_kit/generated/two_words-TIME-RANDOM' --container explainer_two_words-TIME-RANDOM bash -c 'cd REPO/voice_kit && docker run --rm --gpus all --user $(id -u):$(id -g) -e HOME=/tmp -v "$PWD:/workspace" -v REPO/explainer:/workspace/explainer:ro -v explainer-hf-cache:/cache/huggingface -w /workspace -e VK_DEVICE=a\ gpu -e VK_REFS=s\ 1 --name explainer_two_words-TIME-RANDOM own\ image bash -c '"'"'/opt/vk/venv/bin/python made_by.py < generated/two_words-TIME-RANDOM/pending.json > generated/two_words-TIME-RANDOM/made_by_now.json && /opt/vk/venv/bin/python -c '"'"'\'"'"''"'"'import json, sys; before, now = (json.load(open(path)) for path in sys.argv[1:]); sys.exit(75 * any(before.get(voice) != made_by for voice, made_by in now.items()))'"'"'\'"'"''"'"' generated/two_words-TIME-RANDOM/made_by.json generated/two_words-TIME-RANDOM/made_by_now.json && ./run_pending.sh generated/two_words-TIME-RANDOM/pending.json generated/two_words-TIME-RANDOM/raw && echo NARRATION GENERATED && ./check_pending.sh generated/two_words-TIME-RANDOM/pending.json generated/two_words-TIME-RANDOM/raw generated/two_words-TIME-RANDOM/checked'"'"''
 $ [docker run here] --name explainer_two_words-TIME-RANDOM 'own image'
+$ HOME=/tmp VK_DEVICE=a gpu VK_REFS=s 1 (in voice_kit) python made_by.py
+  < [{"key": "a"}]
+$ HOME=/tmp VK_DEVICE=a gpu VK_REFS=s 1 (in voice_kit) python -c 'import json, sys; before, now = (json.load(open(path)) for path in sys.argv[1:]); sys.exit(75 * any(before.get(voice) != made_by for voice, made_by in now.items()))' generated/two_words-TIME-RANDOM/made_by.json generated/two_words-TIME-RANDOM/made_by_now.json
 $ HOME=/tmp VK_DEVICE=a gpu VK_REFS=s 1 voice_kit/run_pending.sh generated/two_words-TIME-RANDOM/pending.json generated/two_words-TIME-RANDOM/raw
 $ HOME=/tmp VK_DEVICE=a gpu VK_REFS=s 1 voice_kit/check_pending.sh generated/two_words-TIME-RANDOM/pending.json generated/two_words-TIME-RANDOM/raw generated/two_words-TIME-RANDOM/checked
 $ docker kill explainer_two_words-TIME-RANDOM
@@ -609,11 +762,14 @@ stages: generate 1, check 1
 + voice_kit/generated/two words_raw/checked/from_check_pending.sh.wav
 
 == train, with spaces [local]
+$ VK_DEVICE=a gpu VK_REFS=s 1 (in ..) python3 'REPO/scripts/worker_queue.py' --lane gpu --what 'training of v_2' --folder 'REPO/voice_kit/generated/train-v_2-TIME-RANDOM' --background bash -c 'cd REPO/voice_kit && VK_COMMIT=c0ff1e ./train.sh v\ 2 1\ 0'
 $ VK_COMMIT=c0ff1e VK_DEVICE=a gpu VK_REFS=s 1 voice_kit/train.sh 'v 2' '1 0'
 
 == train, with spaces [local-docker]
+$ VK_DEVICE=a gpu VK_REFS=s 1 (in ..) python3 'REPO/scripts/worker_queue.py' --lane gpu --what 'training of v_2' --folder 'REPO/voice_kit/generated/train-v_2-TIME-RANDOM' --container 'explainer_train_mine_v 2' --background bash -c 'cd REPO/voice_kit && docker run --rm --gpus all --user $(id -u):$(id -g) -e HOME=/tmp -v "$PWD:/workspace" -v REPO/explainer:/workspace/explainer:ro -v explainer-hf-cache:/cache/huggingface -w /workspace -e VK_DEVICE=a\ gpu -e VK_REFS=s\ 1 -d --name explainer_train_mine_v\ 2 -e VK_TRAIN_FG=1 -e VK_COMMIT=c0ff1e own\ image ./train.sh v\ 2 1\ 0 && { nohup docker wait explainer_train_mine_v\ 2 > /dev/null 2>&1 < /dev/null & }'
 $ [docker run here] -d --name 'explainer_train_mine_v 2' 'own image'
 $ HOME=/tmp VK_COMMIT=c0ff1e VK_DEVICE=a gpu VK_REFS=s 1 VK_TRAIN_FG=1 voice_kit/train.sh 'v 2' '1 0'
+$ docker wait 'explainer_train_mine_v 2'
 > training mine_v 2 in container explainer_train_mine_v 2 (docker logs -f explainer_train_mine_v 2; docker stop explainer_train_mine_v 2 to cancel)
 
 == status, with spaces [local local-docker]
@@ -623,17 +779,25 @@ $ nvidia-smi --query-gpu=utilization.gpu,memory.used,memory.total --format=csv,n
 > trained_100.pt
 
 == eval, with spaces [local]
+$ VK_DEVICE=a gpu VK_REFS=s 1 (in ..) python3 'REPO/scripts/worker_queue.py' --lane gpu --what 'scoring of v_2' --folder 'REPO/voice_kit/generated/eval-v_2-TIME-RANDOM' bash -c 'cd REPO/voice_kit && VK_DATASET=mine_v\ 2 VK_REFS=s\ 1 uv run python export_trained.py 1\ 0 it\'"'"'s && VK_DATASET=mine_v\ 2 VK_REFS=s\ 1 uv run python eval_ckpts.py trained_1\ 0 trained_it\'"'"'s'
 $ VK_DATASET=mine_v 2 VK_DEVICE=a gpu VK_REFS=s 1 (in voice_kit) uv run python export_trained.py '1 0' 'it'"'"'s'
 $ VK_DATASET=mine_v 2 VK_DEVICE=a gpu VK_REFS=s 1 (in voice_kit) uv run python eval_ckpts.py 'trained_1 0' 'trained_it'"'"'s'
 
 == eval, with spaces [local-docker]
-$ [docker run here] 'own image'
+$ VK_DEVICE=a gpu VK_REFS=s 1 (in ..) python3 'REPO/scripts/worker_queue.py' --lane gpu --what 'scoring of v_2' --folder 'REPO/voice_kit/generated/eval-v_2-TIME-RANDOM' --container explainer_eval-v_2-TIME-RANDOM bash -c 'cd REPO/voice_kit && docker run --rm --gpus all --user $(id -u):$(id -g) -e HOME=/tmp -v "$PWD:/workspace" -v REPO/explainer:/workspace/explainer:ro -v explainer-hf-cache:/cache/huggingface -w /workspace -e VK_DEVICE=a\ gpu -e VK_REFS=s\ 1 --name explainer_eval-v_2-TIME-RANDOM -e VK_DATASET=mine_v\ 2 -e VK_REFS=s\ 1 own\ image bash -c '"'"'/opt/vk/venv/bin/python export_trained.py 1\ 0 it\'"'"'\'"'"''"'"'s && /opt/vk/venv/bin/python eval_ckpts.py trained_1\ 0 trained_it\'"'"'\'"'"''"'"'s'"'"''
+$ [docker run here] --name explainer_eval-v_2-TIME-RANDOM 'own image'
 $ HOME=/tmp VK_DATASET=mine_v 2 VK_DEVICE=a gpu VK_REFS=s 1 (in voice_kit) python export_trained.py '1 0' 'it'"'"'s'
 $ HOME=/tmp VK_DATASET=mine_v 2 VK_DEVICE=a gpu VK_REFS=s 1 (in voice_kit) python eval_ckpts.py 'trained_1 0' 'trained_it'"'"'s'
+$ docker kill explainer_eval-v_2-TIME-RANDOM
+$ docker inspect -f '{{.State.Running}}' explainer_eval-v_2-TIME-RANDOM
 
 == compare, with spaces [local]
+$ VK_DEVICE=a gpu VK_REFS=s 1 (in ..) python3 'REPO/scripts/worker_queue.py' --lane gpu --what 'comparison of 2 voices' --folder 'REPO/voice_kit/generated/compare-TIME-RANDOM' bash -c 'cd REPO/voice_kit && uv run python compare_voices.py a\ duel chatterbox:s\ 2 \$HOME\;\*'
 $ VK_DEVICE=a gpu VK_REFS=s 1 (in voice_kit) uv run python compare_voices.py 'a duel' 'chatterbox:s 2' '$HOME;*'
 
 == compare, with spaces [local-docker]
-$ [docker run here] 'own image'
+$ VK_DEVICE=a gpu VK_REFS=s 1 (in ..) python3 'REPO/scripts/worker_queue.py' --lane gpu --what 'comparison of 2 voices' --folder 'REPO/voice_kit/generated/compare-TIME-RANDOM' --container explainer_compare-TIME-RANDOM bash -c 'cd REPO/voice_kit && docker run --rm --gpus all --user $(id -u):$(id -g) -e HOME=/tmp -v "$PWD:/workspace" -v REPO/explainer:/workspace/explainer:ro -v explainer-hf-cache:/cache/huggingface -w /workspace -e VK_DEVICE=a\ gpu -e VK_REFS=s\ 1 --name explainer_compare-TIME-RANDOM own\ image python compare_voices.py a\ duel chatterbox:s\ 2 \$HOME\;\*'
+$ [docker run here] --name explainer_compare-TIME-RANDOM 'own image'
 $ HOME=/tmp VK_DEVICE=a gpu VK_REFS=s 1 (in voice_kit) python compare_voices.py 'a duel' 'chatterbox:s 2' '$HOME;*'
+$ docker kill explainer_compare-TIME-RANDOM
+$ docker inspect -f '{{.State.Running}}' explainer_compare-TIME-RANDOM
