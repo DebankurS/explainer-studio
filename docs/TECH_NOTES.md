@@ -172,6 +172,7 @@ This record says that `<key>.wav` passed the check. A line without a valid recor
 - **Compared once in each `explainer narrate`.** A line with any difference, or without `made_by`, is made again under the same key, and the run says why. Drafts and renders don't compare.
 - **Whole files count,** so an unrelated edit to an engine script listed in `voice_kit/made_by.py`, or to a lock file in `gpu/`, also makes that engine's lines again. That is the safe side: no setting can be forgotten.
 - **The GPU worker is asked what it uses** when the lines are made there: with a GPU voice, or with `--remote`. If a clip, script, lock file or revision here differs from the worker's, the run stops and asks for `explainer setup --gpu`, because new audio would still use the old one. Checkpoints aren't compared that way, because only the worker's copy is used.
+- **Before each try, the worker is asked again,** once it is the narration's turn. A setup or a new export may have changed the voice while it waited, and the new audio would be recorded as made by the old one. If anything differs from `made_by.json`, which was written before the wait, the run stops with exit code 75 from `compute.sh` and makes nothing.
 - **Kokoro's lines count as the same wherever they were made,** because both computers use the same model files, script and packages. `uv.lock` and `gpu/uv.lock` must therefore have the same versions of `kokoro-onnx` and `onnxruntime`; a test checks it.
 - **When the worker is off,** everything except the trained voice is compared with the files here. Lines that need no new audio are reused, with a message about what couldn't be checked. If one does need new audio, the run stops.
 - **Large files** are hashed once and remembered in `voice_kit/generated/hashes.json`, until their size or date changes.
@@ -365,17 +366,20 @@ The recorder writes the raw sound to disk while you speak, so a crash still leav
 
 ### Jobs wait their turn
 
-`scripts/worker_queue.py` runs each render, draft and narration on the worker, also on a local one. `compute.sh` sends it along with every job, so it uses only Python's standard library and works on a worker that was never set up.
+`scripts/worker_queue.py` runs each render, draft, narration, training, scoring, comparison and setup on the worker, also on a local one. `compute.sh` sends it along with every job, so it uses only Python's standard library and works on a worker that was never set up.
 
-- **Two lanes, one job at a time in each:** `cpu` for renders, drafts and narrations with Kokoro, `gpu` for narrations with a GPU voice. Setup, training, scoring and comparing don't queue yet.
+- **Two lanes, one job at a time in each:** `cpu` for renders, drafts and narrations with Kokoro, `gpu` for narrations with a GPU voice, training, scoring and comparing. `info`, `made-by`, `status`, `versions` and copying results back never wait.
+- **Setup takes both lanes,** because it replaces files that any job may be using. It waits for `cpu` first and keeps it while it waits for `gpu`. Nothing else takes two lanes, so jobs can't wait for each other in a circle. Behind a long training, the jobs of the `cpu` lane therefore wait for the setup too. This computer copies the files once the job has started on the worker, which waits for them and then installs.
+- **`explainer voice train` queues twice,** once for setup and once for training. Setup has given up its lanes by then, so the two can't block each other.
+- **Training outlives its runner** (`--background`). Once it has started, the runner leaves its processes and its ticket alone. Without Docker, the training inherits the lock; with Docker, a `docker wait` that goes on in the background holds it. The ticket ends with the last process that holds it, or with the container, and the next job removes the file. A client that is lost during the preparation still stops everything.
 - **Whisper checks Kokoro's lines on the GPU if 3 GB of its memory is free,** measured with `nvidia-smi` when the check starts, and on the CPU otherwise. The job stays in the `cpu` lane, so it never waits for training. On the CPU a line takes about 13 seconds instead of half a second.
 - **The queue is in `~/.cache/explainer-queue/`** on the worker. Its place can't be set, because computers with different settings share it. Older versions of this project don't know it, and run at once.
 - **A ticket is a numbered file that its job keeps locked,** so the ticket of a job that died is recognised and removed. Numbers come from a counter. Taking a number, locking the ticket and looking at the others happen under one mutex; otherwise a ticket could be seen before it is locked, removed as dead, and two jobs would run at once.
-- **The job inherits the lock, never the mutex.** If only the runner held it, a killed runner would free the lane while its job still runs. The ticket is deleted at the end, so a process that outlives its job can't hold the lane.
+- **The job inherits the lock, never the mutex.** If only the runner held it, a killed runner would free the lane while its job still runs. The ticket is deleted at the end, so a process that outlives its job can't hold the lane, except for training.
 - **The runner is two processes that watch each other.** One listens to the computer that sent the job, the other waits and runs it. If either is killed, the other stops the job.
 - **A lost client ends its job.** `compute.sh` sends an empty line every 15 seconds, for as long as it and the program that started it live. When its input closes, or stays silent for 2 minutes, a waiting job leaves the queue and a running one is stopped. A computer that sleeps longer than that loses its job.
 - **A job is stopped with SIGTERM first,** and with SIGKILL after 5 seconds. Remotion's browser is in a process group of its own, and only Remotion's own handling of SIGTERM closes it.
-- **A container has a name and is stopped with `docker kill`,** because stopping `docker run` leaves it running. A ticket also counts as live while its container runs.
+- **A container has a name and is stopped with `docker kill`,** because stopping `docker run` leaves it running. A ticket also counts as live while its container runs. A job that is still waiting never stops a container, because a second training of the same version has the same container name.
 
 A job with nothing ahead of it in its lane also waits while the worker is busy, and says what is missing: `waiting on the worker: busy with other programs (not enough free GPU memory)`. It keeps its place meanwhile.
 
@@ -384,8 +388,9 @@ A job with nothing ahead of it in its lane also waits while the worker is busy, 
 | `gpu` | a card has enough free memory, from `nvidia-smi` | stops after 30 minutes, because it would probably run out of memory |
 | `cpu` | the 1-minute load is below the number of processor cores, and 8 GB of memory is available | starts anyway after 10 minutes, so that a machine that is always busy still works |
 
-- **What a job needs of the GPU** is in `GPU_GB` in `worker_queue.py`, and `compute.sh` names the entry with `--uses`: 3 GB for the Whisper check alone (also a narration with `VK_DEVICE=cpu`), 6 GB for Chatterbox, 4 GB for F5-TTS, 13 GB for training, which doesn't queue yet. All of them were measured, and used up to 2.4, 4.5, 1.7 and 11.9 GB. F5-TTS gets more room, because its check needs 2.4 GB and long lines may need more than the short ones measured.
+- **What a job needs of the GPU** is in `GPU_GB` in `worker_queue.py`, and `compute.sh` names the entry with `--uses`: 3 GB for the Whisper check alone (also a narration with `VK_DEVICE=cpu`), 6 GB for Chatterbox, 4 GB for F5-TTS, 13 GB for training. All of them were measured, and used up to 2.4, 4.5, 1.7 and 11.9 GB. F5-TTS gets more room, because its check needs 2.4 GB and long lines may need more than the short ones measured.
 - **The 8 GB of memory are measured:** a Remotion render in 4K used 7.3 GB, one with Manim 1.7 GB.
+- **Setup starts on a busy worker too** (`--uses nothing`). It needs no GPU memory and little of the rest, and while it waited, both lanes would stand still. Training and scoring with `VK_DEVICE=cpu` don't wait for GPU memory either.
 - **Small machines:** a job never waits for more than 80% of a card's memory, or half of the computer's. Otherwise it could wait for something that never comes.
 - **Several cards:** one with enough memory is enough, although the job may use another one.
 - **A value that can't be read never holds a job back:** no `nvidia-smi`, no card, no `/proc`, or no answer within 10 seconds.

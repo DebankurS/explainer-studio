@@ -578,7 +578,7 @@ def test_a_new_kokoro_model_makes_every_line_again(project):
 def test_a_changed_clip_asks_for_a_deploy_and_then_makes_the_lines_again(project):
     project.write("The first line.", "This one is flaky.")
     assert project.narrate().returncode == 0
-    assert len(project.logged("asked")) == 1
+    assert len(project.logged("asked")) == 3
     write_clip(project.repo / "voice_kit", "s02", b"another sound")
     stopped = project.narrate()
     assert stopped.returncode == 1 and "the reference clip s02" in stopped.shown and "explainer setup --gpu" in stopped.shown
@@ -1132,6 +1132,39 @@ def test_kokoro_on_the_worker_waits_for_renders_and_not_for_training(kokoro_ther
         assert not narrating.done() and len(spoken(project)) == 1
         render.communicate()
     assert "waiting on the worker: 1 job ahead" in narrating.result().shown
+
+
+DOCKER = """
+import os, sys
+words = sys.argv[1:]
+if words[0] != "run":
+    sys.exit(1)
+command = [word.replace("/opt/vk/venv/bin/python", sys.executable) for word in words[words.index("explainer-gpu:latest") + 1 :]]
+os.execvp(sys.executable if command[0] == "python" else command[0], command)
+"""
+
+
+@pytest.mark.parametrize("runtime", ["native", "docker"])
+def test_a_kokoro_that_changed_while_its_narration_waited_stops_it(kokoro_there, tmp_path, runtime):
+    project = kokoro_there
+    project.env["GPU_RUNTIME"] = runtime
+    program(tmp_path / "bin" / "docker", DOCKER)
+    project.write("The first line.")
+    render = lane_in_use(project, "cpu")
+    assert render.stdout.readline() == "QUEUE started\n"
+    with ThreadPoolExecutor() as pool:
+        narrating = pool.submit(project.narrate, "--remote", "--json")
+        assert until(
+            lambda: (project.voice / "made_by.json").exists() and len(list((project.host / ".cache/explainer-queue/cpu").iterdir())) == 2
+        )
+        for root in (project.repo, project.host):
+            (root / "voice_kit/models/kokoro/kokoro-v1.0.onnx").write_bytes(b"another model")
+        render.communicate()
+    result = result_of(narrating.result())
+    assert (result["reason"], result["next"]) == ("engine_changed", "explainer narrate demo --remote"), narrating.result().stderr
+    assert not spoken(project) and not project.wavs() and left_on_the_worker(project) == []
+    again = project.narrate("--remote")
+    assert again.returncode == 0 and project.finished() == ["The first line."], again.shown
 
 
 def test_with_remote_a_worker_that_is_off_reuses_finished_lines_and_never_falls_back(kokoro_there):

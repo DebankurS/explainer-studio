@@ -12,7 +12,8 @@ usage: scripts/compute.sh <verb> [args]
   setup                                install or update the engines where jobs run
   narrate <video> <pending.json> <out_dir> [lane] [attempt]
                                        generate narration lines, then trim, time and verify them with Whisper there. The lane of the
-                                       queue is gpu (the default) or cpu; Kokoro uses the attempt, from 0, to choose its speed
+                                       queue is gpu (the default) or cpu; Kokoro uses the attempt, from 0, to choose its speed.
+                                       made_by.json beside pending.json says what the lines are made of
   made-by <pending.json>               print what the voices of those lines are made of there, as JSON
   train <version> [epochs]             start fine-tuning in the background
   status <version>                     GPU usage, latest update, saved checkpoints
@@ -79,15 +80,22 @@ stay_in_touch() {
 }
 
 run_in_turn() {
-  local lane="$1" what="$2" job="$3" container="${4:-}" uses="${5:-}" queue="$JOB_FOLDER/worker_queue.py"
+  local lane="$1" what="$2" job="$3" container="${4:-}" uses="${5:-}" background="${6:-}" queue="$JOB_FOLDER/worker_queue.py"
   if over_ssh; then
     on_worker "cat > $queue" < "$REPO/scripts/worker_queue.py" || return
   else
     queue="$(as_words "$REPO/scripts/worker_queue.py")"
   fi
   on_worker "command -v python3 > /dev/null || { echo 'error: Python 3 is not installed on the worker' >&2; exit 1; }; \
-python3 $queue --lane $lane --what '$what' --folder $JOB_FOLDER${container:+ --container $container}${uses:+ --uses $uses} nice bash -c $(quoted "$job")" \
+python3 $queue --lane $lane --what '$what' --folder $JOB_FOLDER${container:+ --container $container}${uses:+ --uses $uses}${background:+ --background} nice bash -c $(quoted "$job")" \
     -o ServerAliveInterval=15 -o ServerAliveCountMax=8 < <(stay_in_touch)
+}
+
+make_job_folder() {
+  JOB="$(attempt_name "$1")"
+  JOB_FOLDER="$WORKER_DIR/generated/$JOB"
+  trap clean_up_job EXIT
+  on_worker "mkdir -p $JOB_FOLDER"
 }
 
 clean_up_job() {
@@ -133,10 +141,11 @@ docker_setup_script() {
 set -euo pipefail
 cd "${1/#\~/$HOME}"
 IMAGE="$2"
+NAME="$4"
 command -v docker > /dev/null || { echo "docker is not installed on this machine: install Docker Engine and the NVIDIA Container Toolkit (Linux), or Docker Desktop with the WSL2 backend (Windows)" >&2; exit 1; }
 mkdir -p clips ckpts generated models train_data/Emilia_ZH_EN_pinyin
 docker build -t "$IMAGE" "$3"
-run() { docker run --rm --gpus all --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD:/workspace" -v explainer-hf-cache:/cache/huggingface -w /workspace ${VK_DEVICE:+-e VK_DEVICE="$VK_DEVICE"} "$IMAGE" "$@"; }
+run() { docker run --rm --name "$NAME" --gpus all --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD:/workspace" -v explainer-hf-cache:/cache/huggingface -w /workspace ${VK_DEVICE:+-e VK_DEVICE="$VK_DEVICE"} "$IMAGE" "$@"; }
 run python downloads.py f5-vocab whisper kokoro kokoro-voices
 run python device.py
 SETUP
@@ -176,13 +185,13 @@ show_narration() {
   [[ -n "$generating" ]] || stage_done check "$t" "${TIMINGS_LINES:-}"
 }
 
-show_render() {
-  local line t
+show_job() {
+  local stage="${1:-}" line t
   t=$(now)
   while IFS= read -r line || [[ -n "$line" ]]; do
     if job_started "$line"; then
       cat
-      stage_done render "$t"
+      if [[ -n "$stage" ]]; then stage_done "$stage" "$t"; fi
       return
     fi
     printf '%s\n' "$line"
@@ -260,9 +269,12 @@ copy_to_worker() {
   fi
 }
 
+check_for_a_gpu() {
+  PATH="$PATH:/usr/lib/wsl/lib" nvidia-smi -L > /dev/null 2>&1 || { echo "COMPUTE=local found no NVIDIA GPU (nvidia-smi failed); install the NVIDIA driver, or use COMPUTE=ssh with GPU_HOST" >&2; exit 1; }
+}
+
 link_into_voice_kit() {
   local e f
-  PATH="$PATH:/usr/lib/wsl/lib" nvidia-smi -L > /dev/null 2>&1 || { echo "COMPUTE=local found no NVIDIA GPU (nvidia-smi failed); install the NVIDIA driver, or use COMPUTE=ssh with GPU_HOST" >&2; exit 1; }
   mkdir -p "$VK/clips" "$VK/ckpts" "$VK/generated" "$VK/models" "$VK/train_data/Emilia_ZH_EN_pinyin"
   for d in "$REPO"/gpu/engines/*/; do
     e="$(basename "$d")"
@@ -283,19 +295,38 @@ link_into_voice_kit() {
   done
 }
 
+copy_files() {
+  if over_ssh; then copy_to_worker; else link_into_voice_kit; fi
+  on_worker "touch $JOB_FOLDER/copied"
+}
+
+copy_in_turn() {
+  local line t
+  t=$(now)
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    if job_started "$line"; then
+      trap 'on_worker "rm -rf $JOB_FOLDER"' EXIT
+      copy_files < /dev/null
+      trap - EXIT
+      cat
+      return
+    fi
+    printf '%s\n' "$line"
+  done
+}
+
 worker_setup() {
-  local image_files=gpu
-  if over_ssh; then
-    copy_to_worker
-  else
-    link_into_voice_kit
-    image_files="$REPO/gpu"
-  fi
+  local script=setup_worker_script words="$WORKER_DIR" container="" image_files=gpu
+  over_ssh || check_for_a_gpu
+  make_job_folder setup
   if in_docker; then
-    docker_setup_script | on_worker "bash -s -- $WORKER_DIR $(as_words "$GPU_IMAGE" "$image_files")"
-  else
-    setup_worker_script | on_worker "bash -s -- $WORKER_DIR"
+    over_ssh || image_files="$REPO/gpu"
+    container="explainer_$JOB"
+    script=docker_setup_script
+    words+=" $(as_words "$GPU_IMAGE" "$image_files") $container"
   fi
+  on_worker "cat > $JOB_FOLDER/setup.sh" < <("$script")
+  run_in_turn cpu,gpu "setup of the worker" "until [ -e $JOB_FOLDER/copied ]; do [ -d $JOB_FOLDER ] || exit 1; sleep 1; done; bash $JOB_FOLDER/setup.sh $words" "$container" nothing 2>&1 | copy_in_turn
 }
 
 plain() {
@@ -306,10 +337,21 @@ attempt_name() {
   echo "$(plain "$1")-$(date +%Y%m%d-%H%M%S)-$(od -An -N4 -tx1 /dev/urandom | tr -d ' \n')"
 }
 
+ENGINE_CHANGED=75
+
+same_engine() {
+  local compare="import json, sys; before, now = (json.load(open(path)) for path in sys.argv[1:]); sys.exit($ENGINE_CHANGED * any(before.get(voice) != made_by for voice, made_by in now.items()))"
+  echo "$1 made_by.py < $2/pending.json > $2/made_by_now.json && $1 -c $(quoted "$compare") $2/made_by.json $2/made_by_now.json"
+}
+
 narration_job() {
   local kit="$1" files="$2" scripts="$3" lane="$4" try="$5"
   echo "export VOICE_KIT=$kit && $scripts/run_pending.sh $files/pending.json $files/raw $try && echo && echo $GENERATED && \
 $scripts/check_pending.sh $files/pending.json $files/raw $files/checked $lane"
+}
+
+unless_on_the_cpu() {
+  if [[ "${VK_DEVICE:-}" == cpu ]]; then echo "$2"; else echo "$1"; fi
 }
 
 gpu_memory_for() {
@@ -323,9 +365,10 @@ gpu_memory_for() {
 }
 
 worker_narrate() {
-  local pending="$2" out="$3" lane="${4:-gpu}" try="${5:-0}" attempt job scripts uses="" container="" rc=0 t
+  local pending="$2" out="$3" lane="${4:-gpu}" try="${5:-0}" attempt job scripts made_by uses="" container="" rc=0 t
   if over_ssh; then echo "generating on $GPU_HOST"; else echo "generating locally"; fi
   mkdir -p "$out"
+  made_by="$(dirname "$pending")/made_by.json"
   attempt="$(attempt_name "$1")"
   NARRATION_LOG="$(mktemp)"
   JOB_FOLDER="$WORKER_DIR/generated/$attempt"
@@ -333,22 +376,27 @@ worker_narrate() {
   t=$(now)
   on_worker "mkdir $JOB_FOLDER && cat > $JOB_FOLDER/pending.json" < "$pending"
   if over_ssh; then
-    rsync -a "$VK"/{run_pending.sh,check_pending.sh} "$GPU_HOST:$JOB_FOLDER/"
+    rsync -a "$VK"/{run_pending.sh,check_pending.sh} "$made_by" "$GPU_HOST:$JOB_FOLDER/"
     stage_done transfer "$t"
+  else
+    cp "$made_by" "$VK/generated/$attempt/"
   fi
   if in_docker; then
     scripts=.
     if over_ssh; then scripts="generated/$attempt"; fi
     container="explainer_$attempt"
-    job="cd $WORKER_DIR && $(docker_run_in_lane "$lane" --name "$container") nice bash -c '$(narration_job . "generated/$attempt" "$scripts" "$lane" "$try")'"
+    job="cd $WORKER_DIR && $(docker_run_in_lane "$lane" --name "$container") nice bash -c $(quoted "$(same_engine /opt/vk/venv/bin/python "generated/$attempt") && $(narration_job . "generated/$attempt" "$scripts" "$lane" "$try")")"
   else
     scripts="$WORKER_DIR"
     if over_ssh; then scripts="$JOB_FOLDER"; fi
-    job="$(narration_job "$WORKER_DIR" "$JOB_FOLDER" "$scripts" "$lane" "$try")"
+    job="(cd $WORKER_DIR && $(same_engine "uv run python" "generated/$attempt")) && $(narration_job "$WORKER_DIR" "$JOB_FOLDER" "$scripts" "$lane" "$try")"
   fi
   [[ "$lane" != gpu ]] || uses="$(gpu_memory_for "$pending")"
   run_in_turn "$lane" "narration of $(plain "$1")" "$job" "$container" "$uses" 2>&1 | show_narration "$NARRATION_LOG" | progress_bars || rc=$?
-  if [[ $rc -ne 0 ]]; then
+  if [[ $rc -eq $ENGINE_CHANGED ]]; then
+    echo "the voice engine on the worker changed while this narration waited" >&2
+    exit "$rc"
+  elif [[ $rc -ne 0 ]]; then
     if [[ -f "$NARRATION_LOG" ]]; then
       echo "the narration on the worker failed (exit $rc); its last output:" >&2
       tail -n 20 "$NARRATION_LOG" >&2
@@ -369,13 +417,16 @@ worker_made_by() {
 }
 
 worker_train() {
-  local train container="explainer_train_mine_$1" where="" logs="docker logs"
+  local train container="explainer_train_mine_$1" where="" logs="docker logs" uses
   train="./train.sh $(as_words "$1" "${2:-300}")"
+  make_job_folder "train-$1"
+  uses="$(unless_on_the_cpu training nothing)"
   if ! in_docker; then
-    in_worker_folder "VK_COMMIT=$(repo_commit) $train"
+    run_in_turn gpu "training of $(plain "$1")" "cd $WORKER_DIR && VK_COMMIT=$(repo_commit) $train" "" "$uses" background 2>&1 | show_job
     return
   fi
-  in_worker_folder "$(docker_run -d --name "$container" -e VK_TRAIN_FG=1 -e "VK_COMMIT=$(repo_commit)") $train"
+  run_in_turn gpu "training of $(plain "$1")" "cd $WORKER_DIR && $(docker_run -d --name "$container" -e VK_TRAIN_FG=1 -e "VK_COMMIT=$(repo_commit)") $train && \
+{ nohup docker wait $(as_words "$container") > /dev/null 2>&1 < /dev/null & }" "$(as_words "$container")" "$uses" background 2>&1 | show_job
   if over_ssh; then
     where=" on $GPU_HOST"
     logs="ssh $GPU_HOST docker logs"
@@ -405,18 +456,20 @@ worker_versions() {
 }
 
 worker_eval() {
-  local version="$1" settings python script
+  local version="$1" settings python script container=""
   shift
+  make_job_folder "eval-$version"
   settings=("VK_DATASET=mine_$version" "VK_REFS=${VK_REFS:-s02+s05}")
   if in_docker; then
     python=/opt/vk/venv/bin/python
     script="$python export_trained.py $(as_words "$@") && $python eval_ckpts.py $(as_words "${@/#/trained_}")"
-    over_ssh && script="'$script'"
-    in_worker_folder "$(docker_run -e "${settings[0]}" -e "${settings[1]}") bash -c $(as_words "$script")"
+    container="explainer_$JOB"
+    script="$(docker_run --name "$container" -e "${settings[0]}" -e "${settings[1]}") bash -c $(quoted "$script")"
   else
     python="$(as_words "${settings[@]}") uv run python"
-    in_worker_folder "$python export_trained.py $(as_words "$@") && $python eval_ckpts.py $(as_words "${@/#/trained_}")"
+    script="$python export_trained.py $(as_words "$@") && $python eval_ckpts.py $(as_words "${@/#/trained_}")"
   fi
+  run_in_turn gpu "scoring of $(plain "$version")" "cd $WORKER_DIR && $script" "$container" "$(unless_on_the_cpu f5 nothing)" 2>&1 | show_job
 }
 
 fetch_scores() {
@@ -430,10 +483,14 @@ worker_fetch() {
 }
 
 worker_compare() {
+  local names="" container=""
+  make_job_folder compare
   if over_ssh; then
-    rsync -a "$REPO/explainer/pronunciations.json" "$GPU_HOST:$GPU_DIR/explainer/"
+    on_worker "cat > $JOB_FOLDER/pronunciations.json" < "$REPO/explainer/pronunciations.json"
+    names="cp $JOB_FOLDER/pronunciations.json $WORKER_DIR/explainer/ && "
   fi
-  in_worker_folder "$(python_on_worker) compare_voices.py $(as_words "$@")"
+  if in_docker; then container="explainer_$JOB"; fi
+  run_in_turn gpu "comparison of $(($# - 1)) voices" "${names}cd $WORKER_DIR && $(python_on_worker ${container:+--name "$container"}) compare_voices.py $(as_words "$@")" "$container" "$(unless_on_the_cpu chatterbox whisper)" 2>&1 | show_job
   fetch_scores "$1"
 }
 
@@ -506,7 +563,7 @@ npx remotion render ".work/$2/src/index.ts" Video "output/$3.mp4" --config=".wor
 REMOTE
   } | ssh "$GPU_HOST" "cat > $dir/render.sh"
   stage_done upload "$t"
-  run_in_turn cpu "render of $(plain "$video")" "bash $dir/render.sh $dir $video $name ${2:-landscape} $scale" 2>&1 | show_render
+  run_in_turn cpu "render of $(plain "$video")" "bash $dir/render.sh $dir $video $name ${2:-landscape} $scale" 2>&1 | show_job render
   t=$(now)
   rsync -a "$GPU_HOST:$dir/output/$name.mp4" "$out/"
   stage_done download "$t"

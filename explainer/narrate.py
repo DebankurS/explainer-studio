@@ -39,6 +39,7 @@ from explainer.words import ensure_words, load_words, parse_text, whisper_availa
 from explainer.worker import KIT, ProgressBars, chosen_worker, compute, last_line, stream, worker_kind
 
 ON_WINDOWS = os.name == "nt"
+ENGINE_CHANGED = 75
 
 
 def add_words(voice_dir, there=False):
@@ -94,8 +95,14 @@ def quiet_step(script, *words):
     return done.stdout
 
 
-def worker_step(verb, *words, env):
+def worker_step(verb, *words, env, again):
     code, said, last = compute(verb, *words, env=env)
+    if code == ENGINE_CHANGED:
+        message = (
+            "The voice engine or the voice on the GPU worker was changed while this narration waited for its turn."
+            " It stopped before making new audio. Lines that were already done are kept."
+        )
+        raise Failed("engine_changed", message, again, [{"problem": last}])
     if code:
         raise Failed("not_narrated", "The GPU worker couldn't make the audio. The reason is above.", TRY_AGAIN, [{"problem": last}])
     return said
@@ -214,7 +221,7 @@ class Narration:
             print(f"{counted(count, 'line')} to generate on the GPU worker with {self.engine}", flush=True)
             lane = "cpu" if self.engine in LOCAL_ENGINES else "gpu"
             words = self.video, self.pending, self.staged, lane, self.watch.attempt
-            return failed_keys(worker_step("narrate", *words, env=self.watch.for_compute_sh(count)))
+            return failed_keys(worker_step("narrate", *words, env=self.watch.for_compute_sh(count), again=self.command))
         print(f"{counted(count, 'line')} to generate on this computer with Kokoro", flush=True)
         with self.watch.stage("generate", count):
             local_step("engines/kokoro_gen.py", self.pending, self.raw, self.watch.attempt)
