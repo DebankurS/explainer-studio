@@ -23,7 +23,7 @@ DOCKER_ANSWERS = 10
 NVIDIA_ANSWERS = 10
 LOOK_AT_THE_WORKER_AGAIN = 3
 PATIENCE = {"cpu": 10 * 60, "gpu": 30 * 60}
-GPU_GB = {"whisper": 3, "chatterbox": 6, "f5": 8, "training": 12}
+GPU_GB = {"whisper": 3, "chatterbox": 6, "f5": 4, "training": 13}
 GPU_SHARE = 0.8
 MEMORY_GB = 8
 MEMORY_SHARE = 0.5
@@ -343,7 +343,7 @@ def main():
     parser.add_argument("--what", required=True)
     parser.add_argument("--folder", help="deleted when the job is stopped before its end")
     parser.add_argument("--container", help="the Docker container that the command runs")
-    parser.add_argument("--uses", choices=GPU_GB, default="f5", help="what needs GPU memory in this job")
+    parser.add_argument("--uses", choices=GPU_GB, default="chatterbox", help="what needs GPU memory in this job")
     parser.add_argument("--silence", type=float, default=SILENCE)
     parser.add_argument("--patience", type=float, help="seconds to wait for other programs")
     parser.add_argument("command", nargs=argparse.REMAINDER)

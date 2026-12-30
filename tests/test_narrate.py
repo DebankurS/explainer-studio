@@ -376,7 +376,7 @@ def test_a_narration_waits_for_the_job_before_it_and_says_so(project):
 
 @pytest.mark.parametrize("project", ["ssh", "local"], indirect=True)
 @pytest.mark.parametrize(
-    ("env", "enough"), [({}, 6), ({"VK_DEVICE": "cpu"}, 3), ({"EXPLAINER_VOICE": "mine:s02"}, 8)], ids=["chatterbox", "cpu", "f5"]
+    ("env", "enough"), [({}, 6), ({"VK_DEVICE": "cpu"}, 3), ({"EXPLAINER_VOICE": "mine:s02"}, 4)], ids=["chatterbox", "cpu", "f5"]
 )
 def test_a_narration_waits_until_its_engine_has_enough_gpu_memory_and_says_so(project, env, enough):
     project.write("The first line.")
