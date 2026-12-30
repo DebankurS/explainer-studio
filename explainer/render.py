@@ -13,6 +13,7 @@ from explainer.formats import FPS, format_args, other_outputs, probe, saved_form
 from explainer.publish import publish_video, publish_voiceover
 from explainer.ranges import DRAFT_LINES
 from explainer.result import TRY_AGAIN, Failed, Result, counted, stopped
+from explainer.results import is_link, place_for
 from explainer.script import build_track, script_lines
 from explainer.setup import find, how_to_install
 from explainer.timings import Stopwatch
@@ -81,10 +82,6 @@ def check_worker(options, doing, *commands):
         raise Failed("no_remote_worker", f"{options.asked} can't be used, because {why}. Nothing was done.", fix)
 
 
-def is_link(path):
-    return path.is_symlink() or path.is_junction()
-
-
 def delete_working_files(video, result, size):
     work = config.WORK / video
     if not PLAIN_NAME.fullmatch(video):
@@ -111,6 +108,7 @@ class Rendering:
         self.work, self.style = open_video(video)
         if self.style == "voiceover" and options.typed():
             raise no_pictures([video], options.typed(), alone=True)
+        self.place()
         self.there = options.there and self.style != "voiceover"
         self.own_format = saved_format(self.work)
         self.fmt = options.fmt or self.own_format
@@ -212,11 +210,14 @@ class Rendering:
             with watch.stage("render"):
                 self.seconds = self.track(self.folder)
             publish_voiceover(self.work / "script.md", self.folder, self.seconds)
-            return self.save(config.OUTPUT / self.video, "voiceover.wav", "chapters.txt")
+            return self.save(self.place() / self.video, "voiceover.wav", "chapters.txt")
         self.render_manim(watch) if self.style == "manim" else self.render_remotion(watch)
         self.check_mp4()
         publish_video(self.work, self.mp4, self.seconds)
-        return self.save(config.OUTPUT, self.mp4.name, f"{self.mp4.stem}.chapters.txt")
+        return self.save(self.place(), self.mp4.name, f"{self.mp4.stem}.chapters.txt")
+
+    def place(self):
+        return place_for(self.video, self.style, config.OUTPUT)
 
     def save(self, target, result, chapters):
         self.size = (self.folder / result).stat().st_size
@@ -246,7 +247,7 @@ class Rendering:
 
     def others(self):
         found = other_outputs(self.video, self.fmt, self.options.quality, self.own_format)
-        return [f"  {name}: {command} --keep" for name, command in found if not (config.OUTPUT / name).exists()]
+        return [f"  {name}: {command} --keep" for name, command in found if not (self.files[0].parent / name).exists()]
 
     def command(self):
         return " ".join([f"explainer render {self.video}", *self.options.typed()])

@@ -1,0 +1,345 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Video library</title>
+<link rel="icon" href="data:,">
+<style>
+  :root {
+    color-scheme: light;
+    --text: #1b2430;
+    --quiet: #596575;
+    --line: #dfe4ea;
+    --hover: #f3f5f8;
+    --main: #0a5fb4;
+    --dark: #084b8f;
+    --tint: #eaf3fc;
+    --bad: #b3261e;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; background: #fff; color: var(--text); font: 1.0625rem/1.45 system-ui, sans-serif; overflow-wrap: anywhere; }
+  main { max-width: 74rem; margin: 0 auto; padding: 2rem clamp(1rem, 4vw, 2.5rem) 5rem; }
+  main.watching { max-width: 90rem; }
+  h1, h2, h3, p, ul, ol { margin: 0; padding: 0; list-style: none; }
+  h1 { font-size: 2rem; line-height: 1.2; }
+  h2 { margin: 2.75rem 0 1rem; font-size: 1.35rem; }
+  a { color: inherit; text-decoration: none; }
+  button, select { font: inherit; color: inherit; }
+  :focus-visible { outline: 3px solid var(--main); outline-offset: 3px; border-radius: 4px; }
+  h1:focus { outline: none; }
+  .quiet { color: var(--quiet); }
+  .number { font-variant-numeric: tabular-nums; }
+  #back { display: inline-flex; align-items: center; gap: 0.4rem; min-height: 44px; margin-bottom: 0.5rem; color: var(--main); font-weight: 600; }
+  #back:hover { color: var(--dark); }
+  .action { display: inline-flex; align-items: center; min-height: 48px; padding: 0 1.4rem; border-radius: 8px; background: var(--main); color: #fff; font-weight: 600; }
+  .action:hover { background: var(--dark); }
+  .picture { display: grid; place-items: center; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 8px; background: #000; color: #fff; font-size: 0.9rem; }
+  .picture img { display: block; width: 100%; height: 100%; min-height: 0; object-fit: contain; }
+  .cards { display: grid; gap: 2rem 1.5rem; grid-template-columns: repeat(auto-fill, minmax(min(100%, 14rem), 1fr)); }
+  .cards.large { grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr)); }
+  .cards h3 { margin-top: 0.7rem; font-size: 1.0625rem; }
+  .cards.large h3 { font-size: 1.35rem; line-height: 1.3; }
+  .cards a:hover h3, .rows a:hover b { color: var(--main); text-decoration: underline; text-underline-offset: 0.2em; }
+  .head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 1rem; margin-bottom: 1.5rem; }
+  .rows a { display: grid; grid-template-columns: 1.75rem 8rem 1fr auto; gap: 1rem; align-items: center; padding: 0.75rem 0.5rem; border-top: 1px solid var(--line); }
+  .rows b { font-weight: 600; }
+  .rows .picture { border-radius: 5px; font-size: 0.8rem; }
+  details { border-top: 1px solid var(--line); }
+  summary { display: flex; align-items: center; gap: 0.75rem; cursor: pointer; list-style: none; }
+  summary::-webkit-details-marker { display: none; }
+  summary::before { content: ""; flex: none; width: 0.5rem; height: 0.5rem; margin: 0 0.35rem; border: solid var(--quiet); border-width: 0 2px 2px 0; transform: rotate(-45deg); }
+  details[open] > summary::before { transform: rotate(45deg); }
+  summary:hover { color: var(--main); }
+  .part { border-bottom: 1px solid var(--line); margin-top: -1px; }
+  .part summary { padding: 1.1rem 0.5rem; font-size: 1.25rem; font-weight: 600; }
+  .part summary .quiet { margin-left: auto; font-size: 1rem; font-weight: 400; white-space: nowrap; }
+  .part .rows { padding: 0 0 1rem 2rem; }
+  #stage { display: grid; grid-template-columns: minmax(0, 1fr) 21rem; gap: 2rem; align-items: start; }
+  #stage.alone { grid-template-columns: minmax(0, 62rem); }
+  video { display: block; width: 100%; aspect-ratio: 16 / 9; max-height: 80vh; background: #000; border-radius: 8px; }
+  video.sound { aspect-ratio: auto; height: 12rem; }
+  .under { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem; margin-top: 1.1rem; }
+  .under h1 { flex: 1 1 14rem; font-size: 1.6rem; }
+  select { min-height: 44px; padding: 0 0.6rem; background: #fff; border: 1px solid #8a95a3; border-radius: 8px; }
+  #side { padding: 0.5rem; border: 1px solid var(--line); border-radius: 8px; }
+  #side h2 { margin: 0.5rem 0.75rem 0.75rem; font-size: 1.0625rem; }
+  #side summary { padding: 0.75rem 0.5rem; font-weight: 600; }
+  #side a { display: grid; grid-template-columns: 1.5rem 1fr auto; gap: 0.5rem; padding: 0.65rem 0.75rem; border-radius: 6px; }
+  #side a:hover { background: var(--hover); }
+  #side a[aria-current] { background: var(--tint); color: var(--dark); font-weight: 600; }
+  #chapters ol { columns: 19rem; }
+  #chapters button { display: grid; grid-template-columns: 4rem 1fr; width: 100%; padding: 0.45rem 0.5rem; border: 0; border-radius: 6px; background: none; text-align: left; cursor: pointer; }
+  #chapters button:hover { background: var(--hover); }
+  #chapters time { color: var(--main); font-variant-numeric: tabular-nums; }
+  #chapters [aria-current] { background: var(--tint); font-weight: 600; }
+  #problem { margin: 0 0 1rem; padding: 0.75rem 1rem; border: 1px solid var(--bad); border-radius: 8px; color: var(--bad); }
+  #skipped { margin-top: 3rem; font-size: 0.95rem; }
+  @media (max-width: 56rem) { #stage { grid-template-columns: minmax(0, 1fr); } }
+  @media (max-width: 36rem) {
+    main { padding-top: 1rem; }
+    .part .rows { padding-left: 0; }
+    .rows a { grid-template-columns: 1.5rem 5.5rem 1fr; gap: 0 0.75rem; }
+    .rows .number:last-child { grid-column: 3; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <a id="back" hidden><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5m6-6-6 6 6 6"/></svg><span></span></a>
+  <p id="problem" role="alert" hidden></p>
+  <div id="page"></div>
+  <div id="stage" hidden>
+    <div>
+      <video id="video" controls playsinline preload="metadata"></video>
+      <div class="under">
+        <h1 id="title" tabindex="-1"></h1>
+        <label id="versions">Version <select id="version"></select></label>
+        <a id="next" class="action" hidden>Next video</a>
+      </div>
+      <section id="chapters" aria-labelledby="chapters-title">
+        <h2 id="chapters-title">Chapters</h2>
+        <ol></ol>
+      </section>
+    </div>
+    <nav id="side" aria-labelledby="side-title"></nav>
+  </div>
+</main>
+<script>
+"use strict";
+const find = (selector) => document.querySelector(selector);
+const make = (tag, settings = {}, ...inside) => {
+  const made = Object.assign(document.createElement(tag), settings);
+  made.append(...inside);
+  return made;
+};
+const video = find("#video");
+const scrolls = {};
+const lastPart = {};
+let groups = [];
+let skipped = [];
+let here = null;
+let current = null;
+let version = null;
+let startAt = null;
+let subtitles = false;
+
+function complain(text) {
+  find("#problem").textContent = text;
+  find("#problem").hidden = !text;
+}
+
+function goTo(seconds) {
+  if (video.readyState) video.currentTime = seconds;
+  else startAt = seconds;
+}
+
+function setSubtitles() {
+  for (const track of video.textTracks) track.mode = subtitles ? "showing" : "disabled";
+}
+
+function markChapter() {
+  const buttons = [...document.querySelectorAll("#chapters button")];
+  const now = version.chapters.findLastIndex((chapter) => chapter.start <= video.currentTime);
+  buttons.forEach((button, number) => {
+    if (number === now) button.setAttribute("aria-current", "true");
+    else button.removeAttribute("aria-current");
+  });
+}
+
+function showChapters() {
+  find("#chapters").hidden = !version.chapters.length;
+  find("#chapters ol").replaceChildren(...version.chapters.map((chapter) => {
+    const button = make("button", { type: "button", onclick: () => goTo(chapter.start) }, make("time", {}, chapter.time), make("span", {}, chapter.title));
+    return make("li", {}, button);
+  }));
+}
+
+function load(next) {
+  version = next;
+  complain("");
+  video.replaceChildren();
+  if (version.picture) video.poster = version.picture;
+  else video.removeAttribute("poster");
+  video.src = version.media;
+  if (version.subtitles) {
+    video.append(make("track", { kind: "subtitles", label: "Subtitles", srclang: "en", src: version.subtitles }));
+    setSubtitles();
+  }
+  showChapters();
+  markChapter();
+}
+
+function clock(seconds) {
+  if (seconds === null) return "";
+  const all = Math.round(seconds);
+  const [hours, minutes, rest] = [Math.floor(all / 3600), Math.floor(all / 60) % 60, String(all % 60).padStart(2, "0")];
+  return hours ? `${hours}:${String(minutes).padStart(2, "0")}:${rest}` : `${minutes}:${rest}`;
+}
+
+const count = (number, word) => `${number} ${word}${number === 1 ? "" : "s"}`;
+
+function summary(group) {
+  const minutes = Math.round(group.entries.reduce((sum, entry) => sum + (entry.versions[0].seconds ?? 0), 0) / 60);
+  const time = minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
+  const parts = group.parts.length ? [count(group.parts.length, "part")] : [];
+  return [...parts, count(group.entries.length, "video"), ...(minutes ? [time] : [])].join(", ");
+}
+
+function picture(entry) {
+  const address = entry.versions[0].picture;
+  const box = make("div", { className: "picture" });
+  if (!address) box.append(entry.voiceover ? "Voice-over" : "");
+  else box.append(make("img", { loading: "lazy", alt: "", src: address, onerror: (event) => event.target.remove() }));
+  return box;
+}
+
+function card(entry, address, title, below) {
+  return make("li", {}, make("a", { href: address }, picture(entry), make("h3", {}, title), make("p", { className: "quiet number" }, below)));
+}
+
+function cards(title, className, items) {
+  return items.length ? [make("h2", {}, title), make("ul", { className }, ...items)] : [];
+}
+
+function home() {
+  const playlists = groups.filter((group) => group.name !== null);
+  const loose = groups.find((group) => group.name === null)?.entries ?? [];
+  const names = `Not shown, because a playlist's parts can't have folders of their own: ${skipped.join(", ")}`;
+  find("#page").replaceChildren(
+    make("h1", { tabIndex: -1 }, "Video library"),
+    ...cards("Playlists", "cards large", playlists.map((group) => card(group.entries[0], `#${group.id}`, group.title, summary(group)))),
+    ...cards(playlists.length ? "Other videos" : "Videos", "cards", loose.map((entry) => card(entry, `#${entry.id}`, entry.title, clock(entry.versions[0].seconds)))),
+    ...(skipped.length ? [make("p", { id: "skipped", className: "quiet" }, names)] : []),
+  );
+}
+
+function inParts(group, show) {
+  const direct = group.entries.filter((entry) => !entry.part);
+  return [
+    ...(direct.length ? [show(direct)] : []),
+    ...group.parts.map((part) => {
+      const entries = group.entries.filter((entry) => entry.part === part.id);
+      return { part, entries, list: show(entries) };
+    }),
+  ];
+}
+
+function row(group, entry) {
+  const number = make("span", { className: "number quiet" }, group.entries.indexOf(entry) + 1);
+  const time = make("span", { className: "number quiet" }, clock(entry.versions[0].seconds));
+  return make("li", {}, make("a", { href: `#${entry.id}` }, number, picture(entry), make("b", {}, entry.title), time));
+}
+
+function playlist(group, wanted) {
+  const direct = group.entries.some((entry) => !entry.part);
+  const open = wanted ?? lastPart[group.id] ?? (direct ? null : group.parts[0]?.id);
+  const start = make("a", { className: "action", href: `#${group.entries[0].id}` }, "Start with video 1");
+  const head = make("div", { className: "head" }, make("div", {}, make("h1", { tabIndex: -1 }, group.title), make("p", { className: "quiet" }, summary(group))), start);
+  const blocks = inParts(group, (entries) => make("ol", { className: "rows" }, ...entries.map((entry) => row(group, entry))));
+  find("#page").replaceChildren(head, ...blocks.map((block) => {
+    if (block instanceof Element) return block;
+    const heading = make("summary", {}, make("span", {}, block.part.title), make("span", { className: "quiet" }, count(block.entries.length, "video")));
+    return make("details", { className: "part", open: block.part.id === open }, heading, block.list);
+  }));
+}
+
+function side(group, now) {
+  const link = (entry) => {
+    const number = make("span", { className: "number" }, group.entries.indexOf(entry) + 1);
+    const made = make("a", { href: `#${entry.id}` }, number, make("span", {}, entry.title), make("span", { className: "number quiet" }, clock(entry.versions[0].seconds)));
+    if (entry === now) made.setAttribute("aria-current", "page");
+    return make("li", {}, made);
+  };
+  const blocks = inParts(group, (entries) => make("ol", {}, ...entries.map(link)));
+  find("#side").replaceChildren(make("h2", { id: "side-title" }, group.title), ...blocks.map((block) => (
+    block instanceof Element ? block : make("details", { open: block.part.id === now.part }, make("summary", {}, block.part.title), block.list)
+  )));
+}
+
+function watch(group, entry) {
+  const inPlaylist = group.name !== null;
+  const following = inPlaylist && group.entries[group.entries.indexOf(entry) + 1];
+  current = entry;
+  startAt = null;
+  lastPart[group.id] = entry.part;
+  find("#title").textContent = entry.title;
+  find("#versions").hidden = entry.versions.length < 2;
+  find("#version").replaceChildren(...entry.versions.map((one, number) => make("option", { value: number }, one.label)));
+  video.className = entry.voiceover ? "sound" : "";
+  find("#next").hidden = !following;
+  if (following) find("#next").href = `#${following.id}`;
+  find("#stage").className = inPlaylist ? "" : "alone";
+  find("#side").hidden = !inPlaylist;
+  if (inPlaylist) side(group, entry);
+  load(entry.versions[0]);
+}
+
+function leaveVideo() {
+  if (!current) return;
+  current = null;
+  video.pause();
+  video.removeAttribute("src");
+  video.replaceChildren();
+  video.load();
+}
+
+function follow() {
+  if (here !== null) scrolls[here] = scrollY;
+  const first = here === null;
+  here = location.hash.slice(1).replace(/^\/$/, "");
+  const holder = groups.find((group) => group.entries.some((entry) => entry.id === here));
+  const entry = holder?.entries.find((one) => one.id === here);
+  const group = here ? groups.find((one) => one.id === here || one.parts.some((part) => part.id === here)) : null;
+  const above = entry && holder.name !== null ? holder : null;
+  complain("");
+  find("#back").hidden = !entry && !group;
+  find("#back").href = above ? `#${above.id}` : "#/";
+  find("#back span").textContent = above ? above.title : "Video library";
+  find("main").className = entry ? "watching" : "";
+  find("#stage").hidden = !entry;
+  find("#page").hidden = Boolean(entry);
+  if (entry) watch(holder, entry);
+  else {
+    leaveVideo();
+    if (group) playlist(group, group.id === here ? undefined : here);
+    else home();
+    if (!groups.length) complain("There are no finished videos in output/.");
+    else if (here && !group) complain("That isn't in output/ any more. Choose another video.");
+  }
+  document.title = entry?.title ?? group?.title ?? "Video library";
+  if (first) return;
+  find(entry ? "#title" : "#page h1").focus({ preventScroll: true });
+  scrollTo(0, entry ? 0 : scrolls[here] ?? 0);
+}
+
+history.scrollRestoration = "manual";
+find("#version").addEventListener("change", (event) => {
+  const [seconds, playing] = [video.readyState ? video.currentTime : startAt, !video.paused];
+  load(current.versions[event.target.value]);
+  startAt = seconds;
+  if (playing) video.play().catch(() => {});
+});
+video.addEventListener("loadedmetadata", () => {
+  setSubtitles();
+  if (startAt !== null) video.currentTime = startAt;
+  startAt = null;
+});
+video.textTracks.addEventListener("change", () => {
+  if (video.readyState && video.textTracks.length) subtitles = [...video.textTracks].some((track) => track.mode === "showing");
+});
+video.addEventListener("timeupdate", () => { if (current) markChapter(); });
+video.addEventListener("seeking", markChapter);
+video.addEventListener("error", () => {
+  if (!current) return;
+  complain("This video can't be played. If it was made again or moved, reload the page. If that doesn't help, check that explainer play is still running.");
+});
+addEventListener("hashchange", follow);
+fetch("/list").then((answer) => answer.json()).then((found) => {
+  [groups, skipped] = [found.groups, found.skipped];
+  follow();
+}).catch(() => complain("The list of videos can't be read. Check that explainer play is still running, then reload the page."));
+</script>
+</body>
+</html>

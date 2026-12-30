@@ -26,9 +26,11 @@ What someone changing the code needs and can't see in the code itself: file form
 | 10 | Stop if a line has no checked audio, and build the track again from the script | `render.py`, `checks.py`, `script.py`; `manim_style.py` for a scene |
 | 11 | Render the pictures, here or on the worker. A voice-over has none | `render.py`, with Manim (`video.py`, `manim_style.py`), Remotion (the video's `src/`), or `scripts/compute.sh` |
 | 12 | Check the mp4's size, and write chapters, transcript and subtitles | `formats.py`, `publish.py` |
-| 13 | Move the result to `output/`, then delete `.work/<n>/` | `render.py` |
+| 13 | Move the result to `output/`, or to the folder in it that already has the video, then delete `.work/<n>/` | `render.py`, `results.py` |
 
 - **Previews:** `draft.py` makes drafts, for Remotion with the track from `script.py`, and `sheet.py` makes the pictures of a draft or render.
+- **Watching results:** `play.py` is the server behind `explainer play`, and `player.html` its page.
+- **Finding and moving results:** `results.py`, also for `explainer move`.
 - **Used by most steps:** `config.py` (settings and paths), `video.py` (a video's folder and style), `result.py` (what a command returns), `timings.py`.
 - **Not part of this path:** `setup.py` and `shortcut.py` prepare the computer, and [your own voice](#your-own-voice) has its own files.
 
@@ -223,6 +225,7 @@ Recordings, cleaned recordings and clips are mono, 48 kHz, 24-bit WAV. Narration
 - **A draft of a Remotion video** uses the audio of one voice: the saved publish voice, otherwise the one already in `public/`, otherwise the default or publish voice that has audio for more lines. A draft therefore never replaces the publish voice with the default one.
 - **A draft of some lines** still runs a Manim scene from the start, without drawing, so a range near the end is slower. It has no sound and doesn't write `timeline.json` or `chapters.json`. A range past the end fails only when the scene has run, because the number of lines isn't known before.
 - **Every render uses a new folder,** `.work/<n>/rendered-…/`. The mp4 must exist, have content, and have the right size and frame rate. The files then move to `output/`, the main one last. A failed render therefore leaves an earlier result as it was.
+- **Where a result goes** is decided before the work starts, so that a name that isn't clear stops it early, and again when the files are saved, because the video can be moved during a long render.
 - **Deleting `.work/<n>/`** is the last step. It needs a plain name, no link in the path, and this render's result in `output/` with the size it had before it moved. Otherwise the files stay, and the message says why.
 - **Several videos in `explainer finish`:** a failure doesn't stop the others, but Ctrl+C stops them all.
 - **`finish.log`** also gets what other programs print, so standard error is replaced by a pipe during the run. It is closed before the folder is deleted, because Windows can't delete an open file.
@@ -232,6 +235,17 @@ Recordings, cleaned recordings and clips are mono, 48 kHz, 24-bit WAV. Narration
 They are written before the working files are deleted, and if that fails, the render fails. Manim's times come from its own clock, which also places the audio. A remote render brings them back from the run that drew the video. A run at another frame rate can give other times, because waits are rounded down to whole frames.
 
 Titles are read when the video is finished, so renaming a chapter needs no new narration. If the lines changed since the narration, the subtitles keep what is spoken, and chapters are placed by the lines that still match.
+
+### The player
+
+`explainer play` is a small server on top of Python's `http.server`, and one page without any library.
+
+- **Byte ranges:** `http.server` ignores them, and without them Chrome can't seek and Safari doesn't play. `play.py` answers one range with `206`, and a range outside the file with `416`. Anything else, such as several ranges, gets the whole file, which HTTP allows.
+- **Only listed files are served.** Each request reads `output/` again and looks its address up in that list, so an address is never used as a path. A link that leads out of `output/` isn't listed. Playlists and their parts are found by the same code as for `explainer move`, `playlists()` and `parts()` in `results.py`.
+- **Only this computer:** it listens on `127.0.0.1`, on a free port. A request with another `Host` is refused, because a website can point its own name at `127.0.0.1` to read what is there.
+- **An address holds the time the file was changed,** so a video that is rendered again while someone watches gives an error that asks to reload, not a mix of both files.
+- **Pictures** are made by ffmpeg when the page asks for them: three moments of the video, of which the largest file is used, because a nearly empty frame gives a small one. Pictures and lengths are kept in memory until the video changes, and never written to `output/`.
+- **Subtitles** are converted from `.srt` to WebVTT for each request, with `&`, `<` and `>` escaped, because WebVTT would read them as markup.
 
 ## Rendering
 

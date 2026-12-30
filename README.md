@@ -112,7 +112,7 @@ explainer draft gradient_descent
 explainer finish gradient_descent
 ```
 
-`finish` speaks and checks every line, renders the video to `output/gradient_descent.mp4`, and deletes the working files. Add `--keep` if you may still want changes. [`docs/STYLES.md`](docs/STYLES.md) explains every step and style.
+`finish` speaks and checks every line, renders the video to `output/gradient_descent.mp4`, and deletes the working files. Add `--keep` if you may still want changes. To watch it, run `explainer play gradient_descent`. [`docs/STYLES.md`](docs/STYLES.md) explains every step and style.
 
 ## Use it with an AI agent
 
@@ -165,6 +165,8 @@ Every command has `--help`, and `--json` prints its result for a program to read
 | `explainer redo <name> "<phrase>" [--remote]` | gives the lines with a phrase a new take |
 | `explainer render <name> [--vertical\|--landscape] [--4k] [--remote] [--keep]` | makes the final result. `--remote` renders on the GPU worker, and `--keep` keeps the working files |
 | `explainer finish <name> [<name>…]` | narrates and renders one or more videos, with `--publish` and the options of `render`. `--remote` also narrates on the GPU worker |
+| `explainer play [<name>\|<folder>]` | [opens your video library](docs/STYLES.md#watching-finished-videos) in the browser, until you press Ctrl+C |
+| `explainer move <name> [<name>…] --to <folder>` | puts finished videos in [a folder inside `output/`](docs/STYLES.md#folders-in-output), which is a playlist in the player. `<folder>/<part>` makes a part of it, and `--to output` takes videos out again |
 | `explainer setup [--check] [--gpu]` | gets this computer ready. `--check` only shows what is missing, and `--gpu` sets up the GPU worker instead |
 
 To use the GPU worker without typing `--remote` each time, [set `EXPLAINER_REMOTE=yes`](docs/STYLES.md#working-on-the-gpu-worker) in `config.env`.

@@ -33,11 +33,27 @@ The [README](../README.md#commands) lists the options, and `explainer finish my_
 | Folder | Holds |
 |---|---|
 | `.work/<name>/` | everything while you make a video: what you write, the plan and narration when an agent helps (`baseline.md`, `narration.md`), and what is generated, such as the audio in `voice/` |
-| `output/` | finished results: `<name>.mp4` with its [text files](#chapters-transcript-and-subtitles), or the folder `<name>/` for a voice-over |
+| `output/` | finished results: `<name>.mp4` with its [text files](#chapters-transcript-and-subtitles), or the folder `<name>/` for a voice-over. They can also be in [folders of your own](#folders-in-output) |
 
 Git ignores both. After the final render only the result remains, so changing a finished video means making it again.
 
 `explainer new` also accepts a `.work/<name>/` that holds only `baseline.md` and `narration.md`. It keeps the baseline, and for Remotion and voice-overs `narration.md` becomes `script.md`.
+
+### Folders in output
+
+You can group finished videos, for example the parts of a series. The folder is then [a playlist in the player](#watching-finished-videos). Nobody has to: without folders, everything stays directly in `output/`.
+
+```bash
+explainer move gradient_descent backpropagation --to basics
+explainer move attention --to basics/2_transformers
+explainer move gradient_descent --to output
+```
+
+The first command makes `output/basics/` if needed. The second puts a video in a part of that playlist, for a long series, and the last takes a video out again. Every shape and size of a video moves together with its text files, and a voice-over moves as a whole. A folder that is empty afterwards is removed.
+
+- **Rendering again** writes the result where the video already is. A new video goes directly into `output/`. `explainer sheet` finds videos in folders too.
+- **A folder with a `voiceover.wav` is a voice-over.** Any other folder directly in `output/` is a playlist, and a folder inside a playlist is one of its parts. Folders inside a part aren't used, and the player says which ones it skipped.
+- **Names have to be clear.** A voice-over and a folder can't share a name, and a video can't be in two places. `move`, `render` and `finish` then stop, and say what to rename. `move` never replaces a file. When one video of several can't be moved, none is.
 
 ## Manim style
 
@@ -87,6 +103,21 @@ A voice-over's text files are in its folder. A video's are next to it, with its 
 - **Chapters** are lines such as `0:00 Intro`, ready to paste into a YouTube description. They come from the `##` headings, or from `self.chapter()` in Manim. A heading with no narration under it is left out, and a script without chapters gets no file. YouTube needs at least 3 chapters of 10 s or more; a warning names what breaks that.
 - **The transcript** has each chapter's title followed by its lines, in normal spelling.
 - **Subtitles** have one cue for each narration line.
+
+## Watching finished videos
+
+`explainer play` opens a library in your browser with every video and voice-over in `output/`. Its first page shows your playlists, then all other videos, newest first. `explainer play my_topic` opens that video, `explainer play basics` a playlist, and `explainer play basics/2_transformers` one of its parts. It prints the address too, in case the browser doesn't open. Press Ctrl+C to stop it.
+
+- **Chapters and subtitles** come from the text files next to a video. Click a chapter to jump to it. Subtitles are off until you switch them on in the video's controls. A video without these files just plays.
+- **Shapes and sizes** of one video are one entry, with a choice of version.
+- **Playlists** are the [folders in `output/`](#folders-in-output), and their parts open and close. Next to a video is the list of its playlist.
+- **The order in a playlist** is by name, with numbers in counting order (`2` before `10`). To choose it, number the names: `ml_01_intro`, `ml_02_training`, and `1_basics` for a part. Videos that aren't in a part come first.
+- **Titles** come from the names: `kv_cache` is shown as "KV cache". In a playlist, the numbers of a series are left out, so `ml_01_intro` is "Intro". Capitals and spaces in a folder's name are kept, so you can call one `Machine Learning`. Names such as "GPU" are spelled as in `explainer/pronunciations.json`.
+- **"Next video"** goes to the next video of a playlist, also into its next part. A video stops at its end, and nothing starts by itself.
+- **Pictures and lengths** need ffmpeg. Without it, the videos still play.
+- **When a video and a playlist share a name,** put a slash after it to open the playlist: `explainer play basics/`.
+- **New results** appear when you reload the page.
+- **It only reads:** nothing in `output/` changes, and no other computer can open the page.
 
 ## Vertical and 4K
 

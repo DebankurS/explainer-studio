@@ -122,6 +122,23 @@ def run_redo(args):
     return redo(video, phrase, args.publish, args.finishing, options=Options(remote=args.remote, **by_setting()))
 
 
+def move_options(parser):
+    parser.add_argument("names", nargs="*", metavar="<name>", help="the videos' names")
+    parser.add_argument(
+        "--to",
+        metavar="<folder>",
+        help="a playlist, or a part of one such as basics/1_intro; made if needed. --to output takes videos out again",
+    )
+
+
+def run_move(args):
+    videos = args.names or ask("Which video?", "<name>", args, "explainer move <name> --to <folder>").split()
+    to = args.to or ask("To which folder in output/?", "--to", args, f"explainer move {' '.join(videos)} --to <folder>")
+    from explainer.results import move
+
+    return move(videos, to)
+
+
 def result_options(parser, remote):
     shape_options(parser, "make the result")
     parser.add_argument("--4k", dest="quality", action="store_const", const="4k", default="1080", help="make it larger, in 4K")
@@ -210,6 +227,16 @@ def run_setup(args):
     return setup(check=args.check, training=args.training, models_only=args.models_only)
 
 
+def play_options(parser):
+    parser.add_argument("name", nargs="?", metavar="<name>", help="the video or playlist to open; without it, the library")
+
+
+def run_play(args):
+    from explainer.play import play
+
+    return play(args.name)
+
+
 EVERYDAY = {
     "new": Command("start a video", new_options, run_new),
     "draft": Command("make a quick preview", draft_options, run_draft),
@@ -220,5 +247,7 @@ OTHERS = {
     "redo": Command("give the lines with a phrase a new take", redo_options, run_redo, example=' gradient_descent "rate"'),
     "render": Command("make the final result", render_options, run_render),
     "sheet": Command("make pictures of the newest render or draft, to check the layout", sheet_options, run_sheet),
+    "play": Command("watch finished videos in the browser", play_options, run_play),
+    "move": Command("put finished videos in a folder", move_options, run_move, example=" gradient_descent --to ml"),
     "setup": Command("get this computer ready to make videos", setup_options, run_setup, example=""),
 }

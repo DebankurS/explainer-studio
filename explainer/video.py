@@ -12,7 +12,7 @@ from explainer import config
 from explainer.formats import saved_format
 from explainer.ranges import LINES_REPORT
 from explainer.result import Failed
-from explainer.sheet import is_video_name
+from explainer.results import is_video_name
 from explainer.timings import Stopwatch
 from explainer.voice import VOICE_MINE, VOICE_PUBLISH, saved_voice, unlisted_terms
 from explainer.worker import compute
