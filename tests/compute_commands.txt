@@ -67,67 +67,43 @@ $ bash -s -- 'REPO/voice_kit' explainer-gpu:latest 'REPO/gpu'
 + voice_kit/models/
 + voice_kit/train_data/Emilia_ZH_EN_pinyin/
 
-== run-pending [ssh]
-$ rsync -a 'REPO/work/batch.json' gpu:voice_kit/generated/raw.pending.json
-$ ssh gpu export PATH=$HOME/.local/bin:$PATH; rm -rf voice_kit/generated/raw && voice_kit/run_pending.sh voice_kit/generated/raw.pending.json voice_kit/generated/raw
-$ rsync -a gpu:voice_kit/generated/raw/ 'REPO/voice_kit/generated/raw/'
+== narrate [ssh]
+$ ssh gpu export PATH=$HOME/.local/bin:$PATH; mkdir voice_kit/generated/scene-TIME-RANDOM && cat > voice_kit/generated/scene-TIME-RANDOM/pending.json
+  < [{"key": "a"}]
+$ ssh gpu export PATH=$HOME/.local/bin:$PATH; ps -o pgid= $$ | tr -d ' ' > voice_kit/generated/scene-TIME-RANDOM/group; { voice_kit/run_pending.sh voice_kit/generated/scene-TIME-RANDOM/pending.json voice_kit/generated/scene-TIME-RANDOM/raw && echo NARRATION GENERATED && voice_kit/check_pending.sh voice_kit/generated/scene-TIME-RANDOM/pending.json voice_kit/generated/scene-TIME-RANDOM/raw voice_kit/generated/scene-TIME-RANDOM/checked; }; code=$?; rm -f voice_kit/generated/scene-TIME-RANDOM/group; exit $code
+$ rsync -a gpu:voice_kit/generated/scene-TIME-RANDOM/checked/ 'REPO/voice_kit/generated/scene_raw/checked/'
+$ ssh gpu export PATH=$HOME/.local/bin:$PATH; if [ -s voice_kit/generated/scene-TIME-RANDOM/group ]; then g=$(cat voice_kit/generated/scene-TIME-RANDOM/group); kill -- -$g; for i in $(seq 50); do kill -0 -- -$g || break; sleep 0.1; done; fi 2> /dev/null; rm -rf voice_kit/generated/scene-TIME-RANDOM
 > generating on gpu
-stages: transfer, generate 1, transfer
+stages: transfer, transfer
++ voice_kit/generated/scene_raw/checked/
 
-== run-pending [ssh-docker]
-$ rsync -a 'REPO/work/batch.json' gpu:voice_kit/generated/raw.pending.json
-$ ssh gpu export PATH=$HOME/.local/bin:$PATH; cd voice_kit && rm -rf generated/raw && [docker run on the host] explainer-gpu:latest ./run_pending.sh generated/raw.pending.json generated/raw
-$ rsync -a gpu:voice_kit/generated/raw/ 'REPO/voice_kit/generated/raw/'
+== narrate [ssh-docker]
+$ ssh gpu export PATH=$HOME/.local/bin:$PATH; mkdir voice_kit/generated/scene-TIME-RANDOM && cat > voice_kit/generated/scene-TIME-RANDOM/pending.json
+  < [{"key": "a"}]
+$ ssh gpu export PATH=$HOME/.local/bin:$PATH; cd voice_kit && [docker run on the host] --name explainer_scene-TIME-RANDOM explainer-gpu:latest bash -c './run_pending.sh generated/scene-TIME-RANDOM/pending.json generated/scene-TIME-RANDOM/raw && echo NARRATION GENERATED && ./check_pending.sh generated/scene-TIME-RANDOM/pending.json generated/scene-TIME-RANDOM/raw generated/scene-TIME-RANDOM/checked'
+$ rsync -a gpu:voice_kit/generated/scene-TIME-RANDOM/checked/ 'REPO/voice_kit/generated/scene_raw/checked/'
+$ ssh gpu export PATH=$HOME/.local/bin:$PATH; docker kill explainer_scene-TIME-RANDOM > /dev/null 2>&1; rm -rf voice_kit/generated/scene-TIME-RANDOM
 > generating on gpu
-stages: transfer, generate 1, transfer
+stages: transfer, transfer
++ voice_kit/generated/scene_raw/checked/
 
-== run-pending [local]
-$ voice_kit/run_pending.sh 'REPO/work/batch.json' 'REPO/voice_kit/generated/raw'
+== narrate [local]
+$ voice_kit/run_pending.sh 'REPO/voice_kit/generated/scene-TIME-RANDOM/pending.json' 'REPO/voice_kit/generated/scene-TIME-RANDOM/raw'
+$ voice_kit/check_pending.sh 'REPO/voice_kit/generated/scene-TIME-RANDOM/pending.json' 'REPO/voice_kit/generated/scene-TIME-RANDOM/raw' 'REPO/voice_kit/generated/scene-TIME-RANDOM/checked'
 > generating locally
 >   generate  ██████████████████████████████ 1/1
-stages: generate 1
-+ voice_kit/generated/raw/from_run_pending.sh.wav
+stages: generate 1, check 1
++ voice_kit/generated/scene_raw/checked/from_check_pending.sh.wav
 
-== run-pending [local-docker]
-$ [docker run here] explainer-gpu:latest
-$ HOME=/tmp voice_kit/run_pending.sh generated/raw.pending.json generated/raw
+== narrate [local-docker]
+$ [docker run here] --name explainer_scene-TIME-RANDOM explainer-gpu:latest
+$ HOME=/tmp voice_kit/run_pending.sh generated/scene-TIME-RANDOM/pending.json generated/scene-TIME-RANDOM/raw
+$ HOME=/tmp voice_kit/check_pending.sh generated/scene-TIME-RANDOM/pending.json generated/scene-TIME-RANDOM/raw generated/scene-TIME-RANDOM/checked
+$ docker kill explainer_scene-TIME-RANDOM
 > generating locally
 >   generate  ██████████████████████████████ 1/1
-stages: generate 1
-+ voice_kit/generated/raw/from_run_pending.sh.wav
-
-== run-pending into another folder [ssh]
-$ rsync -a 'REPO/work/batch.json' gpu:voice_kit/generated/raw.pending.json
-$ ssh gpu export PATH=$HOME/.local/bin:$PATH; rm -rf voice_kit/generated/raw && voice_kit/run_pending.sh voice_kit/generated/raw.pending.json voice_kit/generated/raw
-$ rsync -a gpu:voice_kit/generated/raw/ 'REPO/work/raw/'
-> generating on gpu
-stages: transfer, generate 1, transfer
-+ work/raw/
-
-== run-pending into another folder [ssh-docker]
-$ rsync -a 'REPO/work/batch.json' gpu:voice_kit/generated/raw.pending.json
-$ ssh gpu export PATH=$HOME/.local/bin:$PATH; cd voice_kit && rm -rf generated/raw && [docker run on the host] explainer-gpu:latest ./run_pending.sh generated/raw.pending.json generated/raw
-$ rsync -a gpu:voice_kit/generated/raw/ 'REPO/work/raw/'
-> generating on gpu
-stages: transfer, generate 1, transfer
-+ work/raw/
-
-== run-pending into another folder [local]
-$ voice_kit/run_pending.sh 'REPO/work/batch.json' 'REPO/work/raw'
-> generating locally
->   generate  ██████████████████████████████ 1/1
-stages: generate 1
-+ work/raw/from_run_pending.sh.wav
-
-== run-pending into another folder [local-docker]
-$ [docker run here] explainer-gpu:latest
-$ HOME=/tmp voice_kit/run_pending.sh generated/raw.pending.json generated/raw
-> generating locally
->   generate  ██████████████████████████████ 1/1
-stages: generate 1
-+ voice_kit/generated/
-+ work/raw/from_run_pending.sh.wav
-- voice_kit/generated/raw/old.wav
+stages: generate 1, check 1
++ voice_kit/generated/scene_raw/checked/from_check_pending.sh.wav
 
 == made-by [ssh]
 $ ssh -o ConnectTimeout=10 gpu export PATH=$HOME/.local/bin:$PATH; cd voice_kit || exit 3; [ -f made_by.py ] || exit 3; uv run python made_by.py
@@ -145,32 +121,6 @@ $ (in voice_kit) uv run python made_by.py
 $ [docker run here] -i explainer-gpu:latest
 $ HOME=/tmp (in voice_kit) python made_by.py
   < [{"key": "a"}]
-
-== check [ssh]
-$ rsync -a 'REPO/work/batch.json' gpu:voice_kit/generated/raw.pending.json
-$ ssh gpu export PATH=$HOME/.local/bin:$PATH; voice_kit/check_pending.sh voice_kit/generated/raw.pending.json voice_kit/generated/raw voice_kit/generated/raw_checked
-$ rsync -a gpu:voice_kit/generated/raw_checked/ 'REPO/voice_kit/generated/raw/checked/'
-$ ssh gpu rm -rf voice_kit/generated/raw voice_kit/generated/raw_checked voice_kit/generated/raw.pending.json
-stages: transfer, check 1, transfer
-
-== check [ssh-docker]
-$ rsync -a 'REPO/work/batch.json' gpu:voice_kit/generated/raw.pending.json
-$ ssh gpu export PATH=$HOME/.local/bin:$PATH; cd voice_kit && [docker run on the host] explainer-gpu:latest ./check_pending.sh generated/raw.pending.json generated/raw generated/raw_checked
-$ rsync -a gpu:voice_kit/generated/raw_checked/ 'REPO/voice_kit/generated/raw/checked/'
-$ ssh gpu rm -rf voice_kit/generated/raw voice_kit/generated/raw_checked voice_kit/generated/raw.pending.json
-stages: transfer, check 1, transfer
-
-== check [local]
-$ voice_kit/check_pending.sh 'REPO/work/batch.json' 'REPO/voice_kit/generated/raw' 'REPO/voice_kit/generated/raw_checked'
-stages: check 1
-+ voice_kit/generated/raw/checked/from_check_pending.sh.wav
-
-== check [local-docker]
-$ [docker run here] explainer-gpu:latest
-$ HOME=/tmp voice_kit/check_pending.sh generated/raw.pending.json generated/raw generated/raw_checked
-stages: check 1
-+ voice_kit/generated/raw.pending.json
-+ voice_kit/generated/raw/checked/from_check_pending.sh.wav
 
 == train [ssh]
 $ ssh gpu export PATH=$HOME/.local/bin:$PATH; cd voice_kit && VK_COMMIT=c0ff1e ./train.sh v2 300
@@ -226,7 +176,6 @@ $ rsync -a gpu:voice_kit/generated/eval/mine_v2/ 'REPO/voice_kit/generated/eval/
 + voice_kit/generated/eval/mine_v2/
 
 == fetch [local local-docker]
-
 
 == compare [ssh]
 $ rsync -a 'REPO/explainer/pronunciations.json' gpu:voice_kit/explainer/
@@ -325,34 +274,43 @@ $ bash -s -- 'REPO/voice_kit' own:1 'REPO/gpu'
 + voice_kit/models/
 + voice_kit/train_data/Emilia_ZH_EN_pinyin/
 
-== run-pending, with settings [ssh]
-$ rsync -a 'REPO/work/batch.json' 'gpu:~/kit/generated/raw.pending.json'
-$ ssh gpu export PATH=$HOME/.local/bin:$PATH VK_DEVICE=cuda; rm -rf ~/kit/generated/raw && ~/kit/run_pending.sh ~/kit/generated/raw.pending.json ~/kit/generated/raw
-$ rsync -a 'gpu:~/kit/generated/raw/' 'REPO/voice_kit/generated/raw/'
+== narrate, with settings [ssh]
+$ ssh gpu export PATH=$HOME/.local/bin:$PATH VK_DEVICE=cuda; mkdir ~/kit/generated/scene-TIME-RANDOM && cat > ~/kit/generated/scene-TIME-RANDOM/pending.json
+  < [{"key": "a"}]
+$ ssh gpu export PATH=$HOME/.local/bin:$PATH VK_DEVICE=cuda; ps -o pgid= $$ | tr -d ' ' > ~/kit/generated/scene-TIME-RANDOM/group; { ~/kit/run_pending.sh ~/kit/generated/scene-TIME-RANDOM/pending.json ~/kit/generated/scene-TIME-RANDOM/raw && echo NARRATION GENERATED && ~/kit/check_pending.sh ~/kit/generated/scene-TIME-RANDOM/pending.json ~/kit/generated/scene-TIME-RANDOM/raw ~/kit/generated/scene-TIME-RANDOM/checked; }; code=$?; rm -f ~/kit/generated/scene-TIME-RANDOM/group; exit $code
+$ rsync -a 'gpu:~/kit/generated/scene-TIME-RANDOM/checked/' 'REPO/voice_kit/generated/scene_raw/checked/'
+$ ssh gpu export PATH=$HOME/.local/bin:$PATH VK_DEVICE=cuda; if [ -s ~/kit/generated/scene-TIME-RANDOM/group ]; then g=$(cat ~/kit/generated/scene-TIME-RANDOM/group); kill -- -$g; for i in $(seq 50); do kill -0 -- -$g || break; sleep 0.1; done; fi 2> /dev/null; rm -rf ~/kit/generated/scene-TIME-RANDOM
 > generating on gpu
-stages: transfer, generate 1, transfer
+stages: transfer, transfer
++ voice_kit/generated/scene_raw/checked/
 
-== run-pending, with settings [ssh-docker]
-$ rsync -a 'REPO/work/batch.json' 'gpu:~/kit/generated/raw.pending.json'
-$ ssh gpu export PATH=$HOME/.local/bin:$PATH VK_DEVICE=cuda; cd ~/kit && rm -rf generated/raw && [docker run on the host] -e VK_DEVICE=cuda -e VK_REFS=s01 own:1 ./run_pending.sh generated/raw.pending.json generated/raw
-$ rsync -a 'gpu:~/kit/generated/raw/' 'REPO/voice_kit/generated/raw/'
+== narrate, with settings [ssh-docker]
+$ ssh gpu export PATH=$HOME/.local/bin:$PATH VK_DEVICE=cuda; mkdir ~/kit/generated/scene-TIME-RANDOM && cat > ~/kit/generated/scene-TIME-RANDOM/pending.json
+  < [{"key": "a"}]
+$ ssh gpu export PATH=$HOME/.local/bin:$PATH VK_DEVICE=cuda; cd ~/kit && [docker run on the host] -e VK_DEVICE=cuda -e VK_REFS=s01 --name explainer_scene-TIME-RANDOM own:1 bash -c './run_pending.sh generated/scene-TIME-RANDOM/pending.json generated/scene-TIME-RANDOM/raw && echo NARRATION GENERATED && ./check_pending.sh generated/scene-TIME-RANDOM/pending.json generated/scene-TIME-RANDOM/raw generated/scene-TIME-RANDOM/checked'
+$ rsync -a 'gpu:~/kit/generated/scene-TIME-RANDOM/checked/' 'REPO/voice_kit/generated/scene_raw/checked/'
+$ ssh gpu export PATH=$HOME/.local/bin:$PATH VK_DEVICE=cuda; docker kill explainer_scene-TIME-RANDOM > /dev/null 2>&1; rm -rf ~/kit/generated/scene-TIME-RANDOM
 > generating on gpu
-stages: transfer, generate 1, transfer
+stages: transfer, transfer
++ voice_kit/generated/scene_raw/checked/
 
-== run-pending, with settings [local]
-$ VK_DEVICE=cuda VK_REFS=s01 voice_kit/run_pending.sh 'REPO/work/batch.json' 'REPO/voice_kit/generated/raw'
+== narrate, with settings [local]
+$ VK_DEVICE=cuda VK_REFS=s01 voice_kit/run_pending.sh 'REPO/voice_kit/generated/scene-TIME-RANDOM/pending.json' 'REPO/voice_kit/generated/scene-TIME-RANDOM/raw'
+$ VK_DEVICE=cuda VK_REFS=s01 voice_kit/check_pending.sh 'REPO/voice_kit/generated/scene-TIME-RANDOM/pending.json' 'REPO/voice_kit/generated/scene-TIME-RANDOM/raw' 'REPO/voice_kit/generated/scene-TIME-RANDOM/checked'
 > generating locally
 >   generate  ██████████████████████████████ 1/1
-stages: generate 1
-+ voice_kit/generated/raw/from_run_pending.sh.wav
+stages: generate 1, check 1
++ voice_kit/generated/scene_raw/checked/from_check_pending.sh.wav
 
-== run-pending, with settings [local-docker]
-$ [docker run here] own:1
-$ HOME=/tmp VK_DEVICE=cuda VK_REFS=s01 voice_kit/run_pending.sh generated/raw.pending.json generated/raw
+== narrate, with settings [local-docker]
+$ [docker run here] --name explainer_scene-TIME-RANDOM own:1
+$ HOME=/tmp VK_DEVICE=cuda VK_REFS=s01 voice_kit/run_pending.sh generated/scene-TIME-RANDOM/pending.json generated/scene-TIME-RANDOM/raw
+$ HOME=/tmp VK_DEVICE=cuda VK_REFS=s01 voice_kit/check_pending.sh generated/scene-TIME-RANDOM/pending.json generated/scene-TIME-RANDOM/raw generated/scene-TIME-RANDOM/checked
+$ docker kill explainer_scene-TIME-RANDOM
 > generating locally
 >   generate  ██████████████████████████████ 1/1
-stages: generate 1
-+ voice_kit/generated/raw/from_run_pending.sh.wav
+stages: generate 1, check 1
++ voice_kit/generated/scene_raw/checked/from_check_pending.sh.wav
 
 == made-by, with settings [ssh]
 $ ssh -o ConnectTimeout=10 gpu export PATH=$HOME/.local/bin:$PATH VK_DEVICE=cuda; cd ~/kit || exit 3; [ -f made_by.py ] || exit 3; uv run python made_by.py
@@ -370,32 +328,6 @@ $ VK_DEVICE=cuda VK_REFS=s01 (in voice_kit) uv run python made_by.py
 $ [docker run here] -i own:1
 $ HOME=/tmp VK_DEVICE=cuda VK_REFS=s01 (in voice_kit) python made_by.py
   < [{"key": "a"}]
-
-== check, with settings [ssh]
-$ rsync -a 'REPO/work/batch.json' 'gpu:~/kit/generated/raw.pending.json'
-$ ssh gpu export PATH=$HOME/.local/bin:$PATH VK_DEVICE=cuda; ~/kit/check_pending.sh ~/kit/generated/raw.pending.json ~/kit/generated/raw ~/kit/generated/raw_checked
-$ rsync -a 'gpu:~/kit/generated/raw_checked/' 'REPO/voice_kit/generated/raw/checked/'
-$ ssh gpu rm -rf ~/kit/generated/raw ~/kit/generated/raw_checked ~/kit/generated/raw.pending.json
-stages: transfer, check 1, transfer
-
-== check, with settings [ssh-docker]
-$ rsync -a 'REPO/work/batch.json' 'gpu:~/kit/generated/raw.pending.json'
-$ ssh gpu export PATH=$HOME/.local/bin:$PATH VK_DEVICE=cuda; cd ~/kit && [docker run on the host] -e VK_DEVICE=cuda -e VK_REFS=s01 own:1 ./check_pending.sh generated/raw.pending.json generated/raw generated/raw_checked
-$ rsync -a 'gpu:~/kit/generated/raw_checked/' 'REPO/voice_kit/generated/raw/checked/'
-$ ssh gpu rm -rf ~/kit/generated/raw ~/kit/generated/raw_checked ~/kit/generated/raw.pending.json
-stages: transfer, check 1, transfer
-
-== check, with settings [local]
-$ VK_DEVICE=cuda VK_REFS=s01 voice_kit/check_pending.sh 'REPO/work/batch.json' 'REPO/voice_kit/generated/raw' 'REPO/voice_kit/generated/raw_checked'
-stages: check 1
-+ voice_kit/generated/raw/checked/from_check_pending.sh.wav
-
-== check, with settings [local-docker]
-$ [docker run here] own:1
-$ HOME=/tmp VK_DEVICE=cuda VK_REFS=s01 voice_kit/check_pending.sh generated/raw.pending.json generated/raw generated/raw_checked
-stages: check 1
-+ voice_kit/generated/raw.pending.json
-+ voice_kit/generated/raw/checked/from_check_pending.sh.wav
 
 == train, with settings [ssh]
 $ ssh gpu export PATH=$HOME/.local/bin:$PATH VK_DEVICE=cuda; cd ~/kit && VK_COMMIT=c0ff1e ./train.sh v2 300
@@ -481,30 +413,32 @@ sent before it stopped: 2
 + voice_kit/train_data/Emilia_ZH_EN_pinyin/
 exit code 6
 
-== run-pending, failing [ssh ssh-docker]
-sent before it stopped: 2
+== narrate, failing [ssh ssh-docker]
+sent before it stopped: 3
 > generating on gpu
 > warning: about to stop
 > the narration engine failed (exit 7); its last output:
 > warning: about to stop
 stages: transfer
++ voice_kit/generated/scene_raw/checked/
 exit code 7
 
-== run-pending, failing [local]
+== narrate, failing [local]
 sent before it stopped: 1
 > generating locally
 > warning: about to stop
 > the narration engine failed (exit 7); its last output:
 > warning: about to stop
++ voice_kit/generated/scene_raw/checked/
 exit code 7
 
-== run-pending, failing [local-docker]
-sent before it stopped: 2
+== narrate, failing [local-docker]
+sent before it stopped: 3
 > generating locally
 > warning: about to stop
 > the narration engine failed (exit 7); its last output:
 > warning: about to stop
-+ voice_kit/generated/raw.pending.json
++ voice_kit/generated/scene_raw/checked/
 exit code 7
 
 == made-by, failing [ssh ssh-docker local]
@@ -516,23 +450,6 @@ exit code 3
 sent before it stopped: 2
 > warning: about to stop
 exit code 3
-
-== check, failing [ssh ssh-docker]
-sent before it stopped: 2
-> warning: about to stop
-stages: transfer
-exit code 8
-
-== check, failing [local]
-sent before it stopped: 1
-> warning: about to stop
-exit code 8
-
-== check, failing [local-docker]
-sent before it stopped: 2
-> warning: about to stop
-+ voice_kit/generated/raw.pending.json
-exit code 8
 
 == train, failing [ssh ssh-docker local]
 sent before it stopped: 1
@@ -574,6 +491,34 @@ exit code 4
 sent before it stopped: 1
 > warning: about to stop
 exit code 4
+
+== narrate, failing in the check [ssh ssh-docker]
+sent before it stopped: 3
+> generating on gpu
+> warning: about to stop
+> the narration engine failed (exit 8); its last output:
+> warning: about to stop
+stages: transfer
++ voice_kit/generated/scene_raw/checked/
+exit code 8
+
+== narrate, failing in the check [local]
+sent before it stopped: 2
+> generating locally
+>   generate  ██████████████████████████████ 1/1
+> warning: about to stop
+stages: generate 1, check 1
++ voice_kit/generated/scene_raw/checked/
+exit code 8
+
+== narrate, failing in the check [local-docker]
+sent before it stopped: 4
+> generating locally
+>   generate  ██████████████████████████████ 1/1
+> warning: about to stop
+stages: generate 1, check 1
++ voice_kit/generated/scene_raw/checked/
+exit code 8
 
 == setup, without a GPU [ssh]
 sent before it stopped: 8
@@ -626,48 +571,23 @@ $ bash -s -- 'REPO/voice_kit' 'own image' 'REPO/gpu'
 + voice_kit/models/
 + voice_kit/train_data/Emilia_ZH_EN_pinyin/
 
-== run-pending, with spaces [local]
-$ VK_DEVICE=a gpu VK_REFS=s 1 voice_kit/run_pending.sh 'REPO/work/batch.json' 'REPO/voice_kit/generated/two words'
+== narrate, with spaces [local]
+$ VK_DEVICE=a gpu VK_REFS=s 1 voice_kit/run_pending.sh 'REPO/voice_kit/generated/two_words-TIME-RANDOM/pending.json' 'REPO/voice_kit/generated/two_words-TIME-RANDOM/raw'
+$ VK_DEVICE=a gpu VK_REFS=s 1 voice_kit/check_pending.sh 'REPO/voice_kit/generated/two_words-TIME-RANDOM/pending.json' 'REPO/voice_kit/generated/two_words-TIME-RANDOM/raw' 'REPO/voice_kit/generated/two_words-TIME-RANDOM/checked'
 > generating locally
 >   generate  ██████████████████████████████ 1/1
-stages: generate 1
-+ voice_kit/generated/two words/from_run_pending.sh.wav
+stages: generate 1, check 1
++ voice_kit/generated/two words_raw/checked/from_check_pending.sh.wav
 
-== run-pending, with spaces [local-docker]
-$ [docker run here] 'own image'
-$ HOME=/tmp VK_DEVICE=a gpu VK_REFS=s 1 voice_kit/run_pending.sh 'generated/two words.pending.json' 'generated/two words'
+== narrate, with spaces [local-docker]
+$ [docker run here] --name explainer_two_words-TIME-RANDOM 'own image'
+$ HOME=/tmp VK_DEVICE=a gpu VK_REFS=s 1 voice_kit/run_pending.sh generated/two_words-TIME-RANDOM/pending.json generated/two_words-TIME-RANDOM/raw
+$ HOME=/tmp VK_DEVICE=a gpu VK_REFS=s 1 voice_kit/check_pending.sh generated/two_words-TIME-RANDOM/pending.json generated/two_words-TIME-RANDOM/raw generated/two_words-TIME-RANDOM/checked
+$ docker kill explainer_two_words-TIME-RANDOM
 > generating locally
 >   generate  ██████████████████████████████ 1/1
-stages: generate 1
-+ voice_kit/generated/two words/from_run_pending.sh.wav
-
-== run-pending into another folder, with spaces [local]
-$ VK_DEVICE=a gpu VK_REFS=s 1 voice_kit/run_pending.sh 'REPO/work/batch.json' 'REPO/work/two words'
-> generating locally
->   generate  ██████████████████████████████ 1/1
-stages: generate 1
-+ work/two words/from_run_pending.sh.wav
-
-== run-pending into another folder, with spaces [local-docker]
-$ [docker run here] 'own image'
-$ HOME=/tmp VK_DEVICE=a gpu VK_REFS=s 1 voice_kit/run_pending.sh 'generated/two words.pending.json' 'generated/two words'
-> generating locally
->   generate  ██████████████████████████████ 1/1
-stages: generate 1
-+ work/two words/from_run_pending.sh.wav
-- voice_kit/generated/two words/old.wav
-
-== check, with spaces [local]
-$ VK_DEVICE=a gpu VK_REFS=s 1 voice_kit/check_pending.sh 'REPO/work/batch.json' 'REPO/voice_kit/generated/two words' 'REPO/voice_kit/generated/two words_checked'
-stages: check 1
-+ voice_kit/generated/two words/checked/from_check_pending.sh.wav
-
-== check, with spaces [local-docker]
-$ [docker run here] 'own image'
-$ HOME=/tmp VK_DEVICE=a gpu VK_REFS=s 1 voice_kit/check_pending.sh 'generated/two words.pending.json' 'generated/two words' 'generated/two words_checked'
-stages: check 1
-+ voice_kit/generated/two words.pending.json
-+ voice_kit/generated/two words/checked/from_check_pending.sh.wav
+stages: generate 1, check 1
++ voice_kit/generated/two words_raw/checked/from_check_pending.sh.wav
 
 == train, with spaces [local]
 $ VK_COMMIT=c0ff1e VK_DEVICE=a gpu VK_REFS=s 1 voice_kit/train.sh 'v 2' '1 0'
