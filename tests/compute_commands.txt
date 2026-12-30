@@ -222,7 +222,7 @@ $ ssh gpu export PATH=$HOME/.local/bin:$PATH; rm -rf voice_kit/generated/train-v
 $ ssh gpu export PATH=$HOME/.local/bin:$PATH; mkdir -p voice_kit/generated/train-v2-TIME-RANDOM
 $ ssh gpu export PATH=$HOME/.local/bin:$PATH; cat > voice_kit/generated/train-v2-TIME-RANDOM/worker_queue.py
   < a script that ends with:     sys.exit(main())
-$ ssh -o ServerAliveInterval=15 -o ServerAliveCountMax=8 gpu export PATH=$HOME/.local/bin:$PATH; command -v python3 > /dev/null || { echo 'error: Python 3 is not installed on the worker' >&2; exit 1; }; python3 voice_kit/generated/train-v2-TIME-RANDOM/worker_queue.py --lane gpu --what 'training of v2' --folder voice_kit/generated/train-v2-TIME-RANDOM --container explainer_train_mine_v2 --uses training --background nice bash -c 'cd voice_kit && [docker run on the host] -d --name explainer_train_mine_v2 -e VK_TRAIN_FG=1 -e VK_COMMIT=c0ff1e explainer-gpu:latest ./train.sh v2 300 && { nohup docker wait explainer_train_mine_v2 > /dev/null 2>&1 < /dev/null & }'
+$ ssh -o ServerAliveInterval=15 -o ServerAliveCountMax=8 gpu export PATH=$HOME/.local/bin:$PATH; command -v python3 > /dev/null || { echo 'error: Python 3 is not installed on the worker' >&2; exit 1; }; python3 voice_kit/generated/train-v2-TIME-RANDOM/worker_queue.py --lane gpu --what 'training of v2' --folder voice_kit/generated/train-v2-TIME-RANDOM --container explainer_train_mine_v2 --uses training --background nice bash -c 'cd voice_kit && [docker run on the host, with a GPU] -d --name explainer_train_mine_v2 -e VK_TRAIN_FG=1 -e VK_COMMIT=c0ff1e explainer-gpu:latest ./train.sh v2 300 && { nohup docker wait explainer_train_mine_v2 > /dev/null 2>&1 < /dev/null & }'
 $ ssh gpu export PATH=$HOME/.local/bin:$PATH; rm -rf voice_kit/generated/train-v2-TIME-RANDOM
 > training mine_v2 in container explainer_train_mine_v2 on gpu (ssh gpu docker logs -f explainer_train_mine_v2; docker stop explainer_train_mine_v2 to cancel)
 
@@ -232,9 +232,8 @@ $ nvidia-smi --query-gpu=memory.free,memory.total --format=csv,noheader,nounits
 $ VK_COMMIT=c0ff1e voice_kit/train.sh v2 300
 
 == train [local-docker]
-$ (in ..) python3 'REPO/scripts/worker_queue.py' --lane gpu --what 'training of v2' --folder 'REPO/voice_kit/generated/train-v2-TIME-RANDOM' --container explainer_train_mine_v2 --uses training --background nice bash -c 'cd REPO/voice_kit && docker run --rm $(PATH=$PATH:/usr/lib/wsl/lib nvidia-smi -L > /dev/null 2>&1 && echo --gpus all) --user $(id -u):$(id -g) -e HOME=/tmp -v "$PWD:/workspace" -v REPO/explainer:/workspace/explainer:ro -v explainer-hf-cache:/cache/huggingface -w /workspace -d --name explainer_train_mine_v2 -e VK_TRAIN_FG=1 -e VK_COMMIT=c0ff1e explainer-gpu:latest ./train.sh v2 300 && { nohup docker wait explainer_train_mine_v2 > /dev/null 2>&1 < /dev/null & }'
+$ (in ..) python3 'REPO/scripts/worker_queue.py' --lane gpu --what 'training of v2' --folder 'REPO/voice_kit/generated/train-v2-TIME-RANDOM' --container explainer_train_mine_v2 --uses training --background nice bash -c 'cd REPO/voice_kit && docker run --rm --gpus all --user $(id -u):$(id -g) -e HOME=/tmp -v "$PWD:/workspace" -v REPO/explainer:/workspace/explainer:ro -v explainer-hf-cache:/cache/huggingface -w /workspace -d --name explainer_train_mine_v2 -e VK_TRAIN_FG=1 -e VK_COMMIT=c0ff1e explainer-gpu:latest ./train.sh v2 300 && { nohup docker wait explainer_train_mine_v2 > /dev/null 2>&1 < /dev/null & }'
 $ nvidia-smi --query-gpu=memory.free,memory.total --format=csv,noheader,nounits
-$ nvidia-smi -L
 $ [docker run here] -d --name explainer_train_mine_v2 explainer-gpu:latest
 $ HOME=/tmp VK_COMMIT=c0ff1e VK_TRAIN_FG=1 voice_kit/train.sh v2 300
 $ docker wait explainer_train_mine_v2
@@ -552,7 +551,7 @@ $ ssh gpu export PATH=$HOME/.local/bin:$PATH VK_DEVICE=cuda; rm -rf ~/kit/genera
 $ ssh gpu export PATH=$HOME/.local/bin:$PATH VK_DEVICE=cuda; mkdir -p ~/kit/generated/train-v2-TIME-RANDOM
 $ ssh gpu export PATH=$HOME/.local/bin:$PATH VK_DEVICE=cuda; cat > ~/kit/generated/train-v2-TIME-RANDOM/worker_queue.py
   < a script that ends with:     sys.exit(main())
-$ ssh -o ServerAliveInterval=15 -o ServerAliveCountMax=8 gpu export PATH=$HOME/.local/bin:$PATH VK_DEVICE=cuda; command -v python3 > /dev/null || { echo 'error: Python 3 is not installed on the worker' >&2; exit 1; }; python3 ~/kit/generated/train-v2-TIME-RANDOM/worker_queue.py --lane gpu --what 'training of v2' --folder ~/kit/generated/train-v2-TIME-RANDOM --container explainer_train_mine_v2 --uses training --background nice bash -c 'cd ~/kit && [docker run on the host] -e VK_DEVICE=cuda -e VK_REFS=s01 -d --name explainer_train_mine_v2 -e VK_TRAIN_FG=1 -e VK_COMMIT=c0ff1e own:1 ./train.sh v2 300 && { nohup docker wait explainer_train_mine_v2 > /dev/null 2>&1 < /dev/null & }'
+$ ssh -o ServerAliveInterval=15 -o ServerAliveCountMax=8 gpu export PATH=$HOME/.local/bin:$PATH VK_DEVICE=cuda; command -v python3 > /dev/null || { echo 'error: Python 3 is not installed on the worker' >&2; exit 1; }; python3 ~/kit/generated/train-v2-TIME-RANDOM/worker_queue.py --lane gpu --what 'training of v2' --folder ~/kit/generated/train-v2-TIME-RANDOM --container explainer_train_mine_v2 --uses training --background nice bash -c 'cd ~/kit && [docker run on the host, with a GPU] -e VK_DEVICE=cuda -e VK_REFS=s01 -d --name explainer_train_mine_v2 -e VK_TRAIN_FG=1 -e VK_COMMIT=c0ff1e own:1 ./train.sh v2 300 && { nohup docker wait explainer_train_mine_v2 > /dev/null 2>&1 < /dev/null & }'
 $ ssh gpu export PATH=$HOME/.local/bin:$PATH VK_DEVICE=cuda; rm -rf ~/kit/generated/train-v2-TIME-RANDOM
 > training mine_v2 in container explainer_train_mine_v2 on gpu (ssh gpu docker logs -f explainer_train_mine_v2; docker stop explainer_train_mine_v2 to cancel)
 
@@ -562,9 +561,8 @@ $ nvidia-smi --query-gpu=memory.free,memory.total --format=csv,noheader,nounits
 $ VK_COMMIT=c0ff1e VK_DEVICE=cuda VK_REFS=s01 voice_kit/train.sh v2 300
 
 == train, with settings [local-docker]
-$ VK_DEVICE=cuda VK_REFS=s01 (in ..) python3 'REPO/scripts/worker_queue.py' --lane gpu --what 'training of v2' --folder 'REPO/voice_kit/generated/train-v2-TIME-RANDOM' --container explainer_train_mine_v2 --uses training --background nice bash -c 'cd REPO/voice_kit && docker run --rm $(PATH=$PATH:/usr/lib/wsl/lib nvidia-smi -L > /dev/null 2>&1 && echo --gpus all) --user $(id -u):$(id -g) -e HOME=/tmp -v "$PWD:/workspace" -v REPO/explainer:/workspace/explainer:ro -v explainer-hf-cache:/cache/huggingface -w /workspace -e VK_DEVICE=cuda -e VK_REFS=s01 -d --name explainer_train_mine_v2 -e VK_TRAIN_FG=1 -e VK_COMMIT=c0ff1e own:1 ./train.sh v2 300 && { nohup docker wait explainer_train_mine_v2 > /dev/null 2>&1 < /dev/null & }'
+$ VK_DEVICE=cuda VK_REFS=s01 (in ..) python3 'REPO/scripts/worker_queue.py' --lane gpu --what 'training of v2' --folder 'REPO/voice_kit/generated/train-v2-TIME-RANDOM' --container explainer_train_mine_v2 --uses training --background nice bash -c 'cd REPO/voice_kit && docker run --rm --gpus all --user $(id -u):$(id -g) -e HOME=/tmp -v "$PWD:/workspace" -v REPO/explainer:/workspace/explainer:ro -v explainer-hf-cache:/cache/huggingface -w /workspace -e VK_DEVICE=cuda -e VK_REFS=s01 -d --name explainer_train_mine_v2 -e VK_TRAIN_FG=1 -e VK_COMMIT=c0ff1e own:1 ./train.sh v2 300 && { nohup docker wait explainer_train_mine_v2 > /dev/null 2>&1 < /dev/null & }'
 $ nvidia-smi --query-gpu=memory.free,memory.total --format=csv,noheader,nounits
-$ nvidia-smi -L
 $ [docker run here] -d --name explainer_train_mine_v2 own:1
 $ HOME=/tmp VK_COMMIT=c0ff1e VK_DEVICE=cuda VK_REFS=s01 VK_TRAIN_FG=1 voice_kit/train.sh v2 300
 $ docker wait explainer_train_mine_v2
@@ -713,7 +711,7 @@ sent before it stopped: 4
 exit code 9
 
 == train, failing [local-docker]
-sent before it stopped: 5
+sent before it stopped: 4
 > warning: about to stop
 exit code 9
 
@@ -839,7 +837,7 @@ $ ssh gpu export PATH=$HOME/.local/bin:$PATH; rm -rf voice_kit/generated/train-v
 $ ssh gpu export PATH=$HOME/.local/bin:$PATH; mkdir -p voice_kit/generated/train-v2-TIME-RANDOM
 $ ssh gpu export PATH=$HOME/.local/bin:$PATH; cat > voice_kit/generated/train-v2-TIME-RANDOM/worker_queue.py
   < a script that ends with:     sys.exit(main())
-$ ssh -o ServerAliveInterval=15 -o ServerAliveCountMax=8 gpu export PATH=$HOME/.local/bin:$PATH; command -v python3 > /dev/null || { echo 'error: Python 3 is not installed on the worker' >&2; exit 1; }; python3 voice_kit/generated/train-v2-TIME-RANDOM/worker_queue.py --lane gpu --what 'training of v2' --folder voice_kit/generated/train-v2-TIME-RANDOM --container explainer_train_mine_v2 --uses training --background nice bash -c 'cd voice_kit && [docker run on the host] -d --name explainer_train_mine_v2 -e VK_TRAIN_FG=1 -e VK_COMMIT=c0ff1e explainer-gpu:latest ./train.sh v2 100 && { nohup docker wait explainer_train_mine_v2 > /dev/null 2>&1 < /dev/null & }'
+$ ssh -o ServerAliveInterval=15 -o ServerAliveCountMax=8 gpu export PATH=$HOME/.local/bin:$PATH; command -v python3 > /dev/null || { echo 'error: Python 3 is not installed on the worker' >&2; exit 1; }; python3 voice_kit/generated/train-v2-TIME-RANDOM/worker_queue.py --lane gpu --what 'training of v2' --folder voice_kit/generated/train-v2-TIME-RANDOM --container explainer_train_mine_v2 --uses training --background nice bash -c 'cd voice_kit && [docker run on the host, with a GPU] -d --name explainer_train_mine_v2 -e VK_TRAIN_FG=1 -e VK_COMMIT=c0ff1e explainer-gpu:latest ./train.sh v2 100 && { nohup docker wait explainer_train_mine_v2 > /dev/null 2>&1 < /dev/null & }'
 $ ssh gpu export PATH=$HOME/.local/bin:$PATH; rm -rf voice_kit/generated/train-v2-TIME-RANDOM
 > training mine_v2 in container explainer_train_mine_v2 on gpu (ssh gpu docker logs -f explainer_train_mine_v2; docker stop explainer_train_mine_v2 to cancel)
 
@@ -849,9 +847,8 @@ $ nvidia-smi --query-gpu=memory.free,memory.total --format=csv,noheader,nounits
 $ VK_COMMIT=c0ff1e voice_kit/train.sh v2 100
 
 == train, for 100 epochs [local-docker]
-$ (in ..) python3 'REPO/scripts/worker_queue.py' --lane gpu --what 'training of v2' --folder 'REPO/voice_kit/generated/train-v2-TIME-RANDOM' --container explainer_train_mine_v2 --uses training --background nice bash -c 'cd REPO/voice_kit && docker run --rm $(PATH=$PATH:/usr/lib/wsl/lib nvidia-smi -L > /dev/null 2>&1 && echo --gpus all) --user $(id -u):$(id -g) -e HOME=/tmp -v "$PWD:/workspace" -v REPO/explainer:/workspace/explainer:ro -v explainer-hf-cache:/cache/huggingface -w /workspace -d --name explainer_train_mine_v2 -e VK_TRAIN_FG=1 -e VK_COMMIT=c0ff1e explainer-gpu:latest ./train.sh v2 100 && { nohup docker wait explainer_train_mine_v2 > /dev/null 2>&1 < /dev/null & }'
+$ (in ..) python3 'REPO/scripts/worker_queue.py' --lane gpu --what 'training of v2' --folder 'REPO/voice_kit/generated/train-v2-TIME-RANDOM' --container explainer_train_mine_v2 --uses training --background nice bash -c 'cd REPO/voice_kit && docker run --rm --gpus all --user $(id -u):$(id -g) -e HOME=/tmp -v "$PWD:/workspace" -v REPO/explainer:/workspace/explainer:ro -v explainer-hf-cache:/cache/huggingface -w /workspace -d --name explainer_train_mine_v2 -e VK_TRAIN_FG=1 -e VK_COMMIT=c0ff1e explainer-gpu:latest ./train.sh v2 100 && { nohup docker wait explainer_train_mine_v2 > /dev/null 2>&1 < /dev/null & }'
 $ nvidia-smi --query-gpu=memory.free,memory.total --format=csv,noheader,nounits
-$ nvidia-smi -L
 $ [docker run here] -d --name explainer_train_mine_v2 explainer-gpu:latest
 $ HOME=/tmp VK_COMMIT=c0ff1e VK_TRAIN_FG=1 voice_kit/train.sh v2 100
 $ docker wait explainer_train_mine_v2
@@ -954,9 +951,8 @@ $ nvidia-smi --query-gpu=memory.free,memory.total --format=csv,noheader,nounits
 $ VK_COMMIT=c0ff1e VK_DEVICE=a gpu VK_REFS=s 1 voice_kit/train.sh 'v 2' '1 0'
 
 == train, with spaces [local-docker]
-$ VK_DEVICE=a gpu VK_REFS=s 1 (in ..) python3 'REPO/scripts/worker_queue.py' --lane gpu --what 'training of v_2' --folder 'REPO/voice_kit/generated/train-v_2-TIME-RANDOM' --container 'explainer_train_mine_v 2' --uses training --background nice bash -c 'cd REPO/voice_kit && docker run --rm $(PATH=$PATH:/usr/lib/wsl/lib nvidia-smi -L > /dev/null 2>&1 && echo --gpus all) --user $(id -u):$(id -g) -e HOME=/tmp -v "$PWD:/workspace" -v REPO/explainer:/workspace/explainer:ro -v explainer-hf-cache:/cache/huggingface -w /workspace -e VK_DEVICE=a\ gpu -e VK_REFS=s\ 1 -d --name explainer_train_mine_v\ 2 -e VK_TRAIN_FG=1 -e VK_COMMIT=c0ff1e own\ image ./train.sh v\ 2 1\ 0 && { nohup docker wait explainer_train_mine_v\ 2 > /dev/null 2>&1 < /dev/null & }'
+$ VK_DEVICE=a gpu VK_REFS=s 1 (in ..) python3 'REPO/scripts/worker_queue.py' --lane gpu --what 'training of v_2' --folder 'REPO/voice_kit/generated/train-v_2-TIME-RANDOM' --container 'explainer_train_mine_v 2' --uses training --background nice bash -c 'cd REPO/voice_kit && docker run --rm --gpus all --user $(id -u):$(id -g) -e HOME=/tmp -v "$PWD:/workspace" -v REPO/explainer:/workspace/explainer:ro -v explainer-hf-cache:/cache/huggingface -w /workspace -e VK_DEVICE=a\ gpu -e VK_REFS=s\ 1 -d --name explainer_train_mine_v\ 2 -e VK_TRAIN_FG=1 -e VK_COMMIT=c0ff1e own\ image ./train.sh v\ 2 1\ 0 && { nohup docker wait explainer_train_mine_v\ 2 > /dev/null 2>&1 < /dev/null & }'
 $ nvidia-smi --query-gpu=memory.free,memory.total --format=csv,noheader,nounits
-$ nvidia-smi -L
 $ [docker run here] -d --name 'explainer_train_mine_v 2' 'own image'
 $ HOME=/tmp VK_COMMIT=c0ff1e VK_DEVICE=a gpu VK_REFS=s 1 VK_TRAIN_FG=1 voice_kit/train.sh 'v 2' '1 0'
 $ docker wait 'explainer_train_mine_v 2'

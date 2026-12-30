@@ -120,9 +120,10 @@ as_words() {
 }
 
 docker_run() {
-  local code=""
+  local code="" gpus="\$(PATH=\$PATH:/usr/lib/wsl/lib nvidia-smi -L > /dev/null 2>&1 && echo --gpus all)"
+  [[ -z "${NEEDS_A_GPU:-}" ]] || gpus="--gpus all"
   over_ssh || code=" -v $(as_words "$REPO/explainer:/workspace/explainer:ro")"
-  echo "docker run --rm \$(PATH=\$PATH:/usr/lib/wsl/lib nvidia-smi -L > /dev/null 2>&1 && echo --gpus all) --user \$(id -u):\$(id -g) -e HOME=/tmp -v \"\$PWD:/workspace\"$code -v explainer-hf-cache:/cache/huggingface -w /workspace${VK_DEVICE:+ -e $(as_words "VK_DEVICE=$VK_DEVICE")}${VK_REFS:+ -e $(as_words "VK_REFS=$VK_REFS")}${*:+ $(as_words "$@")} $(as_words "$GPU_IMAGE")"
+  echo "docker run --rm $gpus --user \$(id -u):\$(id -g) -e HOME=/tmp -v \"\$PWD:/workspace\"$code -v explainer-hf-cache:/cache/huggingface -w /workspace${VK_DEVICE:+ -e $(as_words "VK_DEVICE=$VK_DEVICE")}${VK_REFS:+ -e $(as_words "VK_REFS=$VK_REFS")}${*:+ $(as_words "$@")} $(as_words "$GPU_IMAGE")"
 }
 
 docker_run_in_lane() {
@@ -438,7 +439,7 @@ worker_train() {
     run_in_turn gpu "training of $(plain "$1")" "cd $WORKER_DIR && VK_COMMIT=$(repo_commit) $train" "" "$uses" background 2>&1 | show_job
     return
   fi
-  run_in_turn gpu "training of $(plain "$1")" "cd $WORKER_DIR && $(docker_run -d --name "$container" -e VK_TRAIN_FG=1 -e "VK_COMMIT=$(repo_commit)") $train && \
+  run_in_turn gpu "training of $(plain "$1")" "cd $WORKER_DIR && $(NEEDS_A_GPU="$(unless_on_the_cpu yes "")" docker_run -d --name "$container" -e VK_TRAIN_FG=1 -e "VK_COMMIT=$(repo_commit)") $train && \
 { nohup docker wait $(as_words "$container") > /dev/null 2>&1 < /dev/null & }" "$(as_words "$container")" "$uses" background 2>&1 | show_job
   if over_ssh; then
     where=" on $GPU_HOST"

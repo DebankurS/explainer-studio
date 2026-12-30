@@ -169,6 +169,8 @@ train.sh run_pending.sh check_pending.sh process.py trim_leak.py verify.py heldo
 made_by.py""".split()
 USER = f"{os.getuid()}:{os.getgid()}" if os.name == "posix" else ""
 SHORT = {
+    "docker run --rm --gpus all --user $(id -u):$(id -g) -e HOME=/tmp"
+    ' -v "$PWD:/workspace" -v explainer-hf-cache:/cache/huggingface -w /workspace': "[docker run on the host, with a GPU]",
     "docker run --rm $(PATH=$PATH:/usr/lib/wsl/lib nvidia-smi -L > /dev/null 2>&1 && echo --gpus all) --user $(id -u):$(id -g) -e HOME=/tmp"
     ' -v "$PWD:/workspace" -v explainer-hf-cache:/cache/huggingface -w /workspace': "[docker run on the host]",
     f"docker run --rm --gpus all --user {USER} -v 'REPO/voice_kit:/workspace'"
