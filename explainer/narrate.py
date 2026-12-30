@@ -357,7 +357,7 @@ class Narration:
         if self.finishing:
             return None
         if self.style == "voiceover":
-            return f"listen to the track, then run: explainer render {self.video} (it writes output/{self.video}/)"
+            return f"listen to the track, then run: explainer render {self.video} (it writes the result to output/)"
         return f"explainer render {self.video}"
 
     def message(self, lines):

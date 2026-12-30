@@ -122,6 +122,19 @@ def run_redo(args):
     return redo(video, phrase, args.publish, args.finishing, options=Options(remote=args.remote, **by_setting()))
 
 
+def move_options(parser):
+    parser.add_argument("names", nargs="*", metavar="<name>", help="the videos' names")
+    parser.add_argument("--to", metavar="<folder>", help="a folder in output/, made if needed; --to output takes videos out again")
+
+
+def run_move(args):
+    videos = args.names or ask("Which video?", "<name>", args, "explainer move <name> --to <folder>").split()
+    to = args.to or ask("To which folder in output/?", "--to", args, f"explainer move {' '.join(videos)} --to <folder>")
+    from explainer.results import move
+
+    return move(videos, to)
+
+
 def result_options(parser, remote):
     shape_options(parser, "make the result")
     parser.add_argument("--4k", dest="quality", action="store_const", const="4k", default="1080", help="make it larger, in 4K")
@@ -231,5 +244,6 @@ OTHERS = {
     "render": Command("make the final result", render_options, run_render),
     "sheet": Command("make pictures of the newest render or draft, to check the layout", sheet_options, run_sheet),
     "play": Command("watch finished videos in the browser", play_options, run_play),
+    "move": Command("put finished videos in a folder", move_options, run_move, example=" gradient_descent --to ml"),
     "setup": Command("get this computer ready to make videos", setup_options, run_setup, example=""),
 }

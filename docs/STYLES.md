@@ -33,11 +33,26 @@ The [README](../README.md#commands) lists the options, and `explainer finish my_
 | Folder | Holds |
 |---|---|
 | `.work/<name>/` | everything while you make a video: what you write, the plan and narration when an agent helps (`baseline.md`, `narration.md`), and what is generated, such as the audio in `voice/` |
-| `output/` | finished results: `<name>.mp4` with its [text files](#chapters-transcript-and-subtitles), or the folder `<name>/` for a voice-over |
+| `output/` | finished results: `<name>.mp4` with its [text files](#chapters-transcript-and-subtitles), or the folder `<name>/` for a voice-over. They can also be in [folders of your own](#folders-in-output) |
 
 Git ignores both. After the final render only the result remains, so changing a finished video means making it again.
 
 `explainer new` also accepts a `.work/<name>/` that holds only `baseline.md` and `narration.md`. It keeps the baseline, and for Remotion and voice-overs `narration.md` becomes `script.md`.
+
+### Folders in output
+
+You can group finished videos, for example the parts of a series. Nobody has to: without folders, everything stays directly in `output/`.
+
+```bash
+explainer move gradient_descent backpropagation --to basics
+explainer move gradient_descent --to output
+```
+
+The first command makes `output/basics/` if needed, and the second takes a video out again. Every shape and size of a video moves together with its text files, and a voice-over moves as a whole. A folder that is empty afterwards is removed.
+
+- **Rendering again** writes the result where the video already is. A new video goes directly into `output/`. `explainer sheet` finds videos in folders too.
+- **A folder with a `voiceover.wav` is a voice-over.** Any other folder directly in `output/` groups videos. Folders inside those aren't used.
+- **Names have to be clear.** A voice-over and a folder can't share a name, and a video can't be in two places. `move`, `render` and `finish` then stop, and say what to rename. `move` never replaces a file. When one video of several can't be moved, none is.
 
 ## Manim style
 
