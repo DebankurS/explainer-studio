@@ -58,6 +58,15 @@ def test_the_newest_of_a_render_and_a_draft(repo):
 
 
 @needs_ffmpeg
+def test_a_video_that_was_moved_to_a_folder(repo):
+    make_mp4(repo / "output/ml/topic.mp4", age=30)
+    make_mp4(repo / "output/ml/topic.vertical.mp4")
+    assert "output/ml/topic.vertical.mp4" in sheet("topic").message
+    draft = make_mp4(repo / ".work/topic/draft.mp4", age=-60)
+    assert draft.name in sheet("topic").message
+
+
+@needs_ffmpeg
 def test_a_finished_video_without_working_files(repo):
     make_mp4(repo / "output/topic.mp4")
     result = sheet("topic")

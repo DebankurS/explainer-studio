@@ -26,9 +26,10 @@ What someone changing the code needs and can't see in the code itself: file form
 | 10 | Stop if a line has no checked audio, and build the track again from the script | `render.py`, `checks.py`, `script.py`; `manim_style.py` for a scene |
 | 11 | Render the pictures, here or on the worker. A voice-over has none | `render.py`, with Manim (`video.py`, `manim_style.py`), Remotion (the video's `src/`), or `scripts/compute.sh` |
 | 12 | Check the mp4's size, and write chapters, transcript and subtitles | `formats.py`, `publish.py` |
-| 13 | Move the result to `output/`, then delete `.work/<n>/` | `render.py` |
+| 13 | Move the result to `output/`, or to the folder in it that already has the video, then delete `.work/<n>/` | `render.py`, `results.py` |
 
 - **Previews:** `draft.py` makes drafts, for Remotion with the track from `script.py`, and `sheet.py` makes the pictures of a draft or render.
+- **Finding and moving results:** `results.py`, also for `explainer move`.
 - **Used by most steps:** `config.py` (settings and paths), `video.py` (a video's folder and style), `result.py` (what a command returns), `timings.py`.
 - **Not part of this path:** `setup.py` and `shortcut.py` prepare the computer, and [your own voice](#your-own-voice) has its own files.
 
@@ -223,6 +224,7 @@ Recordings, cleaned recordings and clips are mono, 48 kHz, 24-bit WAV. Narration
 - **A draft of a Remotion video** uses the audio of one voice: the saved publish voice, otherwise the one already in `public/`, otherwise the default or publish voice that has audio for more lines. A draft therefore never replaces the publish voice with the default one.
 - **A draft of some lines** still runs a Manim scene from the start, without drawing, so a range near the end is slower. It has no sound and doesn't write `timeline.json` or `chapters.json`. A range past the end fails only when the scene has run, because the number of lines isn't known before.
 - **Every render uses a new folder,** `.work/<n>/rendered-…/`. The mp4 must exist, have content, and have the right size and frame rate. The files then move to `output/`, the main one last. A failed render therefore leaves an earlier result as it was.
+- **Where a result goes** is decided before the work starts, so that a name that isn't clear stops it early, and again when the files are saved, because the video can be moved during a long render.
 - **Deleting `.work/<n>/`** is the last step. It needs a plain name, no link in the path, and this render's result in `output/` with the size it had before it moved. Otherwise the files stay, and the message says why.
 - **Several videos in `explainer finish`:** a failure doesn't stop the others, but Ctrl+C stops them all.
 - **`finish.log`** also gets what other programs print, so standard error is replaced by a pipe during the run. It is closed before the folder is deleted, because Windows can't delete an open file.
