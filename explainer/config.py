@@ -10,6 +10,7 @@ CONFIG_FILE = ROOT / "config.env"
 WORK = ROOT / ".work"
 OUTPUT = ROOT / "output"
 PREFIXES = ("EXPLAINER_", "GPU_")
+REMOTE = "EXPLAINER_REMOTE"
 KEY = re.compile(r"[A-Za-z_]\w*", re.ASCII)
 QUOTED = re.compile(r"""(?:"([^"]*)"|'([^']*)')\s*(?:#.*)?""")
 
@@ -41,6 +42,13 @@ def read_config(path=None):
 def load_config(path=None):
     values = read_config(path)
     return {**values, **{k: v for k, v in os.environ.items() if v and (k in values or k.startswith(PREFIXES))}}
+
+
+def always_remote(path=None):
+    value = load_config(path).get(REMOTE, "")
+    if value not in ("", "yes", "no"):
+        raise ValueError(f"{REMOTE}={value} isn't a choice; it must be yes or no")
+    return value == "yes"
 
 
 def unset_settings(path=None):

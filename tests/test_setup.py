@@ -240,6 +240,34 @@ def test_a_voice_that_needs_a_gpu_worker_isnt_ready_without_one(computer, monkey
     assert problem_with(result, "GPU worker")["needed for"] == "every video"
 
 
+def test_with_the_setting_every_voice_runs_on_the_worker(computer, monkeypatch):
+    monkeypatch.setattr(setup, "worker", lambda: ("ssh (gpu-box:voice_kit)", None))
+    monkeypatch.setenv("EXPLAINER_REMOTE", "yes")
+    result = setup.setup()
+    assert result.ok and result.message.count("(runs on the GPU worker)") == 2 and "this computer)" not in result.message
+    assert "GPU worker: ssh (gpu-box:voice_kit), for every command that can use it (EXPLAINER_REMOTE=yes)" in result.message
+    (computer.bin / "whisper-cli").unlink()
+    assert not setup.setup().ok
+
+
+@pytest.mark.parametrize("worker", ["none (Kokoro runs locally)", "local (here)", "kaggle (training only)", "not usable"])
+def test_the_setting_without_a_worker_over_ssh_isnt_ready(computer, monkeypatch, worker):
+    monkeypatch.setattr(setup, "worker", lambda: (worker, None))
+    monkeypatch.setenv("EXPLAINER_REMOTE", "yes")
+    result = setup.setup()
+    found = problem_with(result, "EXPLAINER_REMOTE=yes needs a GPU worker over SSH")
+    assert not result.ok and found["needed for"] == "every video" and "EXPLAINER_REMOTE=no" in found["fix"]
+    assert found["problem"].endswith(worker.partition(" (")[0]) and "Voice: kokoro:af_heart (runs on this computer)" in result.message
+
+
+def test_another_value_of_the_setting_is_a_problem(computer, monkeypatch):
+    monkeypatch.delenv("EXPLAINER_REMOTE")
+    setup.setup()
+    (computer.root / "config.env").write_text("EXPLAINER_REMOTE=always\n")
+    result = setup.setup(check=True)
+    assert not result.ok and "yes or no" in problem_with(result, "EXPLAINER_REMOTE=always")["fix"]
+
+
 def test_a_publish_voice_without_a_worker_only_stops_publishing(computer, monkeypatch):
     monkeypatch.setenv("EXPLAINER_PUBLISH_VOICE", "chatterbox:s02")
     result = setup.setup()

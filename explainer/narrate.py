@@ -42,7 +42,7 @@ ON_WINDOWS = os.name == "nt"
 ENGINE_CHANGED = 75
 
 
-def add_words(voice_dir, there=False):
+def add_words(voice_dir, there=""):
     index_path = voice_dir / "index.json"
     index = json.loads(index_path.read_text()) if index_path.exists() else {}
     todo = [(voice_dir / f"{key}.wav", text) for key, text in index.items() if (voice_dir / f"{key}.wav").exists()]
@@ -56,7 +56,7 @@ def add_words(voice_dir, there=False):
     if ready:
         print(f"word timings added for {counted(len(ready), 'line')}")
     if len(ready) < len(todo):
-        why = "Whisper doesn't run here with --remote" if there else "whisper-cli or its model is missing (run: uv run explainer setup)"
+        why = f"Whisper doesn't run here with {there}" if there else "whisper-cli or its model is missing (run: uv run explainer setup)"
         print(f"{counted(len(todo) - len(ready), 'line')} without word timings; {why}, so word times are estimated")
 
 
@@ -95,7 +95,7 @@ def quiet_step(script, *words):
     return done.stdout
 
 
-def worker_step(verb, *words, env, again):
+def worker_step(verb, *words, env, again, here):
     code, said, last = compute(verb, *words, env=env)
     if code == ENGINE_CHANGED:
         message = (
@@ -104,7 +104,9 @@ def worker_step(verb, *words, env, again):
         )
         raise Failed("engine_changed", message, again, [{"problem": last}])
     if code:
-        raise Failed("not_narrated", "The GPU worker couldn't make the audio. The reason is above.", TRY_AGAIN, [{"problem": last}])
+        raise Failed(
+            "not_narrated", "The GPU worker couldn't make the audio. The reason is above.", f"{TRY_AGAIN}{here}", [{"problem": last}]
+        )
     return said
 
 
@@ -117,13 +119,17 @@ def failed_keys(said):
 
 
 class Narration:
-    def __init__(self, video, publish=False, fresh=False, finishing=False, keep_warnings=False, options=None):
+    def __init__(
+        self, video, publish=False, fresh=False, finishing=False, keep_warnings=False, options=None, phrase=None, names_only=False
+    ):
         self.video, self.fresh, self.finishing, self.keep_warnings = video, fresh, finishing, keep_warnings
         self.work, self.style = open_video(video)
-        options = options or Options()
-        self.remote = options.remote
+        self.options = options or Options()
+        self.remote = self.options.there
+        self.typed = ["--publish"] * publish + ["--fresh"] * fresh
+        self.names_only, self.phrase = names_only, phrase
         if self.remote:
-            check_worker("narrate")
+            check_worker(self.options, "narrate", self.plain_command())
         self.scene_there = self.remote and self.style == "manim"
         self.voice = VOICE_PUBLISH if publish else saved_voice(self.work)
         self.voice_dir = self.work / "voice"
@@ -133,18 +139,20 @@ class Narration:
         self.engine = self.compute = ""
         self.notes_are_current = False
         self.generated, self.new, self.takes, self.numbers = False, set(), [], {}
-        self.command = " ".join(["explainer narrate", video, *options.place()])
-        self.typed = ["--publish"] * publish + ["--fresh"] * fresh
+        self.command = " ".join(["explainer narrate", video, *self.options.place()])
 
-    def here(self, phrase=None):
-        step = ["narrate", self.video] if phrase is None else ["redo", self.video, shlex.quote(phrase)]
-        return " ".join(["explainer", *step, *self.typed])
+    def plain_command(self):
+        step = ["narrate", self.video] if self.phrase is None else ["redo", self.video, shlex.quote(self.phrase)]
+        return " ".join(["explainer", *step, *self.typed, *["--names-only"] * self.names_only])
 
-    def lines(self, here):
+    def here(self):
+        return self.options.here(self.plain_command())
+
+    def lines(self):
         if self.style == "manim":
             size = format_args(self.video, saved_format(self.work))["size"]
             options = ["--dry_run", "--progress_bar", "none", "-v", "WARNING", "-r", size]
-            worker = OnWorker("dry run", here, self.watch) if self.scene_there else None
+            worker = OnWorker("dry run", self.here(), self.watch) if self.scene_there else None
             code, _, lines = run_scene(self.video, self.work, options, {VIDEO_VOICE: self.voice or ""}, worker)
             if code or lines is None:
                 raise Failed("scene_failed", f"Manim couldn't run the scene of {self.video}. Its error is above.", TRY_AGAIN)
@@ -190,7 +198,8 @@ class Narration:
         here = self.made_here()
         with self.watch.stage("compare"):
             self.compute = "" if here else self.reachable_worker()
-            said = quiet_step("changed.py", self.pending, self.voice_dir, self.compute, *(["fresh"] if self.fresh else []))
+            words = "fresh" if self.fresh else "", self.here() if self.options.setting else ""
+            said = quiet_step("changed.py", self.pending, self.voice_dir, self.compute, *words)
         print(said, end="", flush=True)
         todo = self.queued()
         if todo and self.compute == "no-bash":
@@ -221,7 +230,8 @@ class Narration:
             print(f"{counted(count, 'line')} to generate on the GPU worker with {self.engine}", flush=True)
             lane = "cpu" if self.engine in LOCAL_ENGINES else "gpu"
             words = self.video, self.pending, self.staged, lane, self.watch.attempt
-            return failed_keys(worker_step("narrate", *words, env=self.watch.for_compute_sh(count), again=self.command))
+            here = f", or do it on this computer: {self.here()}" if self.engine in LOCAL_ENGINES else ""
+            return failed_keys(worker_step("narrate", *words, env=self.watch.for_compute_sh(count), again=self.command, here=here))
         print(f"{counted(count, 'line')} to generate on this computer with Kokoro", flush=True)
         with self.watch.stage("generate", count):
             local_step("engines/kokoro_gen.py", self.pending, self.raw, self.watch.attempt)
@@ -294,18 +304,18 @@ class Narration:
             raise Failed("script_changed", f"script.md changed while it was narrated. {error}", self.command) from None
         return [str(folder / name) for name in ("voiceover.wav", "timeline.json", "subtitles.srt", "captions.json")]
 
-    def run(self, phrase=None):
+    def run(self):
         self.watch, read_at = Stopwatch(), time.time()
         with nullcontext() if self.scene_there else self.watch.stage("collect"):
-            lines = self.lines(self.here(phrase))
+            lines = self.lines()
         self.numbers = {line["text"]: line["index"] for line in reversed(lines)}
         self.check_voice(lines)
         self.check_names(lines)
         before = load_takes(self.voice_dir)
-        if phrase is not None:
-            self.takes = retake(self.voice_dir, phrase, list(dict.fromkeys(line["text"] for line in lines)))
+        if self.phrase is not None:
+            self.takes = retake(self.voice_dir, self.phrase, list(dict.fromkeys(line["text"] for line in lines)))
             if not self.takes:
-                raise Failed("no_such_line", f"No line of {self.video} contains {phrase!r}.", "use words that are in the script")
+                raise Failed("no_such_line", f"No line of {self.video} contains {self.phrase!r}.", "use words that are in the script")
         try:
             every_item = self.queue(lines, everything=True)
             items = self.leave_out_finished(every_item)
@@ -326,7 +336,7 @@ class Narration:
         with self.watch.stage("level"):
             level(self.voice_dir)
         with self.watch.stage("words"):
-            add_words(self.voice_dir, there=self.remote)
+            add_words(self.voice_dir, there=self.options.asked if self.remote else "")
         if self.style == "manim":
             return lines, []
         with self.watch.stage("assemble"):
@@ -375,14 +385,14 @@ class Narration:
         return {"voices": voices, "lines": len(lines), "new": sum(line["text"] in self.new for line in lines)}
 
 
-def speak(command, video, phrase=None, **options):
+def speak(command, video, **options):
     try:
         job = Narration(video, **options)
     except Failed as error:
         return stopped(command, video, error)
     status = 1
     try:
-        lines, files = job.run(phrase)
+        lines, files = job.run()
         status = 0
         result = Result(True, command, video, message=job.message(lines), files=files, next=job.next_step(), details=job.details(lines))
     except Failed as error:
@@ -397,15 +407,15 @@ def narrate(video, publish=False, fresh=False, finishing=False, keep_warnings=Fa
 
 
 def redo(video, phrase, publish=False, finishing=False, options=None):
-    return speak("redo", video, phrase, publish=publish, finishing=finishing, options=options)
+    return speak("redo", video, phrase=phrase, publish=publish, finishing=finishing, options=options)
 
 
 def names_only(video, options=None):
     watch, status = None, 1
     try:
-        job = Narration(video, options=options)
+        job = Narration(video, options=options, names_only=True)
         watch = job.watch = Stopwatch() if job.scene_there else None
-        job.check_names(job.lines(f"explainer narrate {video} --names-only"))
+        job.check_names(job.lines())
         job.pending.unlink(missing_ok=True)
         status = 0
     except Failed as error:

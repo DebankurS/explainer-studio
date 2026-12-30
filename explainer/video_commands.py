@@ -5,6 +5,7 @@ import math
 import os
 
 from explainer.command import Command, WrongUsage, ask
+from explainer.result import Failed
 
 
 def seconds(text):
@@ -41,6 +42,16 @@ def shape_options(parser, what):
         shape.add_argument(f"--{fmt}", dest="format", action="store_const", const=fmt, help=f"{what} {fmt}")
 
 
+def by_setting():
+    from explainer.config import REMOTE, always_remote
+
+    try:
+        return {"setting": True} if always_remote() else {}
+    except ValueError as error:
+        fix = f"correct {REMOTE} in config.env, or in front of the command, then run the command again"
+        raise Failed("bad_setting", f"{error}. Nothing was done.", fix) from None
+
+
 def draft_options(parser):
     parser.add_argument("name", nargs="?", metavar="<name>", help="the video's name")
     parser.add_argument("--lines", type=line_numbers, metavar="12-15", help="draft only these narration lines, or one: --lines 12")
@@ -57,7 +68,7 @@ def run_draft(args):
     if args.live and args.remote:
         raise WrongUsage(args.command, "--live opens on this computer, so it doesn't take --remote.", "explainer draft --help")
     video = args.name or ask("Which video?", "<name>", args)
-    return draft(video, lines=args.lines, fmt=args.format, live=args.live, remote=args.remote)
+    return draft(video, lines=args.lines, fmt=args.format, live=args.live, remote=args.remote, **by_setting())
 
 
 def use_settings():
@@ -87,7 +98,7 @@ def run_narrate(args):
     from explainer.narrate import names_only, narrate
     from explainer.render import Options
 
-    options = Options(remote=args.remote)
+    options = Options(remote=args.remote, **by_setting())
     if args.names_only:
         return names_only(video, options=options)
     return narrate(video, args.publish, args.fresh, args.finishing, options=options)
@@ -108,7 +119,7 @@ def run_redo(args):
     from explainer.narrate import redo
     from explainer.render import Options
 
-    return redo(video, phrase, args.publish, args.finishing, options=Options(remote=args.remote))
+    return redo(video, phrase, args.publish, args.finishing, options=Options(remote=args.remote, **by_setting()))
 
 
 def result_options(parser, remote):
@@ -128,7 +139,7 @@ def run_render(args):
     use_settings()
     from explainer.render import render
 
-    return render(video, args.format, args.quality, args.remote, args.keep)
+    return render(video, args.format, args.quality, args.remote, args.keep, **by_setting())
 
 
 def finish_options(parser):
@@ -144,7 +155,7 @@ def run_finish(args):
     use_settings()
     from explainer.finish import finish
 
-    return finish(videos, args.publish, args.format, args.quality, args.remote, args.keep, args.fresh, args.mixed)
+    return finish(videos, args.publish, args.format, args.quality, args.remote, args.keep, args.fresh, args.mixed, **by_setting())
 
 
 def style_name(text):

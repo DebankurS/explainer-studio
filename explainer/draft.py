@@ -4,7 +4,7 @@ from explainer import config
 from explainer.config import ROOT
 from explainer.formats import format_args, saved_format
 from explainer.ranges import DRAFT_LINES, frame_range, past_the_end
-from explainer.render import check_worker
+from explainer.render import Options, check_worker
 from explainer.result import Failed, Result, stopped
 from explainer.script import draft_track
 from explainer.timings import Stopwatch
@@ -92,26 +92,28 @@ def draft_manim(video, work, lines, fmt, worker):
 
 
 @contextmanager
-def on_worker(video, lines, fmt):
-    check_worker("draft")
-    typed = [*(["--lines {}-{}".format(*lines)] if lines else []), *([f"--{fmt}"] if fmt else [])]
+def on_worker(video, lines, options):
+    typed = [*(["--lines {}-{}".format(*lines)] if lines else []), *options.for_pictures()]
+    command = " ".join([f"explainer draft {video}", *typed])
+    check_worker(options, "draft", command)
     watch, status = Stopwatch(), 1
     try:
-        yield OnWorker("draft", " ".join([f"explainer draft {video}", *typed]), watch)
+        yield OnWorker("draft", options.here(command), watch)
         status = 0
     finally:
         watch.finish(config.WORK, video, status, "", "ssh", "draft")
 
 
-def make_draft(video, lines, fmt, live, remote):
+def make_draft(video, lines, live, options):
     work, style = open_video(video)
+    fmt = options.fmt
     remotion = style == "remotion"
     if style == "voiceover":
         message = f"{video} is a voice-over, so there is nothing to draft. To narrate it and get its files, use explainer finish {video}."
         raise Failed("nothing_to_draft", message, f"explainer finish {video}")
     if live and not remotion:
         raise Failed("no_live_preview", "Only Remotion videos have a live preview, and this is a Manim video.", f"explainer draft {video}")
-    with on_worker(video, lines, fmt) if remote else nullcontext() as worker:
+    with on_worker(video, lines, options) if options.there and not live else nullcontext() as worker:
         if remotion:
             code, mp4, timeline, shape = draft_remotion(video, work, lines, fmt, live, worker)
         else:
@@ -133,8 +135,8 @@ def make_draft(video, lines, fmt, live, remote):
     return Result(True, "draft", video, message=message, problems=names, files=[str(mp4)], next=f"explainer sheet {video}")
 
 
-def draft(video, lines=None, fmt=None, live=False, remote=False):
+def draft(video, lines=None, fmt=None, live=False, remote=False, setting=False):
     try:
-        return make_draft(video, lines, fmt, live, remote)
+        return make_draft(video, lines, live, Options(fmt, remote=remote, setting=setting))
     except Failed as error:
         return stopped("draft", video, error)

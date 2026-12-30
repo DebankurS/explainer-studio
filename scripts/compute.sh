@@ -30,6 +30,10 @@ USAGE
   exit 1
 }
 
+with_setting() {
+  if [[ "${EXPLAINER_REMOTE:-}" == yes ]]; then echo "$1"; else echo "$2"; fi
+}
+
 over_ssh() {
   [[ "$COMPUTE" == ssh ]]
 }
@@ -537,10 +541,10 @@ REMOTE
 }
 
 worker_render() {
-  over_ssh || { echo "COMPUTE=local already renders locally; run: explainer render $1" >&2; exit 1; }
+  over_ssh || { echo "COMPUTE=local already renders locally; run: $(with_setting "EXPLAINER_REMOTE=no " "")explainer render $1" >&2; exit 1; }
   local video="$1" src="$REPO/.work/$1" out="${RENDER_OUT:-$REPO/output}" dir args word name scale t
   [[ -d "$src" ]] || { echo "no such video: .work/$video" >&2; exit 1; }
-  [[ -f "$src/package.json" ]] || { echo ".work/$video isn't a Remotion video; run: explainer render $video --remote" >&2; exit 1; }
+  [[ -f "$src/package.json" ]] || { echo ".work/$video isn't a Remotion video; run: explainer render $video$(with_setting "" " --remote")" >&2; exit 1; }
   [[ -f "$src/public/timeline.json" ]] || { echo "no .work/$video/public/timeline.json: run explainer narrate $video first" >&2; exit 1; }
   args="$(cd "$REPO" && uv run explainer format-args "$video" --format "${2:-landscape}" --quality "${3:-1080}")" || exit 1
   for word in $args; do
@@ -572,7 +576,7 @@ REMOTE
 SCENE_SETTINGS=(EXPLAINER_VOICE EXPLAINER_PUBLISH_VOICE EXPLAINER_VIDEO_VOICE EXPLAINER_DRAFT_LINES EXPLAINER_FINAL_RENDER)
 
 start_drawing() {
-  over_ssh || { echo "with COMPUTE=local the GPU worker is this computer; run the command without --remote" >&2; exit 1; }
+  over_ssh || { echo "with COMPUTE=local the GPU worker is this computer; run the command $(with_setting "with EXPLAINER_REMOTE=no in front of it" "without --remote")" >&2; exit 1; }
   [[ -d "$REPO/.work/$2" ]] || { echo "no such video: .work/$2" >&2; exit 1; }
   new_job_folder "$2"
   echo "$1 of $2: on $GPU_HOST in a fresh folder, $JOB_FOLDER (removed afterwards)"
@@ -783,7 +787,7 @@ kaggle_narrate() {
 }
 
 kaggle_render() {
-  echo "COMPUTE=kaggle is for training only; run explainer render $1 without --remote" >&2
+  echo "COMPUTE=kaggle is for training only; run $(with_setting "EXPLAINER_REMOTE=no explainer render $1" "explainer render $1 without --remote")" >&2
   exit 1
 }
 

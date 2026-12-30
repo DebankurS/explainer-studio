@@ -139,7 +139,7 @@ To start from any folder, install the two skills, `make-explainer-video` and `re
 
 | Voice string | Engine | Runs on | Use for |
 |---|---|---|---|
-| `kokoro:af_heart` (the default) | Kokoro, with 54 ready-made voices (`af_heart`, `am_michael`, `bm_george`, …) | your laptop, CPU, or the GPU worker with `--remote` | any video |
+| `kokoro:af_heart` (the default) | Kokoro, with 54 ready-made voices (`af_heart`, `am_michael`, `bm_george`, …) | your laptop, CPU, or the GPU worker with `--remote` or `EXPLAINER_REMOTE=yes` | any video |
 | `chatterbox:s02+s05` | Chatterbox, a clone of your voice from a few seconds of it | GPU worker | any video, also published or monetised |
 | `mine:ftv2-2400:s02+s05:tuned` | F5-TTS, trained on your recordings | GPU worker | **personal and non-commercial videos only** |
 
@@ -166,6 +166,8 @@ Every command has `--help`, and `--json` prints its result for a program to read
 | `explainer render <name> [--vertical\|--landscape] [--4k] [--remote] [--keep]` | makes the final result. `--remote` renders on the GPU worker, and `--keep` keeps the working files |
 | `explainer finish <name> [<name>…]` | narrates and renders one or more videos, with `--publish` and the options of `render`. `--remote` also narrates on the GPU worker |
 | `explainer setup [--check] [--gpu]` | gets this computer ready. `--check` only shows what is missing, and `--gpu` sets up the GPU worker instead |
+
+To use the GPU worker without typing `--remote` each time, [set `EXPLAINER_REMOTE=yes`](docs/STYLES.md#working-on-the-gpu-worker) in `config.env`.
 
 **Making your own voice**
 

@@ -1,3 +1,4 @@
+import os
 import re
 import shutil
 import subprocess
@@ -32,6 +33,20 @@ class Options:
     fmt: str | None = None
     quality: str = "1080"
     remote: bool = False
+    setting: bool = False
+
+    @property
+    def there(self):
+        return self.remote or self.setting
+
+    @property
+    def asked(self):
+        return "--remote" if self.remote else f"{config.REMOTE}=yes"
+
+    def here(self, *commands):
+        if self.setting and os.name == "nt":
+            return f"{', then '.join(commands)}, with {config.REMOTE}=no in config.env"
+        return ", then ".join(f"{config.REMOTE}=no {command}" if self.setting else command for command in commands)
 
     def for_pictures(self):
         return [f"--{self.fmt}"] * bool(self.fmt) + ["--4k"] * (self.quality == "4k")
@@ -53,11 +68,17 @@ def no_pictures(voiceovers, refused, alone):
     return Failed("no_pictures", message, fix)
 
 
-def check_worker(doing="render"):
-    why = NO_WORKER.get(worker_kind())
+def check_worker(options, doing, *commands):
+    here = f"{doing} on this computer once: {options.here(*commands)}" if options.setting else f"{doing} on this computer, without --remote"
+    try:
+        why = NO_WORKER.get(worker_kind())
+    except Failed as error:
+        if options.setting:
+            error.next_step += f". Or {here}"
+        raise
     if why:
-        fix = f"set GPU_HOST in config.env, or {doing} on this computer, without --remote"
-        raise Failed("no_remote_worker", f"--remote can't be used, because {why}. Nothing was done.", fix)
+        fix = f"set GPU_HOST in config.env, or {here}"
+        raise Failed("no_remote_worker", f"{options.asked} can't be used, because {why}. Nothing was done.", fix)
 
 
 def is_link(path):
@@ -85,11 +106,12 @@ def delete_working_files(video, result, size):
 
 
 class Rendering:
-    def __init__(self, video, options):
-        self.video, self.options = video, options
+    def __init__(self, video, options, keep=False):
+        self.video, self.options, self.keep = video, options, keep
         self.work, self.style = open_video(video)
         if self.style == "voiceover" and options.typed():
             raise no_pictures([video], options.typed(), alone=True)
+        self.there = options.there and self.style != "voiceover"
         self.own_format = saved_format(self.work)
         self.fmt = options.fmt or self.own_format
         self.sizes = format_args(video, self.fmt, options.quality)
@@ -102,10 +124,16 @@ class Rendering:
         if not find("ffprobe"):
             message = "ffprobe isn't installed, and it checks the finished video. Nothing was done."
             raise Failed("ffmpeg_missing", message, f"{how_to_install('ffmpeg')}, then run the command again")
-        if self.options.remote:
-            check_worker()
+        if self.there:
+            check_worker(self.options, "render", self.plain_command())
         elif self.style == "remotion":
             remotion_tool()
+
+    def plain_command(self):
+        return " ".join([f"explainer render {self.video}", *self.options.for_pictures(), *["--keep"] * self.keep])
+
+    def here(self):
+        return self.options.here(self.plain_command()) if self.options.setting else "the same command without --remote"
 
     def refuse_missing(self, missing):
         if missing:
@@ -132,7 +160,8 @@ class Rendering:
         code, _, last = compute("render", self.video, self.fmt, self.options.quality, env=env)
         if code:
             message = f"The GPU worker couldn't render {self.video}. The reason is above. Nothing was deleted."
-            raise Failed("render_failed", message, TRY_AGAIN, [{"problem": last}])
+            fix = f"{TRY_AGAIN}, or do it on this computer: {self.here()}"
+            raise Failed("render_failed", message, fix, [{"problem": last}])
 
     def check_code(self, code, tool):
         if code:
@@ -147,7 +176,7 @@ class Rendering:
         return scene
 
     def render_manim(self, watch):
-        worker = OnWorker("render", "the same command without --remote", watch) if self.options.remote else None
+        worker = OnWorker("render", self.here(), watch) if self.there else None
         if worker:
             self.refuse_unspoken()
         media = self.work / "media/videos" / self.video / self.sizes["media"]
@@ -160,7 +189,7 @@ class Rendering:
 
     def render_remotion(self, watch):
         self.track(self.work / "public", fonts=True)
-        if self.options.remote:
+        if self.there:
             return self.on_worker(watch)
         entry, *project = remotion_project(self.work)
         looks = [f"--props={self.sizes['props']}", f"--scale={self.sizes['scale']}", "--log=error"]
@@ -213,7 +242,7 @@ class Rendering:
             message = f"The result of {self.video} couldn't be finished: {error}. Nothing was deleted."
             raise Failed("not_finished", message, TRY_AGAIN) from error
         finally:
-            watch.finish(config.WORK, self.video, status, "", "ssh" if self.options.remote else "", "render")
+            watch.finish(config.WORK, self.video, status, "", "ssh" if self.there else "", "render")
 
     def others(self):
         found = other_outputs(self.video, self.fmt, self.options.quality, self.own_format)
@@ -244,9 +273,9 @@ class Rendering:
         return Result(True, command, self.video, message="\n".join(said), files=list(map(str, self.files)), next=next_step, details=details)
 
 
-def render(video, fmt=None, quality="1080", remote=False, keep=False):
+def render(video, fmt=None, quality="1080", remote=False, keep=False, setting=False):
     try:
-        job = Rendering(video, Options(fmt, quality, remote))
+        job = Rendering(video, Options(fmt, quality, remote, setting), keep)
         job.run()
     except Failed as error:
         return stopped("render", video, error)

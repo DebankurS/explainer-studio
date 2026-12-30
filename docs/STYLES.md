@@ -109,6 +109,8 @@ A voice-over's text files are in its folder. A video's are next to it, with its 
 
 `--remote` does the heavy work of a command on the machine in `GPU_HOST` ([how to set it up](../voice_kit/README.md#set-up-the-gpu-worker)), so this computer stays free. Jobs there [wait their turn](TECH_NOTES.md#jobs-wait-their-turn).
 
+**To always work there,** set `EXPLAINER_REMOTE=yes` in `config.env`. Every command below then does what it does with `--remote`. To work on this computer once, put `EXPLAINER_REMOTE=no` in front: `EXPLAINER_REMOTE=no explainer draft my_topic`. `draft --live` and `render` of a voice-over have nothing to do there, so they run here and aren't refused. The setting needs `GPU_HOST`: without it, or with `COMPUTE=local` or `kaggle`, the commands stop and say how to run them here once.
+
 | Command | With `--remote` | The machine needs |
 |---|---|---|
 | `narrate`, `redo` | makes and checks the audio there, also with Kokoro, and first runs a Manim scene there to read its lines | `explainer setup --gpu`, once; for Manim also the tools below |
