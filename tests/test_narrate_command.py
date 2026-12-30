@@ -16,7 +16,8 @@ ROOT = Path(__file__).resolve().parents[1]
         (["narrate", "topic"], ("narrate", "topic", False, False, False, Options())),
         (["narrate", "topic", "--publish", "--fresh"], ("narrate", "topic", True, True, False, Options())),
         (["narrate", "topic", "--remote"], ("narrate", "topic", False, False, False, Options(remote=True))),
-        (["narrate", "topic", "--names-only"], ("names_only", "topic")),
+        (["narrate", "topic", "--names-only"], ("names_only", "topic", Options())),
+        (["narrate", "topic", "--names-only", "--remote"], ("names_only", "topic", Options(remote=True))),
         (["redo", "topic", "learning rate"], ("redo", "topic", "learning rate", False, False, Options())),
         (["redo", "topic", "learning rate", "--remote"], ("redo", "topic", "learning rate", False, False, Options(remote=True))),
     ],
@@ -34,8 +35,8 @@ def test_the_options(monkeypatch, capsys, argv, wanted):
     assert seen == [wanted]
 
 
-@pytest.mark.parametrize("option", ["--publish", "--fresh", "--remote"])
-def test_checking_names_goes_with_no_other_option(capsys, option):
+@pytest.mark.parametrize("option", ["--publish", "--fresh"])
+def test_checking_names_goes_only_with_remote(capsys, option):
     assert app.main(["narrate", "topic", "--names-only", option]) == 2
 
 

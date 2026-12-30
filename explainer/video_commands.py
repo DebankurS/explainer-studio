@@ -67,7 +67,7 @@ def use_settings():
 
 
 def narrate_there(parser):
-    parser.add_argument("--remote", action="store_true", help="make and check the audio on the GPU worker, also with Kokoro")
+    parser.add_argument("--remote", action="store_true", help="do the work on the GPU worker, also with Kokoro")
 
 
 def narrate_options(parser):
@@ -80,16 +80,17 @@ def narrate_options(parser):
 
 
 def run_narrate(args):
-    if args.names_only and (args.publish or args.fresh or args.remote):
-        raise WrongUsage("narrate", "--names-only narrates nothing, so it doesn't go with other options.", "explainer narrate --help")
+    if args.names_only and (args.publish or args.fresh):
+        raise WrongUsage("narrate", "--names-only narrates nothing, so the only option it takes is --remote.", "explainer narrate --help")
     video = args.name or ask("Which video?", "<name>", args)
     use_settings()
     from explainer.narrate import names_only, narrate
     from explainer.render import Options
 
+    options = Options(remote=args.remote)
     if args.names_only:
-        return names_only(video)
-    return narrate(video, args.publish, args.fresh, args.finishing, options=Options(remote=args.remote))
+        return names_only(video, options=options)
+    return narrate(video, args.publish, args.fresh, args.finishing, options=options)
 
 
 def redo_options(parser):
