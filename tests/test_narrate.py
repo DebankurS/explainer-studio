@@ -60,11 +60,6 @@ for item in items:
     with open(said.parent / "spoken", "a") as f:
         f.write(f"{item['key']}|{retry_speed(item.get('speed', 1.0), attempt)}|{item.get('voice')}\\n")
     (said / item["key"]).write_text("Nothing like it." if wrong else item["text"])
-if os.environ.get("MEET"):
-    (said.parent / "made").touch()
-    end = time.monotonic() + 20
-    while not (Path(os.environ["MEET"]) / "made").exists() and time.monotonic() < end:
-        time.sleep(0.05)
 """
 
 WHISPER = """
@@ -73,7 +68,8 @@ from pathlib import Path
 import soundfile as sf
 state = Path(os.environ["STATE"])
 if os.environ.get("STOP") == "check":
-    os.killpg(0, signal.SIGKILL)
+    os.killpg(int((state / "client").read_text()), signal.SIGKILL)
+    time.sleep(60)
 if os.environ.get("STOP") == "hang in the check":
     (state / "hanging").write_text(str(os.getpid()))
     time.sleep(60)
@@ -187,7 +183,7 @@ class Project:
 
     def explainer(self, *words, **env):
         return subprocess.run(
-            [sys.executable, "-m", "explainer.app", *words],
+            ["/bin/sh", "-c", 'echo $$ > "$STATE/client"; exec "$@"', "sh", sys.executable, "-m", "explainer.app", *words],
             cwd=self.repo,
             env={**self.env, **env},
             stdin=subprocess.DEVNULL,
@@ -280,6 +276,16 @@ def left_on_the_worker(project):
     return [path.name for path in (root / "voice_kit/generated").iterdir() if path.name != "hashes.json"]
 
 
+def lane_in_use(project, lane):
+    return subprocess.Popen(
+        [sys.executable, ROOT / "scripts/worker_queue.py", "--lane", lane, "--what", "render of attention", "sleep", "60"],
+        env={**project.env, "HOME": str(project.host) if project.env["COMPUTE"] == "ssh" else project.env["HOME"]},
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        text=True,
+    )
+
+
 def alive(pid):
     state = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True).stdout.strip()
     return bool(state) and not state.startswith("Z")
@@ -298,7 +304,7 @@ def test_two_narrations_of_the_same_video_name_at_once_each_get_their_own_audio(
     first.write("A line of the first computer.")
     second.write("A line of the second computer.")
     with ThreadPoolExecutor() as pool:
-        runs = [pool.submit(one.narrate, MEET=str(other.state)) for one, other in ((first, second), (second, first))]
+        runs = [pool.submit(one.narrate) for one in (first, second)]
     for run in runs:
         assert run.result().returncode == 0, run.result().shown
     assert first.finished() == ["A line of the first computer."] and len(first.wavs()) == 1
@@ -332,7 +338,25 @@ def test_ctrl_c_stops_the_narration_on_the_worker_and_leaves_nothing_there(proje
     os.killpg(run.pid, signal.SIGINT)
     assert run.wait(timeout=30) != 0
     assert until(lambda: not alive(hanging.read_text()))
-    assert left_on_the_worker(project) == []
+    assert until(lambda: left_on_the_worker(project) == [])
+
+
+@pytest.mark.parametrize("project", ["ssh", "local"], indirect=True)
+def test_a_narration_waits_for_the_job_before_it_and_says_so(project):
+    project.write("The first line.")
+    before = lane_in_use(project, "gpu")
+    assert before.stdout.readline() == "QUEUE started\n"
+    with ThreadPoolExecutor() as pool:
+        narrating = pool.submit(project.narrate, "--json")
+        time.sleep(5)
+        assert not narrating.done() and not project.logged("spoken")
+        before.communicate()
+        run = narrating.result()
+    assert json.loads(run.stdout)["ok"], run.stderr
+    assert "waiting on the worker: 1 job ahead (render of attention, running for less than a minute)\n" in run.stderr
+    assert "QUEUE" not in run.shown and project.finished() == ["The first line."]
+    [timings] = [json.loads(line) for line in (project.voice.parent / "timings.jsonl").read_text().splitlines()]
+    assert [stage["seconds"] > 2 for stage in timings["stages"] if stage["stage"] == "wait"] == [True]
 
 
 @pytest.mark.parametrize("project", ["ssh"], indirect=True)
@@ -341,6 +365,7 @@ def test_a_gpu_narration_reports_its_stages(project):
     assert project.narrate().returncode == 0
     [run] = [json.loads(line) for line in (project.voice.parent / "timings.jsonl").read_text().splitlines()]
     stages = [(stage["stage"], stage.get("lines")) for stage in run["stages"]]
+    assert run["total"] < 12
     assert [s for s in stages if s[0] in ("generate", "check", "transfer")] == [
         ("transfer", None),
         ("generate", 1),

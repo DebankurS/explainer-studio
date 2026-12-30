@@ -41,6 +41,8 @@ def fail_if_asked():
 
 
 def read_input():
+    if name == "python3" or "worker_queue.py --lane" in args[-1]:
+        return
     if name in ("ssh", "bash") or "made_by.py" in args:
         lines = [] if sys.stdin.isatty() else sys.stdin.read().splitlines()
         if lines:
@@ -80,6 +82,8 @@ else:
     program = os.path.relpath(os.path.abspath(sys.argv[0]), root) if name.endswith(".sh") else f"(in {os.path.relpath(os.getcwd(), root)}) {name}"
     log(" ".join([*settings, program, shlex.join(args)]))
 read_input()
+if name == "python3":
+    os.execv(sys.executable, [sys.executable, *args])
 fail_if_asked()
 if name == "run_pending.sh":
     print("loading the model\\nPROGRESS generate 1 1", flush=True)
@@ -159,10 +163,10 @@ def program(path):
 
 
 def make_repo(root):
-    for name in ("compute.sh", "config.sh", "timings.sh"):
+    for name in ("compute.sh", "config.sh", "timings.sh", "worker_queue.py"):
         (root / "scripts").mkdir(parents=True, exist_ok=True)
         shutil.copy(ROOT / "scripts" / name, root / "scripts")
-    for name in ("ssh", "scp", "rsync", "docker", "nvidia-smi", "uv", "uvx", "python", "bash", "uname", "git", "realpath"):
+    for name in ("ssh", "scp", "rsync", "docker", "nvidia-smi", "uv", "uvx", "python", "python3", "bash", "uname", "git", "realpath"):
         program(root / "bin" / name)
     for name in ("run_pending.sh", "check_pending.sh", "train.sh"):
         program(root / "voice_kit" / name)
@@ -243,7 +247,7 @@ def run(folder, worker, case):
         *(f"- {name}" for name in sorted(before - after)),
         *([f"exit code {done.returncode}"] if done.returncode else []),
     ]
-    return shortened("\n".join(lines).replace(str(root), "REPO")).splitlines()
+    return shortened("\n".join(lines).replace(str(root), "REPO").replace(str(root).replace(" ", "\\ "), "REPO")).splitlines()
 
 
 def shortened(text):

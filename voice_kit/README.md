@@ -24,7 +24,7 @@ The GPU worker is the Linux machine that trains and speaks your voice. Choose on
 | `COMPUTE=local` | this computer, if it runs Linux and has an NVIDIA GPU |
 | `COMPUTE=kaggle` | [Kaggle's free GPUs](#train-on-kaggle), for training only |
 
-It needs about 16 GB of GPU memory for training, and `uv`, `rsync`, `ffmpeg` and a C compiler (on Ubuntu: `sudo apt install rsync ffmpeg build-essential cmake`). Then run this once, and again after updating this repo:
+It needs about 16 GB of GPU memory for training, and `python3`, `uv`, `rsync`, `ffmpeg` and a C compiler (on Ubuntu: `sudo apt install python3 rsync ffmpeg build-essential cmake`). Then run this once, and again after updating this repo:
 
 ```bash
 explainer setup --gpu

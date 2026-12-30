@@ -255,6 +255,7 @@ Manim matches glyphs to characters one to one, and can switch off `liga` but not
 `explainer render <n> --remote` renders on the SSH host of the voices. Rendering uses the CPU, not the GPU.
 
 - **Each render gets a new folder** on the host, `<n>-<timestamp>-<pid>` in `RENDER_DIR` (default `~/explainer-render`), so nothing left by an earlier one can affect it. Only the download caches of uv and npm stay. The folder is deleted afterwards, also after a failure or Ctrl+C, once what still runs in it has been stopped.
+- **Renders [wait their turn](#jobs-wait-their-turn)** in the `cpu` lane, so one can run next to a narration with a GPU voice. The worker needs Python 3 for that, but not `explainer setup --gpu`.
 - **`package-lock.json` isn't copied.** One written on macOS lists only the macOS builds of some packages (npm/cli#4828), so a Linux install from it fails. The versions in `package.json` are exact instead.
 - **`npm install` first prefers its cache** and tries online when that fails, because npm's cached list of versions can be too old.
 - **Nothing is narrated there.** Lines are checked here before anything is copied, and the voice settings are passed on so that a scene finds the same audio.
@@ -270,7 +271,7 @@ Every narration and render ends with a line of timings and adds one JSON object 
 | `attempts`, `total` | tries, and seconds in total |
 | `stages` | each with `stage`, `seconds`, `attempt`, and `lines` for a stage that works line by line |
 
-Kokoro reports `generate`, `transcribe`, `trim` and `verify`. A GPU worker reports `generate` and `check`, which covers the last three and the word times, and over SSH also `transfer`. A remote render reports `upload`, `render` and `download`. Shell scripts add their stages to the file named in `EXPLAINER_TIMINGS`.
+Kokoro reports `generate`, `transcribe`, `trim` and `verify`. A GPU worker reports `generate` and `check`, which covers the last three and the word times, and over SSH also `transfer`. A remote render reports `upload`, `render` and `download`. Both report `wait` when another job on the worker was before them. Shell scripts add their stages to the file named in `EXPLAINER_TIMINGS`.
 
 ## Your own voice
 
@@ -345,6 +346,19 @@ The recorder writes the raw sound to disk while you speak, so a crash still leav
 - **Whisper is built on the worker** from the pinned source, with CUDA when `nvcc` is found. Another `whisper-cli` on its `PATH` isn't used.
 - **With Docker,** the image holds the environments and Whisper, and `voice_kit/` is mounted into it. Containers run as the calling user, so files in it don't belong to root. The Hugging Face cache is a volume that stays.
 - **Ctrl+C while recording** belongs to the recorder, which stops a take with it, so `explainer` ignores it until the recorder ends.
+
+### Jobs wait their turn
+
+`scripts/worker_queue.py` runs each render and narration on the worker, also on a local one. `compute.sh` sends it along with every job, so it uses only Python's standard library and works on a worker that was never set up.
+
+- **Two lanes, one job at a time in each:** `cpu` for renders, `gpu` for narrations with a GPU voice. Setup, training, scoring and comparing don't queue yet.
+- **The queue is in `~/.cache/explainer-queue/`** on the worker. Its place can't be set, because computers with different settings share it. Older versions of this project don't know it, and run at once.
+- **A ticket is a numbered file that its job keeps locked,** so the ticket of a job that died is recognised and removed. Numbers come from a counter. Taking a number, locking the ticket and looking at the others happen under one mutex; otherwise a ticket could be seen before it is locked, removed as dead, and two jobs would run at once.
+- **The job inherits the lock, never the mutex.** If only the runner held it, a killed runner would free the lane while its job still runs. The ticket is deleted at the end, so a process that outlives its job can't hold the lane.
+- **The runner is two processes that watch each other.** One listens to the computer that sent the job, the other waits and runs it. If either is killed, the other stops the job.
+- **A lost client ends its job.** `compute.sh` sends an empty line every 15 seconds, for as long as it and the program that started it live. When its input closes, or stays silent for 2 minutes, a waiting job leaves the queue and a running one is stopped. A computer that sleeps longer than that loses its job.
+- **A job is stopped with SIGTERM first,** and with SIGKILL after 5 seconds. Remotion's browser is in a process group of its own, and only Remotion's own handling of SIGTERM closes it.
+- **A container has a name and is stopped with `docker kill`,** because stopping `docker run` leaves it running. A ticket also counts as live while its container runs.
 
 ## Pinned downloads
 

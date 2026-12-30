@@ -1,4 +1,5 @@
 import os
+import shutil
 import signal
 import subprocess
 
@@ -30,12 +31,14 @@ def project(tmp_path):
     return project
 
 
-def start(project, out, **env):
+def start(project, out, shown=None, **env):
     return subprocess.Popen(
         ["bash", "scripts/compute.sh", "render", "demo", "", "vertical", "1080"],
         cwd=project.repo,
         env={**project.env, "RENDER_OUT": str(out), "RENDER_DIR": "jobs", **env},
         stdin=subprocess.DEVNULL,
+        stdout=shown,
+        stderr=shown,
         start_new_session=True,
     )
 
@@ -47,11 +50,63 @@ def test_a_remote_result_goes_only_where_it_is_asked_for(project, tmp_path):
     assert os.listdir(project.host / "jobs") == []
 
 
-def test_a_stopped_remote_render_leaves_nothing_running(project, tmp_path):
+def drawing(project):
+    path = project.state / "drawing"
+    assert until(lambda: path.exists() and path.read_text())
+    return path.read_text()
+
+
+def left(project):
+    return os.listdir(project.host / "jobs")
+
+
+def tickets(project):
+    return list((project.host / ".cache/explainer-queue/cpu").iterdir())
+
+
+def test_a_worker_without_the_voice_tools_renders(project, tmp_path):
+    shutil.rmtree(project.host / "voice_kit")
+    assert start(project, tmp_path / "result").wait(timeout=60) == 0
+    assert (tmp_path / "result/demo.vertical.mp4").exists()
+
+
+@pytest.mark.parametrize("how", ["Ctrl+C", "kill -9"])
+def test_a_stopped_remote_render_leaves_nothing_running(project, tmp_path, how):
     render = start(project, tmp_path / "result", SLOW="1")
-    drawing = project.state / "drawing"
-    assert until(lambda: drawing.exists() and drawing.read_text())
-    os.killpg(render.pid, signal.SIGINT)
+    working = drawing(project)
+    os.killpg(render.pid, signal.SIGINT) if how == "Ctrl+C" else os.kill(render.pid, signal.SIGKILL)
     assert render.wait(timeout=30) != 0
-    assert until(lambda: not alive(drawing.read_text()))
-    assert os.listdir(project.host / "jobs") == [] and not list((tmp_path / "result").iterdir())
+    assert until(lambda: not alive(working))
+    assert until(lambda: left(project) == [] and tickets(project) == [])
+    assert not list((tmp_path / "result").iterdir())
+
+
+def test_renders_wait_their_turn_and_a_stopped_one_lets_the_next_one_start(project, tmp_path):
+    shown = [tmp_path / name for name in ("first", "second", "third")]
+    renders = []
+    for path, env in zip(shown, ({"SLOW": "1"}, {}, {"EXPLAINER_TIMINGS": str(tmp_path / "timings")})):
+        with path.open("w") as file:
+            renders.append(start(project, tmp_path / f"result-{path.name}", file, **env))
+        assert until(lambda path=path: path == shown[0] or "waiting on the worker" in path.read_text())
+        working = drawing(project)
+    assert "1 job ahead (render of demo, running for" in shown[1].read_text()
+    assert "2 jobs ahead (render of demo, running for" in shown[2].read_text()
+    os.killpg(renders[1].pid, signal.SIGINT)
+    assert renders[1].wait(timeout=30) != 0 and until(lambda: len(tickets(project)) == 2)
+    assert alive(working) and renders[2].poll() is None
+    os.killpg(renders[0].pid, signal.SIGINT)
+    assert renders[2].wait(timeout=20) == 0 and not alive(working)
+    assert (tmp_path / "result-third/demo.vertical.mp4").read_bytes() == b"from the worker"
+    assert [line.split("\t")[0] for line in (tmp_path / "timings").read_text().splitlines()] == ["upload", "wait", "render", "download"]
+    assert until(lambda: left(project) == [] and tickets(project) == [])
+
+
+def test_a_render_and_a_narration_run_at_the_same_time(project, tmp_path):
+    render = start(project, tmp_path / "result", SLOW="1")
+    working = drawing(project)
+    (project.voice.parent / "package.json").unlink()
+    run = project.narrate()
+    assert run.returncode == 0 and "waiting on the worker" not in run.shown, run.shown
+    assert alive(working) and render.poll() is None
+    os.killpg(render.pid, signal.SIGINT)
+    render.wait(timeout=30)
