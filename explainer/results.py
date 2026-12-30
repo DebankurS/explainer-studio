@@ -9,6 +9,7 @@ from explainer.result import Failed, Result, counted, stopped
 VOICEOVER = "voiceover.wav"
 OUT = "output"
 SUFFIXES = [output_name("", *size) for size in SIZES]
+BESIDE_VOICEOVER = {"timeline.json", "subtitles.srt", "captions.json", "chapters.txt", "transcript.txt"}
 TEXT_FILES = (".chapters.txt", ".transcript.txt", ".srt")
 
 
@@ -22,6 +23,10 @@ def is_voiceover(folder):
 
 def is_link(path):
     return path.is_symlink() or path.is_junction()
+
+
+def is_unfinished_voiceover(folder):
+    return folder.is_dir() and not is_link(folder) and {path.name for path in folder.iterdir()} <= BESIDE_VOICEOVER
 
 
 def shown(path, output):
@@ -61,7 +66,7 @@ def place_for(video, style, output):
     place = place_of(video, output) or output
     if style == "voiceover":
         for folder in (output / video, place / video):
-            if folder.exists() and not is_voiceover(folder):
+            if folder.exists() and not is_voiceover(folder) and not is_unfinished_voiceover(folder):
                 message = (
                     f"{shown(folder, output)} already exists and isn't a voice-over, so {video} can't be written there. Nothing was done."
                 )

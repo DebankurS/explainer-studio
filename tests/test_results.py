@@ -1,4 +1,5 @@
 import json
+import shutil
 from pathlib import Path
 
 import pytest
@@ -263,6 +264,25 @@ def test_a_voice_over_is_never_written_into_another_folder(tmp_path, tools, narr
     for result in (render("topic"), finish(["topic"])):
         assert (result.ok, result.reason) == (False, "name_taken") and folder in result.message
     assert tree(tmp_path / "output") == before and work.exists() and not narrator.calls
+
+
+def test_a_voice_over_that_was_not_saved_completely_can_be_rendered_again(tmp_path, tools, monkeypatch):
+    start(tmp_path, "voiceover")
+    real = shutil.move
+
+    def fail(source, target):
+        if Path(source).name == "voiceover.wav":
+            raise OSError("disk")
+        return real(source, target)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(shutil, "move", fail)
+        assert not render("topic", keep=True).ok
+    folder = tmp_path / "output/topic"
+    assert any(folder.iterdir()) and not (folder / "voiceover.wav").exists()
+    result = render("topic", keep=True)
+    assert result.ok, result.message
+    assert (folder / "voiceover.wav").is_file()
 
 
 @pytest.mark.parametrize("style", STYLES)
