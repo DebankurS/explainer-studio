@@ -56,7 +56,7 @@ def container():
         if word == "-e":
             key, _, value = next(words).partition("=")
             settings[key] = value
-        elif word in ("--gpus", "--user", "-v", "-w", "--name"):
+        elif word in ("--gpus", "--user", "-v", "-w", "--name", "--cpu-shares"):
             options += [word, next(words)]
             if options[-1].endswith(":/workspace"):
                 folder = options[-1].removesuffix(":/workspace")
@@ -237,6 +237,7 @@ def run(folder, worker, case):
         "REAL_BASH": shutil.which("bash"),
         "EXPLAINER_TIMINGS": str(folder / "timings"),
         "TIMINGS_LINES": "1",
+        "WORKER_QUEUE_PROC": str(folder / "proc"),
         **WORKERS[worker],
         **settings,
     }
