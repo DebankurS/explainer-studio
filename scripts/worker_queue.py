@@ -27,7 +27,7 @@ GPU_GB = {"whisper": 3, "chatterbox": 6, "f5": 8, "training": 12}
 GPU_SHARE = 0.8
 MEMORY_GB = 8
 MEMORY_SHARE = 0.5
-PROC = Path(os.environ.get("EXPLAINER_QUEUE_PROC", "/proc"))
+PROC = Path(os.environ.get("WORKER_QUEUE_PROC", "/proc"))
 SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
 
 

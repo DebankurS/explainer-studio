@@ -235,7 +235,7 @@ def run(folder, worker, case):
         "REAL_BASH": shutil.which("bash"),
         "EXPLAINER_TIMINGS": str(folder / "timings"),
         "TIMINGS_LINES": "1",
-        "EXPLAINER_QUEUE_PROC": str(folder / "proc"),
+        "WORKER_QUEUE_PROC": str(folder / "proc"),
         **WORKERS[worker],
         **settings,
     }

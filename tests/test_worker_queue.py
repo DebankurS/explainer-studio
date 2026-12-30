@@ -72,7 +72,7 @@ class Worker:
                     **os.environ,
                     "HOME": str(self.home),
                     "PATH": f"{self.home / 'bin'}:{os.environ['PATH']}",
-                    "EXPLAINER_QUEUE_PROC": str(self.home / "proc"),
+                    "WORKER_QUEUE_PROC": str(self.home / "proc"),
                 },
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,

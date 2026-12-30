@@ -187,7 +187,7 @@ class Project:
             "EXPLAINER_WHISPER_MODEL": str(self.state / "model"),
             "HOME": str(folder / "home"),
             "COMPUTE": compute,
-            "EXPLAINER_QUEUE_PROC": str(folder / "proc"),
+            "WORKER_QUEUE_PROC": str(folder / "proc"),
         }
         if compute == "ssh":
             self.env["GPU_HOST"] = "gpu"
