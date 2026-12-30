@@ -196,6 +196,7 @@ class Project:
             "HOME": str(folder / "home"),
             "COMPUTE": compute,
             "WORKER_QUEUE_PROC": str(folder / "proc"),
+            "WORKER_QUEUE_PLACES": "1",
         }
         if compute == "ssh":
             self.env["GPU_HOST"] = "gpu"

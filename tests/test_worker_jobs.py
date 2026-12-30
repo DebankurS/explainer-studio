@@ -128,6 +128,7 @@ def test_training_keeps_its_place_after_its_session_has_ended(project):
     training = start(project, "train", "v2")
     assert training.wait(timeout=30) == 0, training.said()
     assert "training mine_v2 in background" in training.said().splitlines()[-1]
+    assert until(lambda: project.logged("training"))
     [pid] = project.logged("training")
     project.write("The first line.")
     narration = narrating(project)

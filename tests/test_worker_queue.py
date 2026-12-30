@@ -45,7 +45,7 @@ print((home / "gpu").read_text())
 
 class Worker:
     def __init__(self, home):
-        self.home, self.jobs = home, []
+        self.home, self.jobs, self.places = home, [], 1
         self.queue = home / ".cache/explainer-queue"
         (home / "proc").mkdir()
         program(home / "bin/nvidia-smi", NVIDIA)
@@ -73,6 +73,7 @@ class Worker:
                     "HOME": str(self.home),
                     "PATH": f"{self.home / 'bin'}:{os.environ['PATH']}",
                     "WORKER_QUEUE_PROC": str(self.home / "proc"),
+                    "WORKER_QUEUE_PLACES": str(self.places),
                 },
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
@@ -357,6 +358,84 @@ def test_a_job_in_both_lanes_waits_for_each_and_holds_both(worker):
     (worker.home / "go").touch()
     assert [ended(job) for job in (setup, later_render, later_narration)] == [0, 0, 0]
     assert worker.tickets("cpu") == worker.tickets("gpu") == []
+
+
+@pytest.mark.parametrize("ends", [0, 1, 2])
+def test_three_drawing_jobs_run_at_once_and_the_fourth_starts_when_any_of_them_ends(worker, ends):
+    worker.places = 3
+    running = [worker.running(f"job-{number}") for number in range(3)]
+    fourth = worker.waiting("touch fourth; sleep 60")
+    assert "3 jobs ahead" in fourth.said() and not (worker.home / "fourth").exists()
+    fifth = worker.waiting("touch fifth")
+    running[ends].stdin.close()
+    assert until((worker.home / "fourth").exists)
+    time.sleep(1.5)
+    assert not (worker.home / "fifth").exists()
+    fourth.stdin.close()
+    assert ended(fifth) == 0
+
+
+def test_never_more_than_three_drawing_jobs_at_once(worker):
+    worker.places = 3
+    count = "echo + >> log; sleep 0.3; echo - >> log"
+    jobs = [worker.start(count) for _ in range(12)]
+    assert [ended(job) for job in jobs] == [0] * 12
+    now = most = 0
+    for line in worker.written("log"):
+        now += 1 if line == "+" else -1
+        most = max(most, now)
+    assert most == 3 and now == 0 and worker.tickets() == []
+
+
+def test_setup_runs_alone_although_there_are_free_places(worker):
+    worker.places = 3
+    render = worker.running("render")
+    setup = worker.waiting("touch installed; while [ ! -e go ]; do sleep 0.1; done", what="setup", lane="cpu,gpu", options=NO_CHECK)
+    later = worker.waiting("touch later")
+    assert not (worker.home / "installed").exists()
+    render.stdin.close()
+    assert until((worker.home / "installed").exists)
+    time.sleep(1.5)
+    assert not (worker.home / "later").exists()
+    (worker.home / "go").touch()
+    assert [ended(setup), ended(later)] == [0, 0]
+
+
+def test_nothing_starts_next_to_a_job_of_an_older_version_that_may_be_a_setup(worker):
+    worker.places = 3
+    older = worker.running("older")
+    [ticket] = worker.tickets()
+    about = json.loads(ticket.read_text())
+    del about["alone"]
+    ticket.write_text(json.dumps(about))
+    later = worker.waiting("true")
+    older.stdin.close()
+    assert ended(later) == 0
+
+
+@pytest.mark.parametrize(
+    ("cores", "memory", "expected"),
+    [(None, 64, 1), (2, 64, 1), (8, 64, 2), (64, 64, 3), (64, 16, 1), (64, 24, 2), (64, 4, 1), (64, None, 1)],
+)
+def test_the_places_depend_on_the_cores_and_the_memory_of_the_worker(worker, cores, memory, expected):
+    if memory:
+        worker.is_busy(memory=(1, memory))
+    count = "import os, sys; sys.path.insert(0, sys.argv[1]); import worker_queue as q; os.cpu_count = lambda: %r; print(q.places('cpu'), q.places('gpu'))"
+    env = {key: value for key, value in os.environ.items() if key != "WORKER_QUEUE_PLACES"}
+    done = subprocess.run(
+        [sys.executable, "-c", count % cores, QUEUE.parent],
+        env={**env, "WORKER_QUEUE_PROC": str(worker.home / "proc")},
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert done.stdout.split() == [str(expected), "1"]
+
+
+def test_a_gpu_job_never_shares_its_lane(worker):
+    worker.places = 3
+    worker.running(lane="gpu")
+    worker.waiting("true", lane="gpu")
 
 
 def test_jobs_in_both_lanes_never_block_each_other(worker):
