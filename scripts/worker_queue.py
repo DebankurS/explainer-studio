@@ -29,6 +29,7 @@ MEMORY_GB = 8
 MEMORY_SHARE = 0.5
 CPU_JOBS = 3
 CORES_FOR_A_JOB = 4
+GB_FOR_A_JOB = 10
 PROC = Path(os.environ.get("WORKER_QUEUE_PROC", "/proc"))
 SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
 
@@ -69,7 +70,18 @@ def places(lane):
     if lane != "cpu":
         return 1
     asked = os.environ.get("WORKER_QUEUE_PLACES")
-    return int(asked) if asked else max(1, min(CPU_JOBS, (os.cpu_count() or 1) // CORES_FOR_A_JOB))
+    if asked:
+        return int(asked)
+    try:
+        memory = int(memory_gb("MemTotal")[0] / GB_FOR_A_JOB)
+    except (OSError, ValueError, KeyError):
+        memory = 1
+    return max(1, min(CPU_JOBS, (os.cpu_count() or 1) // CORES_FOR_A_JOB, memory))
+
+
+def memory_gb(*names):
+    sizes = dict(re.findall(r"^(\w+): +(\d+) kB$", (PROC / "meminfo").read_text(), flags=re.M))
+    return [int(sizes[name]) / 1024**2 for name in names]
 
 
 def container_runs(name):
@@ -127,7 +139,7 @@ class Ticket:
         return found
 
     def has_to_wait_for(self, ahead):
-        if self.about["alone"] or any(job.get("alone") for job in ahead):
+        if self.about["alone"] or any(job.get("alone", True) for job in ahead):
             return bool(ahead)
         return len(ahead) >= places(self.path.parent.name)
 
@@ -211,8 +223,7 @@ def processor_is_busy():
 
 def memory_is_full():
     try:
-        sizes = dict(re.findall(r"^(\w+): +(\d+) kB$", (PROC / "meminfo").read_text(), flags=re.M))
-        free, total = (int(sizes[name]) / 1024**2 for name in ("MemAvailable", "MemTotal"))
+        free, total = memory_gb("MemAvailable", "MemTotal")
         return free < min(MEMORY_GB, total * MEMORY_SHARE)
     except (OSError, ValueError, KeyError):
         return False

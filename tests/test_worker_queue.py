@@ -401,6 +401,37 @@ def test_setup_runs_alone_although_there_are_free_places(worker):
     assert [ended(setup), ended(later)] == [0, 0]
 
 
+def test_nothing_starts_next_to_a_job_of_an_older_version_that_may_be_a_setup(worker):
+    worker.places = 3
+    older = worker.running("older")
+    [ticket] = worker.tickets()
+    about = json.loads(ticket.read_text())
+    del about["alone"]
+    ticket.write_text(json.dumps(about))
+    later = worker.waiting("true")
+    older.stdin.close()
+    assert ended(later) == 0
+
+
+@pytest.mark.parametrize(
+    ("cores", "memory", "expected"),
+    [(None, 64, 1), (2, 64, 1), (8, 64, 2), (64, 64, 3), (64, 16, 1), (64, 24, 2), (64, 4, 1), (64, None, 1)],
+)
+def test_the_places_depend_on_the_cores_and_the_memory_of_the_worker(worker, cores, memory, expected):
+    if memory:
+        worker.is_busy(memory=(1, memory))
+    count = "import os, sys; sys.path.insert(0, sys.argv[1]); import worker_queue as q; os.cpu_count = lambda: %r; print(q.places('cpu'), q.places('gpu'))"
+    env = {key: value for key, value in os.environ.items() if key != "WORKER_QUEUE_PLACES"}
+    done = subprocess.run(
+        [sys.executable, "-c", count % cores, QUEUE.parent],
+        env={**env, "WORKER_QUEUE_PROC": str(worker.home / "proc")},
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert done.stdout.split() == [str(expected), "1"]
+
+
 def test_a_gpu_job_never_shares_its_lane(worker):
     worker.places = 3
     worker.running(lane="gpu")
