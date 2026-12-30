@@ -5,6 +5,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from dataclasses import dataclass
 from pathlib import Path
 
 from explainer import config
@@ -12,7 +13,9 @@ from explainer.formats import saved_format
 from explainer.ranges import LINES_REPORT
 from explainer.result import Failed
 from explainer.sheet import is_video_name
+from explainer.timings import Stopwatch
 from explainer.voice import saved_voice, unlisted_terms
+from explainer.worker import compute
 
 MACTEX = Path("/Library/TeX/texbin")
 REMOTION_CLI = "node_modules/@remotion/cli/remotion-cli.js"
@@ -77,12 +80,41 @@ def remotion_project(work):
     return [str(work / "src/index.ts"), f"--config={work / 'remotion.config.ts'}", f"--public-dir={work / 'public'}"]
 
 
-def run_scene(video, work, options, settings=None):
+@dataclass(frozen=True)
+class OnWorker:
+    what: str
+    here: str
+    watch: Stopwatch
+
+
+def run_on_worker(video, work, worker, step, *words, settings=None):
+    with tempfile.TemporaryDirectory(prefix="rendered-", dir=work, ignore_cleanup_errors=True) as name:
+        folder = Path(name)
+        env = {**(settings or {}), **worker.watch.for_compute_sh("")}
+        code, _, last = compute(step, worker.what, video, name, *words, env=env)
+        ended, report, made = folder / "exit_code", folder / "lines.json", folder / "made"
+        if not ended.is_file() or ended.read_text().strip() != str(code):
+            message = f"The GPU worker couldn't finish the {worker.what} of {video}. The reason is above."
+            fix = f"correct what the reason names, then run the command again, or do it on this computer: {worker.here}"
+            raise Failed("worker_failed", message, fix, [{"problem": last}])
+        lines = json.loads(report.read_text(encoding="utf-8")) if report.is_file() else None
+        for path in [path for path in made.rglob("*") if path.is_file()]:
+            target = work / path.relative_to(made)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            path.touch()
+            path.replace(target)
+    return code, lines
+
+
+def run_scene(video, work, options, settings=None, worker=None):
     scene = SCENE.search((work / f"{video}.py").read_text(encoding="utf-8"))
     if not scene:
         raise Failed(
             "no_scene", f".work/{video}/{video}.py has no NarratedScene.", "add a class that starts with: class MyVideo(NarratedScene):"
         )
+    if worker:
+        code, lines = run_on_worker(video, work, worker, "scene", scene[1], *options, settings=settings)
+        return code, scene[1], lines
     command = [sys.executable, "-P", "-m", "manim", *options, "--media_dir", "media", f"{video}.py", scene[1]]
     with tempfile.TemporaryDirectory() as folder:
         report = Path(folder) / "lines.json"
