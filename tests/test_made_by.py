@@ -2,6 +2,7 @@ import json
 import os
 import shutil
 import sys
+import tomllib
 from pathlib import Path
 
 import numpy as np
@@ -72,7 +73,7 @@ class Machines:
         pending = self.voice / "pending.json"
         pending.unlink(missing_ok=True)
         tts(f"Read by {voice}.", voice, self.voice, queue_all=True)
-        changed.main(pending, self.voice, "ssh")
+        changed.main(pending, self.voice, "" if voice == KOKORO else "ssh")
         return json.loads(pending.read_text()) if pending.exists() else []
 
     def narrate(self):
@@ -154,6 +155,14 @@ def test_a_change_makes_only_the_lines_it_affects_again(machines, capsys, change
     assert machines.narrate() == []
 
 
+def test_kokoro_has_the_same_packages_here_and_on_the_worker():
+    here, worker = (
+        {package["name"]: package["version"] for package in tomllib.loads((REPO / lock).read_text(encoding="utf-8"))["package"]}
+        for lock in ("uv.lock", "gpu/uv.lock")
+    )
+    assert [here[name] for name in parts.KOKORO_PACKAGES] == [worker[name] for name in parts.KOKORO_PACKAGES]
+
+
 def test_a_clip_written_again_with_the_same_contents_changes_nothing(machines):
     for root in (machines.here, machines.worker):
         write(root / "clips/s02.wav", b"s02")
@@ -179,7 +188,7 @@ def test_a_worker_that_is_off_reuses_the_lines_and_says_what_it_could_not_check(
     machines.answer = changed.OFF
     assert machines.narrate() == []
     assert capsys.readouterr().out.splitlines() == [
-        "Couldn't check whether the trained voice changed, because the GPU machine is off."
+        "Couldn't check whether the trained voice changed, because the GPU worker is off."
         " If you retrained it, turn the machine on and narrate again."
     ]
 
@@ -196,7 +205,7 @@ def test_a_worker_that_is_off_stops_when_something_here_changed(machines, capsys
     machines.answer = changed.OFF
     write(machines.here / change, b"changed")
     records = {path: path.read_bytes() for path in machines.voice.glob("*.check.json")}
-    with pytest.raises(SystemExit, match="the GPU machine is off. Turn the machine on"):
+    with pytest.raises(SystemExit, match="the GPU worker is off. Turn the machine on"):
         machines.compare(MINE)
     assert f"1 line again: {name} changed" in capsys.readouterr().out
     assert {path: path.read_bytes() for path in machines.voice.glob("*.check.json")} == records
@@ -245,7 +254,7 @@ def test_a_worker_that_fails_reuses_finished_lines_and_stops_for_new_audio(machi
     assert ask_worker("pending.json", "ssh") == (None, changed.NO_ANSWER)
     machines.answer = changed.NO_ANSWER
     assert machines.compare(MINE) == []
-    assert "because the GPU machine couldn't answer" in capsys.readouterr().out
+    assert "because the GPU worker couldn't answer" in capsys.readouterr().out
     write(machines.here / "clips/s02.wav", b"changed")
     with pytest.raises(SystemExit, match="Fix the problem shown above"):
         machines.compare(MINE)

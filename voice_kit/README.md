@@ -16,7 +16,7 @@ Without training, Chatterbox can imitate your voice from a few clips: do steps 1
 
 ## Set up the GPU worker
 
-The GPU worker is the Linux machine that trains and speaks your voice. Choose one in `config.env`:
+The GPU worker is the Linux machine that trains and speaks your voice, and also Kokoro's voices with `--remote`. Choose one in `config.env`:
 
 | Setting | The worker is |
 |---|---|
