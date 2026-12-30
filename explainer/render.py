@@ -47,10 +47,10 @@ def no_pictures(voiceovers, options, alone):
     return Failed("no_pictures", message, fix)
 
 
-def check_worker():
+def check_worker(doing="render"):
     why = NO_WORKER.get(worker_kind())
     if why:
-        fix = "set GPU_HOST in config.env, or render on this computer, without --remote"
+        fix = f"set GPU_HOST in config.env, or {doing} on this computer, without --remote"
         raise Failed("no_remote_worker", f"--remote can't be used, because {why}. Nothing was done.", fix)
 
 

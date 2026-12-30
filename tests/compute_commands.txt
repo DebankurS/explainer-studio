@@ -643,3 +643,102 @@ $ VK_DEVICE=a gpu VK_REFS=s 1 (in voice_kit) uv run python compare_voices.py 'a 
 == compare, with spaces [local-docker]
 $ [docker run here] 'own image'
 $ HOME=/tmp VK_DEVICE=a gpu VK_REFS=s 1 (in voice_kit) python compare_voices.py 'a duel' 'chatterbox:s 2' '$HOME;*'
+
+== scene [ssh ssh-docker]
+$ ssh gpu mkdir -p explainer-render/scene-TIME/.work/scene explainer-render/scene-TIME/output
+$ rsync -a 'REPO/pyproject.toml' 'REPO/uv.lock' 'REPO/README.md' gpu:explainer-render/scene-TIME/
+$ rsync -a --exclude __pycache__ 'REPO/explainer/' gpu:explainer-render/scene-TIME/explainer/
+$ rsync -a --exclude /node_modules --exclude /out --exclude /media --exclude /sheets --exclude /draft.mp4 --exclude /wrong-size.mp4 --exclude '/rendered-*' --exclude '/*.log' --exclude __pycache__ --exclude pending.json --exclude /timeline.json --exclude /chapters.json 'REPO/.work/scene/' gpu:explainer-render/scene-TIME/.work/scene/
+$ ssh gpu cat > explainer-render/scene-TIME/draw.sh
+  < a script that ends with: exit "$code"
+$ ssh gpu export PATH=$HOME/.local/bin:$PATH; cat > explainer-render/scene-TIME/worker_queue.py
+  < a script that ends with:     sys.exit(main())
+$ ssh -o ServerAliveInterval=15 -o ServerAliveCountMax=8 gpu export PATH=$HOME/.local/bin:$PATH; command -v python3 > /dev/null || { echo 'error: Python 3 is not installed on the worker' >&2; exit 1; }; python3 explainer-render/scene-TIME/worker_queue.py --lane cpu --what 'draft of scene' --folder explainer-render/scene-TIME bash -c 'bash explainer-render/scene-TIME/draw.sh explainer-render/scene-TIME scene '\''Scene'\'' '\''-ql'\'' '\''-r'\'' '\''480,854'\'''
+$ rsync -a gpu:explainer-render/scene-TIME/output/ 'REPO/work/made/'
+$ ssh gpu export PATH=$HOME/.local/bin:$PATH; rm -rf explainer-render/scene-TIME
+> draft of scene: on gpu in a fresh folder, explainer-render/scene-TIME (removed afterwards)
+stages: upload, download
++ work/made/
+
+== scene [local local-docker]
+> with COMPUTE=local the GPU worker is this computer; run the command without --remote
+exit code 1
+
+== remotion-draft [ssh ssh-docker]
+$ ssh gpu mkdir -p explainer-render/scene-TIME/.work/scene explainer-render/scene-TIME/output
+$ rsync -a 'REPO/pyproject.toml' 'REPO/uv.lock' 'REPO/README.md' gpu:explainer-render/scene-TIME/
+$ rsync -a --exclude __pycache__ 'REPO/explainer/' gpu:explainer-render/scene-TIME/explainer/
+$ rsync -a --exclude /node_modules --exclude /out --exclude /media --exclude /sheets --exclude /draft.mp4 --exclude /wrong-size.mp4 --exclude '/rendered-*' --exclude '/*.log' --exclude __pycache__ --exclude pending.json 'REPO/.work/scene/' gpu:explainer-render/scene-TIME/.work/scene/
+$ rsync -a 'REPO/package.json' 'REPO/tsconfig.json' gpu:explainer-render/scene-TIME/
+$ ssh gpu cat > explainer-render/scene-TIME/draw.sh
+  < a script that ends with: exit "$code"
+$ ssh gpu export PATH=$HOME/.local/bin:$PATH; cat > explainer-render/scene-TIME/worker_queue.py
+  < a script that ends with:     sys.exit(main())
+$ ssh -o ServerAliveInterval=15 -o ServerAliveCountMax=8 gpu export PATH=$HOME/.local/bin:$PATH; command -v python3 > /dev/null || { echo 'error: Python 3 is not installed on the worker' >&2; exit 1; }; python3 explainer-render/scene-TIME/worker_queue.py --lane cpu --what 'draft of scene' --folder explainer-render/scene-TIME bash -c 'bash explainer-render/scene-TIME/draw.sh explainer-render/scene-TIME scene '\''--props={"format":"vertical"}'\'' '\''--frames=1-2'\'''
+$ rsync -a gpu:explainer-render/scene-TIME/output/ 'REPO/work/made/'
+$ ssh gpu export PATH=$HOME/.local/bin:$PATH; rm -rf explainer-render/scene-TIME
+> draft of scene: on gpu in a fresh folder, explainer-render/scene-TIME (removed afterwards)
+stages: upload, download
++ work/made/
+
+== remotion-draft [local local-docker]
+> with COMPUTE=local the GPU worker is this computer; run the command without --remote
+exit code 1
+
+== scene, failing [ssh ssh-docker]
+sent before it stopped: 9
+> draft of scene: on gpu in a fresh folder, explainer-render/scene-TIME (removed afterwards)
+> warning: about to stop
+stages: upload, download
++ work/made/
+exit code 1
+
+== scene, failing [local local-docker]
+sent before it stopped: 0
+> with COMPUTE=local the GPU worker is this computer; run the command without --remote
+exit code 1
+
+== remotion-draft, failing [ssh ssh-docker]
+sent before it stopped: 10
+> draft of scene: on gpu in a fresh folder, explainer-render/scene-TIME (removed afterwards)
+> warning: about to stop
+stages: upload, download
++ work/made/
+exit code 1
+
+== remotion-draft, failing [local local-docker]
+sent before it stopped: 0
+> with COMPUTE=local the GPU worker is this computer; run the command without --remote
+exit code 1
+
+== scene, with settings [ssh ssh-docker]
+$ ssh gpu mkdir -p explainer-render/scene-TIME/.work/scene explainer-render/scene-TIME/output
+$ rsync -a 'REPO/pyproject.toml' 'REPO/uv.lock' 'REPO/README.md' gpu:explainer-render/scene-TIME/
+$ rsync -a --exclude __pycache__ 'REPO/explainer/' gpu:explainer-render/scene-TIME/explainer/
+$ rsync -a --exclude /node_modules --exclude /out --exclude /media --exclude /sheets --exclude /draft.mp4 --exclude /wrong-size.mp4 --exclude '/rendered-*' --exclude '/*.log' --exclude __pycache__ --exclude pending.json --exclude /timeline.json --exclude /chapters.json 'REPO/.work/scene/' gpu:explainer-render/scene-TIME/.work/scene/
+$ ssh gpu cat > explainer-render/scene-TIME/draw.sh
+  < a script that ends with: exit "$code"
+$ ssh gpu export PATH=$HOME/.local/bin:$PATH; cat > explainer-render/scene-TIME/worker_queue.py
+  < a script that ends with:     sys.exit(main())
+$ ssh -o ServerAliveInterval=15 -o ServerAliveCountMax=8 gpu export PATH=$HOME/.local/bin:$PATH; command -v python3 > /dev/null || { echo 'error: Python 3 is not installed on the worker' >&2; exit 1; }; python3 explainer-render/scene-TIME/worker_queue.py --lane cpu --what 'draft of scene' --folder explainer-render/scene-TIME bash -c 'export EXPLAINER_VOICE='\''kokoro:af_heart'\''; export EXPLAINER_PUBLISH_VOICE='\''chatterbox:s01'\''; export EXPLAINER_VIDEO_VOICE='\''it'\''\'\'''\''s'\''; export EXPLAINER_DRAFT_LINES='\''2-3'\''; export EXPLAINER_FINAL_RENDER='\''1'\''; bash explainer-render/scene-TIME/draw.sh explainer-render/scene-TIME scene '\''Scene'\'' '\''-ql'\'' '\''-r'\'' '\''480,854'\'''
+$ rsync -a gpu:explainer-render/scene-TIME/output/ 'REPO/work/made/'
+$ ssh gpu export PATH=$HOME/.local/bin:$PATH; rm -rf explainer-render/scene-TIME
+> draft of scene: on gpu in a fresh folder, explainer-render/scene-TIME (removed afterwards)
+stages: upload, download
++ work/made/
+
+== scene, with settings [local local-docker]
+> with COMPUTE=local the GPU worker is this computer; run the command without --remote
+exit code 1
+
+== scene, without a connection [ssh ssh-docker]
+sent before it stopped: 8
+> draft of scene: on gpu in a fresh folder, explainer-render/scene-TIME (removed afterwards)
+> warning: about to stop
+stages: upload
+exit code 255
+
+== scene, without a connection [local local-docker]
+sent before it stopped: 0
+> with COMPUTE=local the GPU worker is this computer; run the command without --remote
+exit code 1
