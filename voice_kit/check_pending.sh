@@ -4,8 +4,9 @@ set -euo pipefail
 PENDING="$(realpath "$1")"
 RAW="$(realpath "$2")"
 OUT="$(realpath -m "$3")"
-VK="$(cd "$(dirname "$0")" && pwd)"
-export PATH="$VK/whisper.cpp/build/bin:$HOME/.local/bin:$PATH"
+LANE="${4:-gpu}"
+VK="$(cd "${VOICE_KIT:-$(dirname "$0")}" && pwd)"
+export PATH="$VK/whisper.cpp/build/bin:$HOME/.local/bin:$PATH:/usr/lib/wsl/lib"
 export EXPLAINER_WHISPER_MODEL="$VK/models/ggml-large-v3-turbo.bin"
 export PYTHONUNBUFFERED=1
 exec 2>&1
@@ -18,6 +19,16 @@ run_py() {
     uv run python "$@"
   fi
 }
+
+gpu_has_room() {
+  nvidia-smi --query-gpu=memory.free --format=csv,noheader,nounits 2> /dev/null |
+    awk -v needed=3072 '$1 + 0 < needed { full = 1 } END { exit full || !NR }'
+}
+
+if [[ "$LANE" == cpu ]] && ! gpu_has_room; then
+  echo "Whisper checks these lines on the worker's CPU, which is slower, because its GPU may not have 3 GB of free memory"
+  export CUDA_VISIBLE_DEVICES=""
+fi
 
 rm -rf "$OUT"
 mkdir -p "$OUT"

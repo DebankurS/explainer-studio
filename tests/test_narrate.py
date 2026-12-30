@@ -60,6 +60,8 @@ for item in items:
     with open(said.parent / "spoken", "a") as f:
         f.write(f"{item['key']}|{retry_speed(item.get('speed', 1.0), attempt)}|{item.get('voice')}\\n")
     (said / item["key"]).write_text("Nothing like it." if wrong else item["text"])
+if os.environ.get("STOP") == "nothing, but the last line has no end":
+    print("goodbye", end="")
 """
 
 WHISPER = """
@@ -78,6 +80,8 @@ for flag, wav in zip(sys.argv, sys.argv[1:]):
         key = Path(wav).stem
         with open(state / "checked", "a") as f:
             f.write(key + "\\n")
+        with open(state / "gpus", "a") as f:
+            f.write(os.environ.get("CUDA_VISIBLE_DEVICES", "all") + "|")
         text = (state / "said" / key).read_text()
         words = text.split()
         pause = 200 if sf.info(wav).duration > 3 else 0
@@ -158,7 +162,11 @@ class Project:
         programs = {"uv": UV, "whisper-cli": WHISPER, "ssh": SSH, "rsync": RSYNC, "realpath": REALPATH, "uname": UNAME}
         for name, code in programs.items():
             program(folder / "bin" / name, code)
-        clean = {k: v for k, v in os.environ.items() if not k.startswith(("EXPLAINER_", "GPU_", "COMPUTE", "NARRATE_", "VK_", "KOKORO_"))}
+        clean = {
+            k: v
+            for k, v in os.environ.items()
+            if not k.startswith(("EXPLAINER_", "GPU_", "COMPUTE", "NARRATE_", "VK_", "KOKORO_", "CUDA_"))
+        }
         self.env = {
             **clean,
             "PATH": f"{folder / 'bin'}:{os.environ['PATH']}",
@@ -374,6 +382,14 @@ def test_a_gpu_narration_reports_its_stages(project):
     ]
 
 
+@pytest.mark.parametrize("project", ["ssh", "local"], indirect=True)
+def test_an_engine_whose_last_line_has_no_end_does_not_hide_that_it_is_done(project):
+    project.write("The first line.")
+    run = project.narrate(STOP="nothing, but the last line has no end")
+    assert run.returncode == 0, run.shown
+    assert project.finished() == ["The first line."]
+
+
 KOKORO = pytest.mark.parametrize("project", [""], indirect=True)
 
 
@@ -549,7 +565,7 @@ def test_a_worker_that_is_off_stops_only_when_new_audio_is_needed(project):
     write_clip(project.repo / "voice_kit", "s02", b"another sound")
     stopped = project.narrate(STOP="off")
     assert stopped.returncode == 1 and "1 line again: the reference clip s02 changed" in stopped.shown
-    assert "the GPU machine is off. Turn the machine on" in stopped.shown
+    assert "the GPU worker is off. Turn the machine on" in stopped.shown
     assert project.finished() == ["The first line."]
 
 
@@ -696,7 +712,7 @@ def test_fresh_makes_every_line_again_but_not_while_the_worker_is_off(project):
     project.write("The first line.", "The second line.")
     assert project.narrate().returncode == 0
     off = project.narrate("--fresh", STOP="off")
-    assert off.returncode == 1 and "the GPU machine is off" in off.shown
+    assert off.returncode == 1 and "the GPU worker is off" in off.shown
     assert project.finished() == ["The first line.", "The second line."]
     again = project.narrate("--fresh")
     assert again.returncode == 0 and len(spoken(project)) == 4, again.shown
@@ -949,3 +965,166 @@ def test_a_fresh_narration_that_stops_leaves_nothing_to_render(project):
     assert project.narrate().returncode == 0
     assert project.narrate("--fresh", STOP="wrong", NARRATE_RETRIES="0").returncode == 1
     assert finish(project, "render", "demo")["reason"] == "lines_missing" and project.voice.exists()
+
+
+ONLY_THERE = """
+import os, sys
+from pathlib import Path
+if not Path(__file__).resolve().is_relative_to(Path(os.environ["HOST"]).resolve()):
+    (Path(os.environ["STATE"]) / "started here").touch()
+    sys.exit("this must not run on this computer")
+"""
+NVIDIA_SMI = "import os, sys\nsys.exit(print(os.environ['FREE']) if 'FREE' in os.environ else 'no GPU')"
+
+
+@pytest.fixture
+def kokoro_there(tmp_path):
+    project = Project(tmp_path, "ssh")
+    project.env["EXPLAINER_VOICE"] = "kokoro:af_heart"
+    shutil.copy(ROOT / "voice_kit" / "run_pending.sh", project.repo / "voice_kit")
+    program(project.host / "voice_kit" / "run_pending.sh", "raise SystemExit('the older script of the worker ran')")
+    for root in (project.repo, project.host):
+        program(root / "voice_kit" / "engines" / "kokoro_gen.py", ONLY_THERE + GENERATE)
+        for name in ("kokoro-v1.0.onnx", "voices-v1.0.bin"):
+            path = root / "voice_kit" / "models" / "kokoro" / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(name.encode())
+    program(project.host / "voice_kit" / "whisper.cpp" / "build" / "bin" / "whisper-cli", WHISPER)
+    program(tmp_path / "bin" / "whisper-cli", ONLY_THERE)
+    program(tmp_path / "bin" / "nvidia-smi", NVIDIA_SMI)
+    return project
+
+
+def gpus(project):
+    return set((project.state / "gpus").read_text().split("|")[:-1])
+
+
+@pytest.mark.parametrize("command", [["narrate"], ["finish", "--keep"]], ids=["narrate", "finish"])
+def test_with_remote_kokoro_and_whisper_run_only_on_the_worker(kokoro_there, command):
+    project, (name, *options) = kokoro_there, command
+    project.write("The first line.", "The second line.")
+    run = project.explainer(name, "demo", "--remote", "--json", *options)
+    assert result_of(run)["ok"], run.stderr
+    assert project.finished() == ["The first line.", "The second line."] and len(list(project.voice.glob("*.words.json"))) == 2
+    assert not (project.state / "started here").exists() and left_on_the_worker(project) == []
+    timings = json.loads((project.voice.parent / "timings.jsonl").read_text().splitlines()[0])
+    assert (timings["engine"], timings["compute"]) == ("kokoro", "ssh")
+
+
+def test_with_remote_a_line_without_a_transcript_gets_estimated_word_times(kokoro_there):
+    project = kokoro_there
+    project.write("The first line.", "The second line.")
+    assert project.narrate("--remote").returncode == 0
+    first, second = sorted(project.wavs())
+    for key, names in ((first, ["words", "whisper"]), (second, ["words"])):
+        for name in names:
+            (project.voice / f"{key}.{name}.json").unlink()
+    run = project.narrate("--remote")
+    assert run.returncode == 0 and "1 line without word timings; Whisper doesn't run here with --remote" in run.shown, run.shown
+    assert [(project.voice / f"{key}.words.json").exists() for key in (first, second)] == [False, True]
+    assert not (project.state / "started here").exists()
+
+
+def test_redo_with_remote_stays_on_the_worker(kokoro_there):
+    project = kokoro_there
+    project.write("The first line.")
+    assert project.narrate("--remote").returncode == 0
+    run = project.explainer("redo", "demo", "first", "--remote")
+    assert run.returncode == 0 and len(spoken(project)) == 2, run.stderr
+    assert not (project.state / "started here").exists()
+
+
+def test_a_retry_on_an_older_worker_changes_the_speed(kokoro_there):
+    project = kokoro_there
+    project.write("This one is wrong.")
+    run = project.narrate("--remote", "--json")
+    assert [speed for _, speed, _ in spoken(project)] == ["1.0", "1.03", "0.97"], run.shown
+    assert result_of(run)["reason"] == "lines_failed" and result_of(run)["next"].endswith("explainer narrate demo --remote")
+    assert not (project.state / "started here").exists()
+
+
+def test_lines_made_on_the_worker_are_not_made_again_here_nor_the_other_way_round(kokoro_there, tmp_path):
+    project = kokoro_there
+    project.write("The first line.", "This one is flaky.")
+    assert project.narrate("--remote").returncode == 0
+    made, asked = len(spoken(project)), len(project.logged("asked"))
+    here = project.narrate()
+    assert here.returncode == 0 and "already done" in here.shown, here.shown
+    assert len(spoken(project)) == made and len(project.logged("asked")) == asked
+    shutil.copy(project.host / "voice_kit/whisper.cpp/build/bin/whisper-cli", tmp_path / "bin")
+    for root in (project.repo, project.host):
+        program(root / "voice_kit" / "engines" / "kokoro_gen.py", GENERATE)
+    project.write("The first line.", "This one is flaky.", "A line made here.")
+    assert project.narrate("--fresh").returncode == 0
+    made = len(spoken(project))
+    there = project.narrate("--remote")
+    assert there.returncode == 0 and "already done" in there.shown and len(spoken(project)) == made, there.shown
+
+
+@pytest.mark.parametrize(
+    ("free", "gpu"),
+    [("3072", "all"), ("3071", ""), ("[N/A]", ""), ("9000\n100", ""), (None, "")],
+    ids=["free", "full", "unknown", "one full", "none"],
+)
+def test_the_check_of_kokoro_uses_the_gpu_only_when_it_has_room(kokoro_there, free, gpu):
+    project = kokoro_there
+    project.write("The first line.")
+    run = project.narrate("--remote", **({"FREE": free} if free else {}))
+    assert run.returncode == 0, run.shown
+    assert gpus(project) == {gpu} and ("on the worker's CPU" in run.shown) == (not gpu)
+
+
+def test_the_check_of_a_gpu_voice_always_uses_the_gpu(kokoro_there):
+    project = kokoro_there
+    program(project.repo / "voice_kit" / "run_pending.sh", GENERATE)
+    project.write("The first line.")
+    run = project.narrate(EXPLAINER_VOICE="chatterbox:s02", FREE="100")
+    assert run.returncode == 0 and gpus(project) == {"all"}, run.shown
+
+
+def test_kokoro_on_the_worker_waits_for_renders_and_not_for_training(kokoro_there):
+    project = kokoro_there
+    project.write("The first line.")
+    before = {lane: lane_in_use(project, lane) for lane in ("gpu", "cpu")}
+    assert [job.stdout.readline() for job in before.values()] == ["QUEUE started\n"] * 2
+    before["cpu"].communicate()
+    run = project.narrate("--remote")
+    assert run.returncode == 0 and "waiting on the worker" not in run.shown, run.shown
+    before["gpu"].communicate()
+    render = lane_in_use(project, "cpu")
+    assert render.stdout.readline() == "QUEUE started\n"
+    with ThreadPoolExecutor() as pool:
+        narrating = pool.submit(project.narrate, "--remote", "--fresh")
+        time.sleep(5)
+        assert not narrating.done() and len(spoken(project)) == 1
+        render.communicate()
+    assert "waiting on the worker: 1 job ahead" in narrating.result().shown
+
+
+def test_with_remote_a_worker_that_is_off_reuses_finished_lines_and_never_falls_back(kokoro_there):
+    project = kokoro_there
+    project.write("The first line.")
+    assert project.narrate("--remote").returncode == 0
+    assert "already done" in project.narrate("--remote", STOP="off").shown
+    project.write("The first line.", "The second line.")
+    stopped = project.narrate("--remote", STOP="off")
+    assert stopped.returncode == 1 and "the GPU worker is off" in stopped.shown and "leave out --remote" in stopped.shown
+    assert len(spoken(project)) == 1 and not (project.state / "started here").exists()
+
+
+def test_finish_on_a_worker_that_only_renders_says_how_to_set_it_up(kokoro_there):
+    project = kokoro_there
+    shutil.rmtree(project.host / "voice_kit")
+    project.write("The first line.")
+    run = project.explainer("finish", "demo", "--remote", "--json")
+    result = result_of(run)
+    assert not result["ok"] and "isn't set up for narration" in result["message"] and "explainer setup --gpu" in result["message"]
+    assert not spoken(project) and (project.voice.parent / "script.md").exists()
+
+
+@pytest.mark.parametrize("compute", ["", "local", "kaggle"])
+def test_narrate_with_remote_needs_a_worker_over_ssh(kokoro_there, compute):
+    project = kokoro_there
+    project.write("The first line.")
+    assert result_of(project.narrate("--remote", "--json", COMPUTE=compute, GPU_HOST=""))["reason"] == "no_remote_worker"
+    assert not spoken(project)

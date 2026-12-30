@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 from explainer import app, narrate, worker
+from explainer.render import Options
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -12,22 +13,28 @@ ROOT = Path(__file__).resolve().parents[1]
 @pytest.mark.parametrize(
     ("argv", "wanted"),
     [
-        (["narrate", "topic"], ("narrate", "topic", False, False, False)),
-        (["narrate", "topic", "--publish", "--fresh"], ("narrate", "topic", True, True, False)),
+        (["narrate", "topic"], ("narrate", "topic", False, False, False, Options())),
+        (["narrate", "topic", "--publish", "--fresh"], ("narrate", "topic", True, True, False, Options())),
+        (["narrate", "topic", "--remote"], ("narrate", "topic", False, False, False, Options(remote=True))),
         (["narrate", "topic", "--names-only"], ("names_only", "topic")),
-        (["redo", "topic", "learning rate"], ("redo", "topic", "learning rate", False, False)),
+        (["redo", "topic", "learning rate"], ("redo", "topic", "learning rate", False, False, Options())),
+        (["redo", "topic", "learning rate", "--remote"], ("redo", "topic", "learning rate", False, False, Options(remote=True))),
     ],
 )
 def test_the_options(monkeypatch, capsys, argv, wanted):
     seen = []
     for name in ("narrate", "names_only", "redo"):
-        monkeypatch.setattr(narrate, name, lambda *args, name=name: seen.append((name, *args)) or app.Result(True, name, message="Done."))
+        monkeypatch.setattr(
+            narrate,
+            name,
+            lambda *args, name=name, **more: seen.append((name, *args, *more.values())) or app.Result(True, name, message="Done."),
+        )
     monkeypatch.setattr("explainer.video_commands.use_settings", lambda: None)
     assert app.main(argv) == 0
     assert seen == [wanted]
 
 
-@pytest.mark.parametrize("option", ["--publish", "--fresh"])
+@pytest.mark.parametrize("option", ["--publish", "--fresh", "--remote"])
 def test_checking_names_goes_with_no_other_option(capsys, option):
     assert app.main(["narrate", "topic", "--names-only", option]) == 2
 
