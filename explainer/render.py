@@ -2,7 +2,7 @@ import re
 import shutil
 import subprocess
 import tempfile
-from contextlib import suppress
+from contextlib import nullcontext, suppress
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -15,7 +15,7 @@ from explainer.result import TRY_AGAIN, Failed, Result, counted, stopped
 from explainer.script import build_track, script_lines
 from explainer.setup import find, how_to_install
 from explainer.timings import Stopwatch
-from explainer.video import open_video, remotion_project, remotion_tool, run_scene, run_tool
+from explainer.video import OnWorker, open_video, remotion_project, remotion_tool, run_scene, run_tool, saved_lines
 from explainer.voice import VOICE_MINE, line_paths, saved_voice
 from explainer.worker import KIT, compute, worker_kind
 
@@ -123,9 +123,13 @@ class Rendering:
         self.refuse_missing([line for line, path in zip(lines, paths) if not is_checked(path)])
         return build_track(self.work, folder, voice, fonts)
 
-    def on_worker(self, scene, watch):
+    def refuse_unspoken(self):
+        lines = saved_lines(self.video, self.work)
+        self.refuse_missing([line for line in lines if not is_checked(line_paths([line["text"]], line["voice"], self.work / "voice")[0])])
+
+    def on_worker(self, watch):
         env = {**watch.for_compute_sh(""), "RENDER_OUT": str(self.folder)}
-        code, _, last = compute("render", self.video, scene, self.fmt, self.options.quality, env=env)
+        code, _, last = compute("render", self.video, self.fmt, self.options.quality, env=env)
         if code:
             message = f"The GPU worker couldn't render {self.video}. The reason is above. Nothing was deleted."
             raise Failed("render_failed", message, TRY_AGAIN, [{"problem": last}])
@@ -135,28 +139,29 @@ class Rendering:
             message = f"{tool} couldn't render {self.video}. Its error is above. Nothing was deleted."
             raise Failed("render_failed", message, TRY_AGAIN)
 
-    def run_manim(self, *options):
+    def run_manim(self, worker):
         size = ["-r", self.sizes["size"], "--frame_rate", str(self.sizes["fps"])]
-        code, scene, lines = run_scene(self.video, self.work, [*options, *size], {FINAL_RENDER: "1", DRAFT_LINES: ""})
+        code, scene, lines = run_scene(self.video, self.work, size, {FINAL_RENDER: "1", DRAFT_LINES: ""}, worker)
         self.refuse_missing([line for line in lines or [] if not line["file"]])
         self.check_code(code, "Manim")
         return scene
 
     def render_manim(self, watch):
-        if self.options.remote:
-            return self.on_worker(self.run_manim("--dry_run", "--progress_bar", "none"), watch)
+        worker = OnWorker("render", "the same command without --remote", watch) if self.options.remote else None
+        if worker:
+            self.refuse_unspoken()
         media = self.work / "media/videos" / self.video / self.sizes["media"]
         for earlier in media.glob("*.mp4"):
             earlier.unlink()
-        with watch.stage("render"):
-            made = media / f"{self.run_manim()}.mp4"
+        with nullcontext() if worker else watch.stage("render"):
+            made = media / f"{self.run_manim(worker)}.mp4"
         if made.is_file():
             made.rename(self.mp4)
 
     def render_remotion(self, watch):
         self.track(self.work / "public", fonts=True)
         if self.options.remote:
-            return self.on_worker("", watch)
+            return self.on_worker(watch)
         entry, *project = remotion_project(self.work)
         looks = [f"--props={self.sizes['props']}", f"--scale={self.sizes['scale']}", "--log=error"]
         with watch.stage("render"):

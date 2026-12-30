@@ -18,7 +18,7 @@ from test_narrate import (  # noqa: F401
     voices,
     write_scene,
 )
-from test_remote_render import SSH_WITHOUT_SETTINGS, WORKER_UV, left, stages, tickets
+from test_remote_render import SSH_WITHOUT_SETTINGS, WORKER_UV, left, needs_manim, stages, tickets
 
 UV_WITH_MANIM = f"""
 import sys
@@ -112,6 +112,27 @@ def test_an_error_in_a_scene_on_the_worker_is_the_same_as_here(scene):
     here = scene.narrate("--json")
     assert result_of(there) == result_of(here) and result_of(there)["reason"] == "scene_failed"
     assert "a broken scene" in there.stderr and "a broken scene" in here.stderr
+
+
+@needs_manim
+def test_finish_with_remote_never_starts_manim_here(scene):
+    run = scene.explainer("finish", "demo", "--publish", "--remote", "--keep", "--json")
+    assert result_of(run)["ok"], run.stderr
+    assert (scene.repo / "output/demo.mp4").stat().st_size and set(voices(scene)) == {"bf_emma"}
+    timings = [json.loads(line) for line in (scene.work / "timings.jsonl").read_text().splitlines()]
+    assert [(entry["kind"], entry["status"], entry["compute"]) for entry in timings] == [("narrate", 0, "ssh"), ("render", 0, "ssh")]
+    assert not started_here(scene) and left(scene) == [] and left_on_the_worker(scene) == [] and tickets(scene) == []
+
+
+def test_lines_read_on_the_worker_are_saved_for_a_remote_render(scene, tmp_path):
+    program(tmp_path / "bin" / "ffprobe", "")
+    assert scene.narrate("--remote").returncode == 0
+    kept = json.loads((scene.work / "lines.json").read_text())["lines"]
+    assert [(line["index"], line["text"]) for line in kept] == [(1, "The first line."), (2, "The second line.")]
+    next(scene.voice.glob("*.check.json")).unlink()
+    run = scene.explainer("render", "demo", "--remote", "--json", STOP="off")
+    assert result_of(run)["reason"] == "lines_missing" and len(result_of(run)["problems"]) == 1, run.stderr
+    assert not started_here(scene)
 
 
 @pytest.mark.parametrize(

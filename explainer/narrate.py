@@ -4,6 +4,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import time
 from contextlib import nullcontext
 
 import soundfile as sf
@@ -19,7 +20,7 @@ from explainer.result import TRY_AGAIN, Failed, Result, counted, stopped
 from explainer.script import build_track, script_lines
 from explainer.setup import find
 from explainer.timings import Stopwatch
-from explainer.video import OnWorker, open_video, run_scene, unlisted_names
+from explainer.video import OnWorker, open_video, run_scene, save_lines, unlisted_names
 from explainer.voice import (
     LOCAL_ENGINES,
     PRONUNCIATIONS_FILE,
@@ -287,7 +288,7 @@ class Narration:
         return [str(folder / name) for name in ("voiceover.wav", "timeline.json", "subtitles.srt", "captions.json")]
 
     def run(self, phrase=None):
-        self.watch = Stopwatch()
+        self.watch, read_at = Stopwatch(), time.time()
         with nullcontext() if self.scene_there else self.watch.stage("collect"):
             lines = self.lines(self.here(phrase))
         self.numbers = {line["text"]: line["index"] for line in reversed(lines)}
@@ -309,6 +310,8 @@ class Narration:
         self.notes_are_current = True
         if self.voice and self.voice != saved_voice(self.work):
             save_voice(self.work, self.voice)
+        if self.style == "manim":
+            save_lines(self.work, lines, read_at)
         if self.fresh:
             for item in items:
                 discard_record(self.voice_dir / f"{item['key']}.wav")

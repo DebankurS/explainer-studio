@@ -125,7 +125,7 @@ If the machine is only set up for rendering, narrate here and then use `render -
 
 Each job uses a new folder in `~/explainer-render` there (`RENDER_DIR` in `config.env`), which is deleted afterwards.
 
-A remote draft needs no LaTeX, Node.js or Remotion packages on this computer. It ends up where a local draft would be, so `explainer sheet` finds it. `--live` always opens here.
+With `--remote`, a draft, a render or a narration needs no LaTeX, Node.js or Remotion packages on this computer. Without it, narrating a Manim video runs its scene here. A remote draft ends up where a local draft would be, so `explainer sheet` finds it. `--live` always opens here.
 
 With `--remote`, narrating a Manim video always needs the machine, even when no line is new, because the scene has to run to give its lines. If the machine is off, the command stops and shows the one that does the same here. `narrate --names-only` takes `--remote` too.
 
