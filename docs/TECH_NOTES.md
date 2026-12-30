@@ -365,9 +365,10 @@ A job with nothing ahead of it in its lane also waits while the worker is busy, 
 | Lane | Starts when | Otherwise |
 |---|---|---|
 | `gpu` | a card has enough free memory, from `nvidia-smi` | stops after 30 minutes, because it would probably run out of memory |
-| `cpu` | the 1-minute load is below the number of processor cores, and 4 GB of memory is available | starts anyway after 10 minutes, so that a machine that is always busy still works |
+| `cpu` | the 1-minute load is below the number of processor cores, and 8 GB of memory is available | starts anyway after 10 minutes, so that a machine that is always busy still works |
 
-- **What a job needs of the GPU** is in `GPU_GB` in `worker_queue.py`, and `compute.sh` names the entry with `--uses`: 3 GB for the Whisper check alone (also a narration with `VK_DEVICE=cpu`), 6 GB for Chatterbox, 8 GB for F5-TTS, 12 GB for training. The first two are measured (2.4 GB and 4.5 GB used), the others are careful guesses, and so are the 4 GB of memory.
+- **What a job needs of the GPU** is in `GPU_GB` in `worker_queue.py`, and `compute.sh` names the entry with `--uses`: 3 GB for the Whisper check alone (also a narration with `VK_DEVICE=cpu`), 6 GB for Chatterbox, 8 GB for F5-TTS, 12 GB for training. The first two are measured (2.4 GB and 4.5 GB used), the others are careful guesses.
+- **The 8 GB of memory are measured:** a Remotion render in 4K used 7.3 GB, one with Manim 1.7 GB.
 - **Small machines:** a job never waits for more than 80% of a card's memory, or half of the computer's. Otherwise it could wait for something that never comes.
 - **Several cards:** one with enough memory is enough, although the job may use another one.
 - **A value that can't be read never holds a job back:** no `nvidia-smi`, no card, no `/proc`, or no answer within 10 seconds.

@@ -55,7 +55,7 @@ class Worker:
             "gpu": gpu and "\n".join(f"{free}, {total}" for free, total in gpu),
             "proc/loadavg": load is not None and f"{load} 0.50 0.40 2/900 12345\n",
             "proc/meminfo": memory
-            and "MemTotal: {1} kB\nMemFree: 1 kB\nMemAvailable: {0} kB\n".format(*(size * 1024**2 for size in memory)),
+            and "MemTotal: {1} kB\nMemFree: 1 kB\nMemAvailable: {0} kB\n".format(*(int(size * 1024**2) for size in memory)),
         }
         for name, text in facts.items():
             if text:
@@ -405,6 +405,13 @@ def test_a_job_starts_when_a_card_has_the_memory_it_uses(worker, uses, gpu, star
     worker.is_busy(gpu=gpu)
     job = worker.start("true", lane="gpu", options=["--uses", uses, "--patience", "0"])
     assert (ended(job) == 0) == starts, job.said()
+
+
+@pytest.mark.parametrize(("memory", "waits"), [((8, 32), False), ((7.9, 32), True), ((4, 8), False), ((3.9, 8), True)])
+def test_a_job_waits_for_8_gb_of_memory_or_half_of_a_small_computer(worker, memory, waits):
+    worker.is_busy(memory=memory)
+    job = worker.start("true", options=["--patience", "0"])
+    assert ended(job) == 0 and ("not enough free memory" in job.said()) == waits, job.said()
 
 
 def test_the_queue_runs_on_the_python_of_an_older_worker():
