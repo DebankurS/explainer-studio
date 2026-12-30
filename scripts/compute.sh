@@ -341,7 +341,7 @@ worker_narrate() {
   run_in_turn "$lane" "narration of $(plain "$1")" "$job" "$container" "$(gpu_memory_for "$pending")" 2>&1 | show_narration "$NARRATION_LOG" | progress_bars || rc=$?
   if [[ $rc -ne 0 ]]; then
     if [[ -f "$NARRATION_LOG" ]]; then
-      echo "the narration engine failed (exit $rc); its last output:" >&2
+      echo "the narration on the worker failed (exit $rc); its last output:" >&2
       tail -n 20 "$NARRATION_LOG" >&2
     fi
     exit "$rc"

@@ -437,7 +437,7 @@ exit code 6
 sent before it stopped: 4
 > generating on gpu
 > warning: about to stop
-> the narration engine failed (exit 7); its last output:
+> the narration on the worker failed (exit 7); its last output:
 > warning: about to stop
 stages: transfer
 + voice_kit/generated/scene_raw/checked/
@@ -447,7 +447,7 @@ exit code 7
 sent before it stopped: 3
 > generating locally
 > warning: about to stop
-> the narration engine failed (exit 7); its last output:
+> the narration on the worker failed (exit 7); its last output:
 > warning: about to stop
 + voice_kit/generated/scene_raw/checked/
 exit code 7
@@ -456,7 +456,7 @@ exit code 7
 sent before it stopped: 6
 > generating locally
 > warning: about to stop
-> the narration engine failed (exit 7); its last output:
+> the narration on the worker failed (exit 7); its last output:
 > warning: about to stop
 + voice_kit/generated/scene_raw/checked/
 exit code 7
@@ -516,7 +516,7 @@ exit code 4
 sent before it stopped: 4
 > generating on gpu
 > warning: about to stop
-> the narration engine failed (exit 8); its last output:
+> the narration on the worker failed (exit 8); its last output:
 > warning: about to stop
 stages: transfer
 + voice_kit/generated/scene_raw/checked/
