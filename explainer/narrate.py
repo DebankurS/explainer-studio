@@ -50,10 +50,10 @@ def add_words(voice_dir, there=False):
     for wav, text in ready:
         ensure_words(wav, text, sf.info(str(wav)).duration)
     if ready:
-        print(f"word timings added for {len(ready)} lines")
+        print(f"word timings added for {counted(len(ready), 'line')}")
     if len(ready) < len(todo):
         why = "Whisper doesn't run here with --remote" if there else "whisper-cli or its model is missing (run: uv run explainer setup)"
-        print(f"{len(todo) - len(ready)} lines without word timings; {why}, so word times are estimated")
+        print(f"{counted(len(todo) - len(ready), 'line')} without word timings; {why}, so word times are estimated")
 
 
 def level(voice_dir):

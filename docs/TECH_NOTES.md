@@ -315,7 +315,7 @@ The recorder writes the raw sound to disk while you speak, so a crash still leav
 
 ### Voice engines
 
-- **Kokoro** runs on this computer. Each process uses exactly 2 threads, because its output depends on the number of threads; only the number of processes adapts to the computer, so that speed changes and sound doesn't. `KOKORO_JOBS` sets that number. Different processors can still give slightly different audio.
+- **Kokoro** runs on this computer, or on the GPU worker's CPU with `--remote`. Each process uses exactly 2 threads, because its output depends on the number of threads; only the number of processes adapts to the computer, so that speed changes and sound doesn't. `KOKORO_JOBS` sets that number on this computer; the worker chooses its own. Different processors can still give slightly different audio.
 - **F5** often starts a line with the end of its reference. The first three words of the line are looked for among the first 12 heard words, and if they start later with a similarity of at least 0.8, everything before them is cut. Silence added to a reference doesn't help, because F5 strips it.
 - **Chatterbox** prepares a reference once and keeps it until a line needs another. Its inaudible watermark needs `pkg_resources`, hence `setuptools<81`.
 

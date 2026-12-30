@@ -35,7 +35,7 @@ def log(line):
 
 def fail_if_asked():
     part, _, code = os.environ.get("FAIL", "").partition("=")
-    if part and part in " ".join([name, *args]):
+    if name != "rsync" and part and part in " ".join([name, *args]):
         print("warning: about to stop", flush=True)
         sys.exit(int(code))
 

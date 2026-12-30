@@ -481,9 +481,12 @@ sent before it stopped: 2
 exit code 6
 
 == narrate, failing [ssh ssh-docker]
-sent before it stopped: 3
+sent before it stopped: 5
 > generating on gpu
 > warning: about to stop
+> the narration engine failed (exit 7); its last output:
+> warning: about to stop
+stages: transfer
 + voice_kit/generated/scene_raw/checked/
 exit code 7
 
@@ -557,9 +560,12 @@ sent before it stopped: 1
 exit code 4
 
 == narrate, failing in the check [ssh ssh-docker]
-sent before it stopped: 3
+sent before it stopped: 5
 > generating on gpu
 > warning: about to stop
+> the narration engine failed (exit 8); its last output:
+> warning: about to stop
+stages: transfer
 + voice_kit/generated/scene_raw/checked/
 exit code 8
 

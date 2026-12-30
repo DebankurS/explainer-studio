@@ -1011,6 +1011,20 @@ def test_with_remote_kokoro_and_whisper_run_only_on_the_worker(kokoro_there, com
     assert (timings["engine"], timings["compute"]) == ("kokoro", "ssh")
 
 
+def test_with_remote_a_line_without_a_transcript_gets_estimated_word_times(kokoro_there):
+    project = kokoro_there
+    project.write("The first line.", "The second line.")
+    assert project.narrate("--remote").returncode == 0
+    first, second = sorted(project.wavs())
+    for key, names in ((first, ["words", "whisper"]), (second, ["words"])):
+        for name in names:
+            (project.voice / f"{key}.{name}.json").unlink()
+    run = project.narrate("--remote")
+    assert run.returncode == 0 and "1 line without word timings; Whisper doesn't run here with --remote" in run.shown, run.shown
+    assert [(project.voice / f"{key}.words.json").exists() for key in (first, second)] == [False, True]
+    assert not (project.state / "started here").exists()
+
+
 def test_redo_with_remote_stays_on_the_worker(kokoro_there):
     project = kokoro_there
     project.write("The first line.")
