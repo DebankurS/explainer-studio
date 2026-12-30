@@ -71,7 +71,8 @@ What someone changing the code needs and can't see in the code itself: file form
 One run does these steps in order: collect the lines, check the voice and the names, compare with [what made the finished lines](#what-made-a-line), save the publish voice, generate, check, level, time the words, build the track. A run that can't start saves nothing.
 
 - **Lines** are a script's paragraphs, or the `vo()` calls of one Manim dry run in the video's own shape. The scene writes its lines, each with its voice, to the file named in `EXPLAINER_LINES_REPORT`.
-- **Each batch starts in an empty folder,** `voice_kit/generated/<n>_raw/`, here and on the GPU worker, so audio of an earlier batch is never used by accident. Only lines that pass the check move into `voice/`.
+- **Each batch starts in an empty folder,** `voice_kit/generated/<n>_raw/`, so audio of an earlier batch is never used by accident. Only lines that pass the check move into `voice/`.
+- **On a GPU worker, each try has a folder of its own,** `generated/<n>-<time>-<random>/`, because two computers can narrate videos with the same name at once. One call generates and checks it, and only checked audio is copied back. The folder is deleted afterwards, also after a failure or Ctrl+C, once what still runs in it has been stopped.
 - **The publish voice** is read from `video.json` in every later step, so a change to `config.env` doesn't switch the voice of a video. A scene that sets `VOICE` keeps that voice; if the video has a publish voice, narration then stops, because the video would mix voices or miss the licence that the publish voice was chosen for.
 - **`--fresh`** drops the check records only once the GPU worker has answered, and old audio stays until a new take has passed. `redo` puts the take numbers back if the run can't start.
 - **Narration never writes to `output/`.** Rendering does.

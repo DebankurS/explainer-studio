@@ -1,17 +1,9 @@
 import os
 import signal
 import subprocess
-import time
 
 import pytest
-from test_narrate import Project, program, pytestmark  # noqa: F401
-
-SSH = """
-import os, subprocess, sys
-host = os.environ["HOST"]
-job = subprocess.Popen(["bash", "-c", sys.argv[-1]], cwd=host, env={**os.environ, "HOME": host}, start_new_session=True)
-sys.exit(job.wait())
-"""
+from test_narrate import SSH_WITH_A_SESSION, Project, alive, program, pytestmark, until  # noqa: F401
 
 NPX = """
 import os, sys, time
@@ -26,7 +18,7 @@ Path(next(word for word in sys.argv if word.endswith(".mp4"))).write_bytes(b"fro
 @pytest.fixture
 def project(tmp_path):
     project = Project(tmp_path, "ssh")
-    for name, code in {"ssh": SSH, "npx": NPX, "npm": ""}.items():
+    for name, code in {"ssh": SSH_WITH_A_SESSION, "npx": NPX, "npm": ""}.items():
         program(tmp_path / "bin" / name, code)
     for name in ("pyproject.toml", "uv.lock", "README.md", "package.json", "tsconfig.json"):
         (project.repo / name).touch()
@@ -46,18 +38,6 @@ def start(project, out, **env):
         stdin=subprocess.DEVNULL,
         start_new_session=True,
     )
-
-
-def alive(pid):
-    state = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True).stdout.strip()
-    return bool(state) and not state.startswith("Z")
-
-
-def until(condition):
-    end = time.monotonic() + 20
-    while not condition() and time.monotonic() < end:
-        time.sleep(0.1)
-    return condition()
 
 
 def test_a_remote_result_goes_only_where_it_is_asked_for(project, tmp_path):

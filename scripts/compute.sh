@@ -10,9 +10,9 @@ usage() {
 usage: scripts/compute.sh <verb> [args]
   info                                 the backend in use (COMPUTE in config.env)
   setup                                install or update the engines where jobs run
-  run-pending <pending.json> <out_dir> generate narration lines with a GPU engine
+  narrate <video> <pending.json> <out_dir>
+                                       generate narration lines with a GPU engine, then trim, time and verify them with Whisper there
   made-by <pending.json>               print what the voices of those lines are made of there, as JSON
-  check <pending.json> <raw_dir> <out_dir>  trim, time and verify generated lines with Whisper on the host
   train <version> [epochs]             start fine-tuning in the background
   status <version>                     GPU usage, latest update, saved checkpoints
   versions                             trained versions, the newest first
@@ -101,17 +101,25 @@ run python device.py
 SETUP
 }
 
-run_engine() {
-  local log rc=0
-  log="$(mktemp)"
-  "$@" 2>&1 | tee "$log" | { grep --line-buffered -aE "^PROGRESS|Error|error:|warning:" || true; } | progress_bars || rc=$?
-  if [[ $rc -ne 0 ]]; then
-    echo "the narration engine failed (exit $rc); its last output:" >&2
-    tail -n 20 "$log" >&2
-    rm -f "$log"
-    exit "$rc"
-  fi
-  rm -f "$log"
+GENERATED="NARRATION GENERATED"
+
+show_narration() {
+  local log="$1" line generating=yes worth_showing='^PROGRESS|Error|error:|warning:' LC_ALL=C t
+  t=$(now)
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    if [[ -z "$generating" ]]; then
+      printf '%s\n' "$line"
+    elif [[ "$line" == "$GENERATED" ]]; then
+      generating=""
+      rm -f "$log"
+      stage_done generate "$t" "${TIMINGS_LINES:-}"
+      t=$(now)
+    else
+      printf '%s\n' "$line" >> "$log"
+      if [[ "$line" =~ $worth_showing ]]; then printf '%s\n' "$line"; fi
+    fi
+  done
+  [[ -n "$generating" ]] || stage_done check "$t" "${TIMINGS_LINES:-}"
 }
 
 setup_worker_script() {
@@ -206,84 +214,62 @@ worker_setup() {
   fi
 }
 
-send_batch() {
-  local pending="$1" name t folder="$WORKER_DIR/generated"
-  name="$(basename "$2")"
-  in_docker && folder=generated
-  BATCH="$folder/$(as_words "$name.pending.json")"
-  RAW="$folder/$(as_words "$name")"
-  if over_ssh; then
-    t=$(now)
-    rsync -a "$pending" "$GPU_HOST:$GPU_DIR/generated/$name.pending.json"
-    stage_done transfer "$t"
-  elif in_docker; then
-    cp "$pending" "$VK/generated/$name.pending.json"
-  else
-    BATCH="$(as_words "$pending")"
-    RAW="$(as_words "$2")"
-  fi
+attempt_name() {
+  echo "${1//[^A-Za-z0-9_.-]/_}-$(date +%Y%m%d-%H%M%S)-$(od -An -N4 -tx1 /dev/urandom | tr -d ' \n')"
 }
 
-run_batch_script() {
-  local before="$1" script="$2"
+narration_job() {
+  local files="$1" scripts="$2"
+  echo "$scripts/run_pending.sh $files/pending.json $files/raw && echo $GENERATED && $scripts/check_pending.sh $files/pending.json $files/raw $files/checked"
+}
+
+clean_up_narration() {
+  local folder="$WORKER_DIR/generated/$ATTEMPT" stop=""
   if in_docker; then
-    in_worker_folder "$before$(docker_run) ./$script"
-  else
-    on_worker "$before$WORKER_DIR/$script"
+    stop="docker kill explainer_$ATTEMPT > /dev/null 2>&1; "
+  elif over_ssh; then
+    stop="if [ -s $folder/group ]; then g=\$(cat $folder/group); kill -- -\$g; for i in \$(seq 50); do kill -0 -- -\$g || break; sleep 0.1; done; fi 2> /dev/null; "
   fi
+  rm -f "$NARRATION_LOG"
+  on_worker "${stop}rm -rf $folder" || true
 }
 
-writes_directly_to() {
-  ! over_ssh && { ! in_docker || [[ "$(realpath -m "$1")" == "$(realpath -m "$VK/generated/$(basename "$1")")" ]]; }
-}
-
-move_results() {
-  mkdir -p "$2"
-  cp -a "$1/." "$2"/
-  rm -rf "$1"
-}
-
-worker_run_pending() {
-  local out="$2" name clear="" t
-  name="$(basename "$out")"
+worker_narrate() {
+  local pending="$2" out="$3" folder job rc=0 t
   if over_ssh; then echo "generating on $GPU_HOST"; else echo "generating locally"; fi
   mkdir -p "$out"
-  send_batch "$1" "$out"
-  writes_directly_to "$out" || clear="rm -rf $RAW && "
+  ATTEMPT="$(attempt_name "$1")"
+  NARRATION_LOG="$(mktemp)"
+  folder="$WORKER_DIR/generated/$ATTEMPT"
+  trap clean_up_narration EXIT
   t=$(now)
-  run_engine run_batch_script "$clear" "run_pending.sh $BATCH $RAW"
-  stage_done generate "$t" "${TIMINGS_LINES:-}"
+  on_worker "mkdir $folder && cat > $folder/pending.json" < "$pending"
+  if over_ssh; then stage_done transfer "$t"; fi
+  if in_docker; then
+    job="cd $WORKER_DIR && $(docker_run --name "explainer_$ATTEMPT") bash -c '$(narration_job "generated/$ATTEMPT" .)'"
+  else
+    job="$(narration_job "$folder" "$WORKER_DIR")"
+    if over_ssh; then job="ps -o pgid= \$\$ | tr -d ' ' > $folder/group; { $job; }; code=\$?; rm -f $folder/group; exit \$code"; fi
+  fi
+  on_worker "$job" 2>&1 | show_narration "$NARRATION_LOG" | progress_bars || rc=$?
+  if [[ $rc -ne 0 ]]; then
+    if [[ -f "$NARRATION_LOG" ]]; then
+      echo "the narration engine failed (exit $rc); its last output:" >&2
+      tail -n 20 "$NARRATION_LOG" >&2
+    fi
+    exit "$rc"
+  fi
   if over_ssh; then
     t=$(now)
-    rsync -a "$GPU_HOST:$GPU_DIR/generated/$name/" "$out/"
+    rsync -a "$GPU_HOST:$folder/checked/" "$out/"
     stage_done transfer "$t"
-  elif in_docker; then
-    rm -f "$VK/generated/$name.pending.json"
-    writes_directly_to "$out" || move_results "$VK/generated/$name" "$out"
+  else
+    cp -a "$VK/generated/$ATTEMPT/checked/." "$out"/
   fi
 }
 
 worker_made_by() {
   on_worker "cd $WORKER_DIR || exit 3; [ -f made_by.py ] || exit 3; $(python_on_worker -i) made_by.py" -o ConnectTimeout=10 < "$1"
-}
-
-worker_check() {
-  local raw="$2" out="$3" name t
-  name="$(basename "$raw")"
-  send_batch "$1" "$raw"
-  t=$(now)
-  run_batch_script "" "check_pending.sh $BATCH $RAW ${RAW}_checked" | progress_bars
-  stage_done check "$t" "${TIMINGS_LINES:-}"
-  if over_ssh; then
-    t=$(now)
-    rsync -a "$GPU_HOST:$GPU_DIR/generated/${name}_checked/" "$out/"
-    ssh "$GPU_HOST" "rm -rf $GPU_DIR/generated/${name} $GPU_DIR/generated/${name}_checked $GPU_DIR/generated/${name}.pending.json"
-    stage_done transfer "$t"
-  elif in_docker; then
-    move_results "$VK/generated/${name}_checked" "$out"
-  else
-    move_results "${raw}_checked" "$out"
-  fi
 }
 
 worker_train() {
@@ -561,13 +547,9 @@ kaggle_compare() {
   exit 1
 }
 
-kaggle_run_pending() {
+kaggle_narrate() {
   echo "COMPUTE=kaggle is for training only (Kaggle bans server farming); use kokoro locally or set GPU_HOST for narration" >&2
   exit 1
-}
-
-kaggle_check() {
-  kaggle_run_pending
 }
 
 kaggle_render() {
@@ -615,7 +597,7 @@ esac
 if ! declare -F "$FN" > /dev/null; then
   if [[ "$COMPUTE" == none ]]; then
     hint=""
-    [[ "$VERB" == run-pending ]] && hint=" (for narration without one, use EXPLAINER_VOICE=kokoro:af_heart)"
+    [[ "$VERB" == narrate ]] && hint=" (for narration without one, use EXPLAINER_VOICE=kokoro:af_heart)"
     echo "no compute backend for '$VERB': set GPU_HOST in config.env$hint" >&2
   else
     usage

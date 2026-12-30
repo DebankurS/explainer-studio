@@ -191,9 +191,7 @@ class Narration:
         self.staged.mkdir(parents=True)
         if self.engine not in LOCAL_ENGINES:
             print(f"{counted(count, 'line')} to generate with {self.engine}", flush=True)
-            env = self.watch.for_compute_sh(count)
-            gpu_step("run-pending", self.pending, self.raw, env=env)
-            return failed_keys(gpu_step("check", self.pending, self.raw, self.staged, env=env))
+            return failed_keys(gpu_step("narrate", self.video, self.pending, self.staged, env=self.watch.for_compute_sh(count)))
         print(f"{counted(count, 'line')} to generate on this computer with Kokoro", flush=True)
         with self.watch.stage("generate", count):
             local_step("engines/kokoro_gen.py", self.pending, self.raw, self.watch.attempt)

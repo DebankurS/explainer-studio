@@ -69,11 +69,11 @@ def container():
     os.execvpe(command[0], command, {**kept, **settings})
 
 
-if name == "docker":
+if name == "docker" and args[0] == "run":
     container()
 if name == "ssh":
     log(shlex.join(["ssh", *args[:-1]]) + " " + args[-1])
-elif name == "rsync" or name == "nvidia-smi" or name == "bash":
+elif name in ("rsync", "nvidia-smi", "bash", "docker"):
     log(shlex.join([name, *args]))
 else:
     settings = [f"{key}={value}" for key, value in sorted(os.environ.items()) if key.startswith("VK_") or (key, value) == ("HOME", "/tmp")]
@@ -95,14 +95,12 @@ if "format-args" in args:
 SSH = {"COMPUTE": "ssh", "GPU_HOST": "gpu"}
 DOCKER = {"GPU_RUNTIME": "docker"}
 WORKERS = {"ssh": SSH, "ssh-docker": {**SSH, **DOCKER}, "local": {"COMPUTE": "local"}, "local-docker": {"COMPUTE": "local", **DOCKER}}
-BATCH, RAW = "{root}/work/batch.json", "{root}/voice_kit/generated/raw"
+BATCH, CHECKED = "{root}/work/batch.json", "{root}/voice_kit/generated/scene_raw/checked"
 STEPS = {
     "info": ["info"],
     "setup": ["setup"],
-    "run-pending": ["run-pending", BATCH, RAW],
-    "run-pending into another folder": ["run-pending", BATCH, "{root}/work/raw"],
+    "narrate": ["narrate", "scene", BATCH, CHECKED],
     "made-by": ["made-by", BATCH],
-    "check": ["check", BATCH, RAW, f"{RAW}/checked"],
     "train": ["train", "v2"],
     "status": ["status", "v2"],
     "versions": ["versions"],
@@ -112,12 +110,11 @@ STEPS = {
     "render": ["render", "scene", "Scene", "vertical", "1080"],
 }
 SETTINGS = {"VK_DEVICE": "cuda", "VK_REFS": "s01", "GPU_DIR": "~/kit", "GPU_IMAGE": "own:1"}
-WITH_SETTINGS = ("info", "setup", "run-pending", "made-by", "check", "train", "eval", "compare")
+WITH_SETTINGS = ("info", "setup", "narrate", "made-by", "train", "eval", "compare")
 FAILURES = {
     "setup": "bash -s=6",
-    "run-pending": "run_pending.sh=7",
+    "narrate": "run_pending.sh=7",
     "made-by": "made_by.py=3",
-    "check": "check_pending.sh=8",
     "train": "train.sh=9",
     "status": "nvidia-smi=9",
     "eval": "export_trained.py=5",
@@ -127,15 +124,13 @@ CASES = {
     **{step: (step, {}) for step in STEPS},
     **{f"{step}, with settings": (step, SETTINGS) for step in WITH_SETTINGS},
     **{f"{step}, failing": (step, {"FAIL": failure}) for step, failure in FAILURES.items()},
+    "narrate, failing in the check": ("narrate", {"FAIL": "check_pending.sh=8"}),
     "setup, without a GPU": ("setup", {"FAIL": "nvidia-smi=9"}),
     "train, for 100 epochs": ("train", {}),
 }
-SPACED_RAW = "{root}/voice_kit/generated/two words"
 SPACED = {
     "setup": ["setup"],
-    "run-pending": ["run-pending", BATCH, SPACED_RAW],
-    "run-pending into another folder": ["run-pending", BATCH, "{root}/work/two words"],
-    "check": ["check", BATCH, SPACED_RAW, f"{SPACED_RAW}/checked"],
+    "narrate": ["narrate", "two words", BATCH, "{root}/voice_kit/generated/two words_raw/checked"],
     "train": ["train", "v 2", "1 0"],
     "status": ["status", "v 2"],
     "eval": ["eval", "v 2", "1 0", "it's"],
@@ -252,6 +247,7 @@ def run(folder, worker, case):
 
 
 def shortened(text):
+    text = re.sub(r"\d{8}-\d{6}-[0-9a-f]{8}\b", "TIME-RANDOM", text)
     text = re.sub(r"\d{8}-\d{6}-\d+", "TIME", text)
     text = re.sub(r"^\$ rsync -a 'REPO/voice_kit/narrate.py'.*", without_scripts, text, flags=re.M)
     for long, short in SHORT.items():
@@ -284,7 +280,8 @@ def test_every_step_sends_the_recorded_commands(tmp_path, worker, case):
     recorded, lines = reference(), run(tmp_path.resolve(), worker, case)
     if "FAIL" in CASES[case][1]:
         sent = commands(lines)
-        assert sent == commands(recorded[worker, CASES[case][0]])[: len(sent)]
+        without_a_failure = iter(commands(recorded[worker, CASES[case][0]]))
+        assert all(line in without_a_failure for line in sent)
         lines = [f"sent before it stopped: {sum(line.startswith('$') for line in sent)}", *(line for line in lines if line not in sent)]
     assert lines == recorded[worker, case]
 

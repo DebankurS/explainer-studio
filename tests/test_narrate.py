@@ -4,6 +4,8 @@ import shutil
 import signal
 import subprocess
 import sys
+import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -31,16 +33,22 @@ os.execv(sys.executable, [sys.executable, *args])
 """
 
 GENERATE = """
-import json, os, sys
+import json, os, sys, time
 from pathlib import Path
 import numpy as np
 import soundfile as sf
 sys.path.insert(0, os.environ["ENGINES"])
 from kokoro_gen import retry_speed
+
 attempt = int((sys.argv + ["0"])[3])
 items, out, said = json.loads(Path(sys.argv[1]).read_text()), Path(sys.argv[2]), Path(os.environ["STATE"]) / "said"
 out.mkdir(parents=True, exist_ok=True)
 said.mkdir(exist_ok=True)
+if os.environ.get("STOP") == "hang":
+    (said.parent / "hanging").write_text(str(os.getpid()))
+    time.sleep(60)
+if os.environ.get("STOP") == "broken":
+    sys.exit("the model didn't load")
 if os.environ.get("STOP") == "retake" and any("seed" in item for item in items):
     sys.exit("the GPU went away")
 for item in items:
@@ -52,15 +60,23 @@ for item in items:
     with open(said.parent / "spoken", "a") as f:
         f.write(f"{item['key']}|{retry_speed(item.get('speed', 1.0), attempt)}|{item.get('voice')}\\n")
     (said / item["key"]).write_text("Nothing like it." if wrong else item["text"])
+if os.environ.get("MEET"):
+    (said.parent / "made").touch()
+    end = time.monotonic() + 20
+    while not (Path(os.environ["MEET"]) / "made").exists() and time.monotonic() < end:
+        time.sleep(0.05)
 """
 
 WHISPER = """
-import json, os, signal, sys
+import json, os, signal, sys, time
 from pathlib import Path
 import soundfile as sf
 state = Path(os.environ["STATE"])
 if os.environ.get("STOP") == "check":
     os.killpg(0, signal.SIGKILL)
+if os.environ.get("STOP") == "hang in the check":
+    (state / "hanging").write_text(str(os.getpid()))
+    time.sleep(60)
 for flag, wav in zip(sys.argv, sys.argv[1:]):
     if flag == "-f":
         key = Path(wav).stem
@@ -84,11 +100,18 @@ os.chdir(host)
 os.execvpe("bash", ["bash", "-c", sys.argv[-1]], {**os.environ, "HOME": host})
 """
 
+SSH_WITH_A_SESSION = """
+import os, subprocess, sys
+host = os.environ["HOST"]
+job = subprocess.Popen(["bash", "-c", sys.argv[-1]], cwd=host, env={**os.environ, "HOME": host}, start_new_session=True)
+sys.exit(job.wait())
+"""
+
 RSYNC = """
 import os, signal, subprocess, sys
 args = [os.path.join(os.environ["HOST"], a.removeprefix("gpu:")) if a.startswith("gpu:") else a for a in sys.argv[1:]]
 code = subprocess.run([os.environ["RSYNC"], *args]).returncode
-if os.environ.get("STOP") == "copied" and any("_checked/" in a for a in args):
+if os.environ.get("STOP") == "copied" and any(a.endswith("/checked/") for a in args[:-1]):
     os.killpg(0, signal.SIGKILL)
 sys.exit(code)
 """
@@ -126,7 +149,7 @@ class Project:
     def __init__(self, folder, compute):
         self.repo, self.state, self.host = folder / "repo", folder / "state", folder / "host"
         self.voice = self.repo / ".work" / "demo" / "voice"
-        self.state.mkdir()
+        self.state.mkdir(parents=True)
         (self.state / "model").touch()
         for name in ("scripts", "explainer"):
             shutil.copytree(ROOT / name, self.repo / name, ignore=shutil.ignore_patterns("review", "__pycache__"))
@@ -250,6 +273,80 @@ def test_failed_takes_never_reach_voice(project):
     assert project.finished() == ["The first line.", "This one is flaky."]
     assert len(project.failed_keys()) == 3
     assert not project.failed_keys() & {*project.logged("seen"), *project.wavs()}
+
+
+def left_on_the_worker(project):
+    root = project.host if project.env["COMPUTE"] == "ssh" else project.repo
+    return [path.name for path in (root / "voice_kit/generated").iterdir() if path.name != "hashes.json"]
+
+
+def alive(pid):
+    state = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True).stdout.strip()
+    return bool(state) and not state.startswith("Z")
+
+
+def until(condition):
+    end = time.monotonic() + 20
+    while not condition() and time.monotonic() < end:
+        time.sleep(0.1)
+    return condition()
+
+
+def test_two_narrations_of_the_same_video_name_at_once_each_get_their_own_audio(tmp_path):
+    first, second = (Project(folder, "ssh") for folder in (tmp_path / "first", tmp_path / "second"))
+    second.env["HOST"] = first.env["HOST"]
+    first.write("A line of the first computer.")
+    second.write("A line of the second computer.")
+    with ThreadPoolExecutor() as pool:
+        runs = [pool.submit(one.narrate, MEET=str(other.state)) for one, other in ((first, second), (second, first))]
+    for run in runs:
+        assert run.result().returncode == 0, run.result().shown
+    assert first.finished() == ["A line of the first computer."] and len(first.wavs()) == 1
+    assert second.finished() == ["A line of the second computer."] and len(second.wavs()) == 1
+    assert left_on_the_worker(first) == []
+
+
+@pytest.mark.parametrize("project", ["ssh", "local"], indirect=True)
+@pytest.mark.parametrize("env", [{}, {"STOP": "wrong", "NARRATE_RETRIES": "0"}, {"STOP": "broken"}], ids=["success", "wrong", "failure"])
+def test_nothing_is_left_on_the_worker(project, env):
+    project.write("The first line.")
+    run = project.narrate(**env)
+    assert run.returncode == (1 if env else 0), run.shown
+    assert left_on_the_worker(project) == []
+
+
+@pytest.mark.parametrize("project", ["ssh", "local"], indirect=True)
+@pytest.mark.parametrize("step", ["hang", "hang in the check"])
+def test_ctrl_c_stops_the_narration_on_the_worker_and_leaves_nothing_there(project, tmp_path, step):
+    program(tmp_path / "bin" / "ssh", SSH_WITH_A_SESSION)
+    project.write("The first line.")
+    run = subprocess.Popen(
+        [sys.executable, "-m", "explainer.app", "narrate", "demo"],
+        cwd=project.repo,
+        env={**project.env, "STOP": step},
+        stdin=subprocess.DEVNULL,
+        start_new_session=True,
+    )
+    hanging = project.state / "hanging"
+    assert until(lambda: hanging.exists() and hanging.read_text())
+    os.killpg(run.pid, signal.SIGINT)
+    assert run.wait(timeout=30) != 0
+    assert until(lambda: not alive(hanging.read_text()))
+    assert left_on_the_worker(project) == []
+
+
+@pytest.mark.parametrize("project", ["ssh"], indirect=True)
+def test_a_gpu_narration_reports_its_stages(project):
+    project.write("The first line.")
+    assert project.narrate().returncode == 0
+    [run] = [json.loads(line) for line in (project.voice.parent / "timings.jsonl").read_text().splitlines()]
+    stages = [(stage["stage"], stage.get("lines")) for stage in run["stages"]]
+    assert [s for s in stages if s[0] in ("generate", "check", "transfer")] == [
+        ("transfer", None),
+        ("generate", 1),
+        ("check", 1),
+        ("transfer", None),
+    ]
 
 
 KOKORO = pytest.mark.parametrize("project", [""], indirect=True)
