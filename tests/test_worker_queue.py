@@ -152,6 +152,7 @@ def test_a_second_job_waits_and_says_for_what(worker):
 def test_the_time_a_job_has_run_is_shown(worker):
     worker.running()
     [ticket] = worker.tickets()
+    assert until(lambda: '"group"' in ticket.read_text())
     ticket.write_text(json.dumps({**json.loads(ticket.read_text()), "started": time.time() - 200}))
     assert "running for 3 min" in worker.waiting("true").said()
 
