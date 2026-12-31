@@ -478,6 +478,24 @@ def test_no_answer_in_time_is_a_failed_review_with_its_cost(run, claude, monkeyp
     assert (step["output"], step["error"], len(step["requests"])) == (None, "no answer in 1800 seconds", 1)
 
 
+def test_the_time_limit_can_be_changed_and_the_reason_is_only_given_on_request(run, claude, tmp_path):
+    seen = []
+    real = run.subprocess.run
+
+    def note(command, **options):
+        seen.append(options["timeout"])
+        return real(command, **options)
+
+    claude.will_say(answered(CLEAN), answered(CLEAN))
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(run.subprocess, "run", note)
+        plain = run.ask_claude(["--model", SONNET], "", tmp_path)
+        explained = run.ask_claude(["--model", SONNET], "", tmp_path, 60, explain=True)
+    assert seen == [1800, 60]
+    assert set(plain) == {"output", "error", "requests", "tool_calls", "seconds"}
+    assert set(explained) - set(plain) == {"reason", "turns", "dollars"} and explained["reason"] is None
+
+
 def test_two_checkers_share_one_first_look(run, repo, claude, monkeypatch):
     add_case(run, repo)
     claude.will_say(answered(BUGGY, HAIKU), answered(AGREE, HAIKU), answered(AGREE))

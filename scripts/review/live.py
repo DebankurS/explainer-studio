@@ -26,7 +26,7 @@ class Steps:
 
 
 @contextmanager
-def open_workspace(start, data):
+def open_workspace(start, data, folder_name=reviewer.DATA, rules=RULES):
     if not COMMIT.fullmatch(start):
         raise SystemExit("--start isn't a full commit SHA")
     git(ROOT, "merge-base", "--is-ancestor", start, "HEAD")
@@ -37,10 +37,11 @@ def open_workspace(start, data):
         git(ROOT, "read-tree", start, env=env)
         git(ROOT, "rm", "-r", "-f", "-q", "--cached", "--ignore-unmatch", "--", run.ANSWERS, env=env)
         git(ROOT, "checkout-index", "-a", f"--prefix={workspace}/", env=env)
-        git(ROOT, "read-tree", "HEAD", env=env)
-        rules = git(ROOT, "ls-files", "-z", "--", *RULES, env=env).decode().split("\0")[:-1]
-        git(ROOT, "checkout-index", "-f", f"--prefix={workspace}/", "--", *rules, env=env)
-        shutil.copytree(data, workspace / reviewer.DATA)
+        if rules:
+            git(ROOT, "read-tree", "HEAD", env=env)
+            names = git(ROOT, "ls-files", "-z", "--", *rules, env=env).decode().split("\0")[:-1]
+            git(ROOT, "checkout-index", "-f", f"--prefix={workspace}/", "--", *names, env=env)
+        shutil.copytree(data, workspace / folder_name)
         yield workspace
 
 

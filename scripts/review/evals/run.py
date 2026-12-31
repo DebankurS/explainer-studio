@@ -2,6 +2,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import secrets
 import shutil
 import subprocess
@@ -54,6 +55,12 @@ OWN_FAILURES = (
     "malformed_tool_use_exhausted",
     "structured_output_retry_exhausted",
 )
+LIMIT_REASONS = {
+    "error_max_turns": "turn_limit",
+    "error_max_budget_usd": "dollar_limit",
+    "error_max_structured_output_retries": "unusable_answer",
+}
+PLAN_USED_UP = re.compile(r"hit your [^·\n]*(?:limit|budget)", re.IGNORECASE)
 MIN_RUNS = 3
 MAX_ERROR = 300
 
@@ -167,37 +174,60 @@ def read_answer(result, requests, model, stderr):
     raise Stop(f"Claude couldn't run: {reason or 'it gave no result'}", sign_in)
 
 
+def plan_rejected(raw):
+    limits = [event.get("rate_limit_info") for event in read_events(raw) if event.get("type") == "rate_limit_event"]
+    return bool(limits) and type(limits[-1]) is dict and limits[-1].get("status") == "rejected"
+
+
+def failure_reason(result, raw, stop):
+    if result.get("subtype") in LIMIT_REASONS:
+        return LIMIT_REASONS[result["subtype"]]
+    if stop is None:
+        return "other" if result.get("terminal_reason") in OWN_FAILURES else "unusable_answer"
+    if stop.sign_in:
+        return "sign_in"
+    return "plan_used_up" if PLAN_USED_UP.search(str(stop)) or plan_rejected(raw) else "other"
+
+
 def claude_env():
     path = [part for part in os.environ.get("PATH", "").split(os.pathsep) if not Path(part).resolve().is_relative_to(ROOT)]
     kept = {key: os.environ[key] for key in KEPT_ENV if os.environ.get(key)}
     return kept | {"PATH": os.pathsep.join(path), "DISABLE_AUTOUPDATER": "1"}
 
 
-def ask_claude(args, prompt, workspace):
+def ask_claude(args, prompt, workspace, timeout=TIMEOUT, explain=False):
     env = claude_env()
     program = shutil.which("claude", path=env["PATH"])
     if not program:
         raise Stop("the claude command isn't installed")
-    start = time.monotonic()
+    start, stop, reason = time.monotonic(), None, None
     model = args[args.index("--model") + 1]
     try:
         done = subprocess.run(
-            [program, "-p", *args, *STREAM], input=prompt.encode(), cwd=workspace, env=env, capture_output=True, timeout=TIMEOUT
+            [program, "-p", *args, *STREAM], input=prompt.encode(), cwd=workspace, env=env, capture_output=True, timeout=timeout
         )
         raw = done.stdout
         requests, result = read_stream(raw)
-        output, error = read_answer(result, requests, model, done.stderr)
+        try:
+            output, error = read_answer(result, requests, model, done.stderr)
+        except Stop as stopped:
+            if not explain:
+                raise
+            output, error, stop = None, "stopped", stopped
+        reason = failure_reason(result, raw, stop) if output is None else None
     except subprocess.TimeoutExpired as expired:
         raw = expired.stdout or b""
         requests, result = read_stream(raw)
-        output, error = None, f"no answer in {TIMEOUT} seconds"
-    return {
+        output, error = None, f"no answer in {timeout} seconds"
+        reason = "time_limit"
+    step = {
         "output": output,
         "error": error,
         "requests": requests,
         "tool_calls": read_tool_calls(raw, workspace),
         "seconds": round(time.monotonic() - start, 1),
     }
+    return step | {"reason": reason, "turns": result.get("num_turns"), "dollars": result.get("total_cost_usd")} if explain else step
 
 
 def digest(*parts):
