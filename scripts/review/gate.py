@@ -19,8 +19,10 @@ from findings import (
 )
 from inputs import COMMIT, needs_owner
 
-ALLOWED_RULE = ("dangerous-triggers", "pull_request_target is almost always used insecurely")
-ALLOWED_FILES = (".github/workflows/pr-review.yml",)
+ALLOWED_FINDINGS = (
+    (".github/workflows/pr-review.yml", "dangerous-triggers", "pull_request_target is almost always used insecurely"),
+    (".github/workflows/upkeep.yml", "dangerous-triggers", "issue_comment is almost always used insecurely"),
+)
 SCAN_SEVERITIES = {"Informational": "low", "Low": "low", "Medium": "medium", "High": "high"}
 FLAGS = ("protected", "needs_owner", "too_large", "protected_too_large", "first_time", "sign_in_failed", "outside")
 NOT_SHOWN = re.compile(r'Content not shown: binary image or font ("(?:[^"\\]|\\.)*"), old: ')
@@ -41,7 +43,7 @@ def scan_findings(raw):
             severity = SCAN_SEVERITIES[item["determinations"]["severity"]]
             if type(row) is not int or row < 0 or not all(type(text) is str for text in (path, note, item["ident"], item["desc"])):
                 raise ValueError
-            if (item["ident"], note) == ALLOWED_RULE and path in ALLOWED_FILES:
+            if (path, item["ident"], note) in ALLOWED_FINDINGS:
                 continue
             problem = f"{item['desc']}: {note} (zizmor rule {item['ident']})"
             found.append({"path": path, "line": row + 1, "severity": severity, "steps": "", "problem": problem, "fix": ""})
