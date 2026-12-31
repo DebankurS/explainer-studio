@@ -1,4 +1,5 @@
 import ast
+import json
 import re
 from functools import cache
 from pathlib import Path
@@ -10,6 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 TIMES = {1: "once", 2: "twice"}
 AGENTS, README, CONTRIBUTING = "AGENTS.md", "README.md", "CONTRIBUTING.md"
 STYLES, NOTES, REVIEW = "docs/STYLES.md", "docs/TECH_NOTES.md", "docs/PR_REVIEW.md"
+UPKEEP, BOTS = "docs/UPKEEP.md", "scripts/bots/settings.json"
 MANIM, REMOTION, SCRIPT, VOICE = "docs/agents/manim.md", "docs/agents/remotion.md", "docs/agents/script.md", "voice_kit/README.md"
 
 FACTS = [
@@ -53,6 +55,11 @@ FACTS = [
     ("explainer/publish.py", MANIM, "YouTube needs at least {MIN_CHAPTERS} chapters of {MIN_CHAPTER_SECONDS} s or more"),
     ("explainer/publish.py", SCRIPT, "YouTube needs at least {MIN_CHAPTERS}, each {MIN_CHAPTER_SECONDS} s or longer"),
     (".github/workflows/pr-review.yml", REVIEW, "only {OUTSIDE_LIMIT} runs for other people's changes start by themselves in 24 hours"),
+    (BOTS, UPKEEP, "| Claude runs of all bots | {claude_runs_per_day} |"),
+    (BOTS, UPKEEP, "| of those: automatic triage | {triage_of_others_issues_per_day} |"),
+    (BOTS, UPKEEP, "| of those: new fixes | {new_fixes_per_day} |"),
+    (BOTS, UPKEEP, "After {failed_runs_before_pause} failed Claude runs of one bot in 24 hours"),
+    (BOTS, UPKEEP, "all bots pause for {pause_hours} hours"),
 ]
 
 
@@ -86,6 +93,8 @@ def remotion_values(text):
 def read_values(path, text):
     if path.endswith(".yml"):
         return yaml.safe_load(text)["env"]
+    if path.endswith(".json"):
+        return json.loads(text)["limits"]
     return remotion_values(text) if path.endswith(".ts") else python_values(text)
 
 
@@ -131,6 +140,7 @@ def test_the_document_states_the_value_in_the_code(source, document, sentence):
         ("templates/remotion/src/timeline.ts", STYLES, "top: 100", "top: 120", "120 top"),
         ("templates/remotion/src/timeline.ts", STYLES, "bottom: 100", "bottom: 120", "120 bottom"),
         (".github/workflows/pr-review.yml", REVIEW, "OUTSIDE_LIMIT: 10", "OUTSIDE_LIMIT: 20", "only 20 runs"),
+        (BOTS, UPKEEP, '"claude_runs_per_day": 10', '"claude_runs_per_day": 20', "all bots | 20 |"),
     ],
 )
 def test_a_changed_value_names_the_document_and_the_sentence(source, document, old, new, stated):

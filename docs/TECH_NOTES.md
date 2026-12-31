@@ -5,6 +5,7 @@ What someone changing the code needs and can't see in the code itself: file form
 - making a video in each style: [`docs/STYLES.md`](STYLES.md)
 - recording, training and choosing a voice: [`voice_kit/README.md`](../voice_kit/README.md)
 - how pull requests are reviewed, and [how to renew the Claude token](PR_REVIEW.md#renewing-the-claude-token): [`docs/PR_REVIEW.md`](PR_REVIEW.md)
+- how the upkeep bots choose a step and count their Claude runs: [`docs/UPKEEP.md`](UPKEEP.md)
 
 `<n>` stands for a video's name, and `<key>` for the id of one narration line.
 

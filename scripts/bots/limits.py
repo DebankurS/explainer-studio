@@ -1,0 +1,145 @@
+import io
+import os
+import zipfile
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+
+from ask import REASONS, read_settings
+from github_api import Unavailable, load_json, read, read_list
+from steps import check_step
+
+WINDOW = timedelta(hours=24)
+EVENTS = ("schedule", "workflow_dispatch", "issue_comment")
+MOST_LISTED = 1000
+MOST_BYTES = 1_000_000
+PAUSES_ALL = ("sign_in", "plan_used_up")
+BOT_LIMITS = (
+    ("triage_of_others_issues_per_day", {"bot": "triage", "cause": "automatic"}),
+    ("new_fixes_per_day", {"bot": "fix", "task": "fix"}),
+)
+
+
+@dataclass(frozen=True)
+class Run:
+    number: int
+    created: datetime
+    claude: bool = False
+    failure: str | None = None
+    step: dict | None = None
+    unreadable: tuple = ()
+
+
+def matches(step, fields):
+    return all(step[name] == value for name, value in fields.items())
+
+
+class History:
+    def __init__(self, now, runs=(), failed=False):
+        self.now, self.runs, self.failed = now, tuple(runs), failed
+        self.limits = read_settings()["limits"]
+
+    def claude_runs(self, **fields):
+        return [run for run in self.runs if run.claude and (not fields or run.step is None or matches(run.step, fields))]
+
+    def pause(self, bot):
+        since = self.now - timedelta(hours=self.limits["pause_hours"])
+        if any(run.failure in PAUSES_ALL and run.created >= since for run in self.runs):
+            return "all_paused"
+        failures = [run for run in self.claude_runs(bot=bot) if run.failure and run.created >= since]
+        return "bot_paused" if bot and len(failures) >= self.limits["failed_runs_before_pause"] else None
+
+    def tried(self, step):
+        same = {name: step[name] for name in ("bot", "task", "item", "state")}
+        return any(run.step and run.step["mode"] == "on" and matches(run.step, same) for run in self.runs)
+
+    def hold(self, step):
+        automatic = step["cause"] == "automatic"
+        if step["claude"]:
+            if self.failed:
+                return "count_failed"
+            if len(self.claude_runs()) >= self.limits["claude_runs_per_day"]:
+                return "daily_limit"
+            for name, fields in BOT_LIMITS:
+                if matches(step, fields) and len(self.claude_runs(**fields)) >= self.limits[name]:
+                    return "bot_limit"
+            if automatic and (paused := self.pause(step["bot"])):
+                return paused
+        elif automatic and self.failed:
+            return "history_unknown"
+        return "tried" if step["cause"] != "manual" and self.tried(step) else None
+
+
+def read_time(text):
+    return datetime.strptime(text, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC)
+
+
+def read_file(artifacts, artifact, name):
+    found = [item for item in artifacts if item["name"] == artifact]
+    if len(found) != 1 or found[0]["expired"] is not False or not 0 < found[0]["size_in_bytes"] <= MOST_BYTES:
+        raise ValueError
+    data = read(f"repos/{os.environ['GITHUB_REPOSITORY']}/actions/artifacts/{found[0]['id']}/zip")
+    with zipfile.ZipFile(io.BytesIO(data)) as archive, archive.open(name) as file:
+        raw = file.read(MOST_BYTES + 1)
+    if len(raw) > MOST_BYTES:
+        raise ValueError
+    return load_json(raw)
+
+
+def read_failure(artifacts):
+    failure = read_file(artifacts, "answer", "failure.json")
+    if failure["reason"] not in REASONS:
+        raise ValueError
+    return failure["reason"]
+
+
+def read_run(run):
+    base = f"repos/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{run['id']}"
+    asks = [job["conclusion"] for job in read_list(f"{base}/jobs", "jobs", filter="all") if job["name"] == "ask"]
+    artifacts = read_list(f"{base}/artifacts", "artifacts")
+    started = any(conclusion != "skipped" for conclusion in asks)
+    failure, step, unreadable = None, None, []
+    if started or any(item["name"] == "step" for item in artifacts):
+        try:
+            step = check_step(read_file(artifacts, "step", "step.json"))
+        except Exception:
+            unreadable.append("step.json")
+    if any(conclusion not in (None, "success", "skipped") for conclusion in asks):
+        try:
+            failure = read_failure(artifacts)
+        except Exception:
+            failure = "other"
+            unreadable.append("failure.json")
+    claude = started or (not asks and run["status"] != "completed")
+    return Run(run["id"], read_time(run["created_at"]), claude, failure, step, tuple(unreadable))
+
+
+def counts(run, event):
+    if run["event"] != event or run["head_branch"] != "main" or run["id"] == int(os.environ["GITHUB_RUN_ID"]):
+        return False
+    repo = run["head_repository"]
+    if repo is None or repo["id"] != int(os.environ["GITHUB_REPOSITORY_ID"]):
+        return False
+    if event == "issue_comment" and run["actor"]["id"] != int(os.environ["GITHUB_REPOSITORY_OWNER_ID"]):
+        return False
+    return run["conclusion"] != "skipped"
+
+
+def read_history(now):
+    since = (now - WINDOW).strftime("%Y-%m-%dT%H:%M:%SZ")
+    path = f"repos/{os.environ['GITHUB_REPOSITORY']}/actions/workflows/upkeep.yml/runs"
+    runs, failed = [], False
+    for event in EVENTS:
+        only = {"actor": os.environ["GITHUB_REPOSITORY_OWNER"]} if event == "issue_comment" else {}
+        try:
+            listed = read_list(path, "workflow_runs", event=event, created=f">={since}", **only)
+            failed = failed or len(listed) >= MOST_LISTED
+            wanted = [run for run in listed if counts(run, event)]
+        except (Unavailable, KeyError, TypeError, ValueError):
+            failed = True
+            continue
+        for run in wanted:
+            try:
+                runs.append(read_run(run))
+            except (Unavailable, KeyError, TypeError, ValueError):
+                failed = True
+    return History(now, runs, failed)

@@ -1,0 +1,350 @@
+import io
+import json
+import os
+import re
+import shlex
+import sys
+import zipfile
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(ROOT / "scripts/bots"), str(ROOT / "scripts/review")]
+
+import limits  # noqa: E402
+
+NOW = datetime.now(UTC).replace(microsecond=0)
+OWNER, STRANGER, REPO = 11, 99, 77
+COMMIT = "a" * 40
+STAND_IN = """
+import json, os, sys
+from pathlib import Path
+here = Path(os.environ["HERE"])
+words = sys.argv[1:]
+query = dict(word.split("=", 1) for flag, word in zip(words, words[1:]) if flag == "-f")
+(path,) = [word for word in words if word.startswith("repos/")]
+with (here / "calls").open("a") as file:
+    file.write(json.dumps([path, query]) + "\\n")
+name = path.removeprefix("repos/owner/repo/").replace("/", "_") + ("_" + query["event"] if "event" in query else "")
+if not (here / name).exists():
+    print("SECRET-ERROR", file=sys.stderr)
+    sys.exit(1)
+sys.stdout.buffer.write((here / name).read_bytes())
+"""
+
+
+def when(hours):
+    return (NOW - timedelta(hours=hours)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def a_step(**fields):
+    step = {"version": 1, "mode": "on", "bot": "triage", "task": "triage", "cause": "automatic", "claude": True, "item": 5}
+    return step | {"state": "issue-5", "commit": COMMIT, "command": None, "reason": "command"} | fields
+
+
+class GitHub:
+    def __init__(self, folder):
+        self.folder, self.last = folder, 0
+        self.runs = {event: [] for event in limits.EVENTS}
+        self.save_runs()
+        self.answer("issues_comments", [[]])
+
+    def answer(self, name, content):
+        (self.folder / name).write_bytes(content if type(content) is bytes else json.dumps(content).encode())
+
+    def save_runs(self):
+        for event, runs in self.runs.items():
+            self.answer(f"actions_workflows_upkeep.yml_runs_{event}", [{"total_count": len(runs), "workflow_runs": runs}])
+
+    def run(self, ask="success", step=None, reason=None, event="schedule", hours=1, status="completed", files=None, **fields):
+        self.last += 1
+        number = self.last
+        run = {"id": number, "event": event, "head_branch": "main", "head_repository": {"id": REPO}, "actor": {"id": OWNER}}
+        run |= {"status": status, "conclusion": "success" if status == "completed" else None, "created_at": when(hours)}
+        self.runs[event].append(run | fields)
+        self.save_runs()
+        jobs = [{"id": 1, "name": "pick", "conclusion": "success"}]
+        jobs += [] if ask == "missing" else [{"id": 2, "name": "ask", "conclusion": ask}]
+        self.answer(f"actions_runs_{number}_jobs", [{"total_count": len(jobs), "jobs": jobs}])
+        files = files or {}
+        files = ({"step": ("step.json", json.dumps(step))} if step else {}) | files
+        files = ({"answer": ("failure.json", json.dumps({"task": "triage", "reason": reason}))} if reason else {}) | files
+        artifacts = []
+        for place, (name, (member, text)) in enumerate(files.items()):
+            packed = io.BytesIO()
+            with zipfile.ZipFile(packed, "w") as archive:
+                archive.writestr(member, text)
+            ident = number * 10 + place
+            self.answer(f"actions_artifacts_{ident}_zip", packed.getvalue())
+            artifacts.append({"id": ident, "name": name, "expired": False, "size_in_bytes": len(packed.getvalue())})
+        self.answer(f"actions_runs_{number}_artifacts", [{"total_count": len(artifacts), "artifacts": artifacts}])
+        return number
+
+    def calls(self):
+        path = self.folder / "calls"
+        return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
+
+
+@pytest.fixture
+def github(tmp_path, monkeypatch):
+    folder = tmp_path / "github"
+    folder.mkdir()
+    (folder / "stand_in.py").write_text(STAND_IN)
+    gh = folder / "gh"
+    gh.write_text(f'#!/bin/sh\nexec {shlex.quote(sys.executable)} -I -S {shlex.quote(str(folder / "stand_in.py"))} "$@"\n')
+    gh.chmod(0o755)
+    env = {"PATH": f"{folder}:{os.environ['PATH']}", "HERE": str(folder), "GITHUB_REPOSITORY": "owner/repo", "GITHUB_RUN_ID": "1000"}
+    env |= {"GITHUB_REPOSITORY_ID": str(REPO), "GITHUB_REPOSITORY_OWNER": "owner", "GITHUB_REPOSITORY_OWNER_ID": str(OWNER)}
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
+    return GitHub(folder)
+
+
+def read():
+    return limits.read_history(NOW)
+
+
+@pytest.mark.parametrize(("runs", "held"), [(9, None), (10, "daily_limit"), (11, "daily_limit")])
+def test_the_daily_limit(github, runs, held):
+    for _ in range(runs):
+        github.run(step=a_step(bot="docs", task="docs", state="x"))
+    history = read()
+    assert len(history.claude_runs()) == runs and not history.failed
+    for cause in ("automatic", "command", "manual"):
+        assert history.hold(a_step(cause=cause)) == held
+    assert history.hold(a_step(claude=False)) is None
+
+
+@pytest.mark.parametrize(
+    ("ask", "status", "counted"),
+    [
+        ("success", "completed", 1),
+        ("failure", "completed", 1),
+        ("cancelled", "completed", 1),
+        ("skipped", "completed", 0),
+        ("missing", "completed", 0),
+        (None, "in_progress", 1),
+        ("missing", "pending", 1),
+        ("missing", "queued", 1),
+        ("skipped", "in_progress", 0),
+    ],
+)
+def test_a_run_counts_if_claude_started_or_still_may(github, ask, status, counted):
+    github.run(ask, status=status)
+    assert len(read().claude_runs()) == counted
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"head_repository": {"id": 5}},
+        {"head_repository": None},
+        {"head_branch": "other"},
+        {"event": "push"},
+        {"event": "pull_request"},
+        {"id": 1000},
+        {"conclusion": "skipped"},
+    ],
+)
+def test_runs_that_arent_ours_are_ignored(github, fields):
+    github.run(step=a_step())
+    github.runs["schedule"][0] |= fields
+    github.save_runs()
+    history = read()
+    assert not history.runs and not history.failed and len(github.calls()) == 3
+
+
+def test_comments_by_strangers_dont_count(github):
+    github.run(event="issue_comment", actor={"id": STRANGER})
+    github.run(event="issue_comment")
+    assert [run.number for run in read().runs] == [2]
+
+
+def test_each_trigger_is_asked_for_by_itself(github):
+    read()
+    since = f">={when(24)}"
+    path = "repos/owner/repo/actions/workflows/upkeep.yml/runs"
+    assert github.calls() == [
+        [path, {"per_page": "100", "event": "schedule", "created": since}],
+        [path, {"per_page": "100", "event": "workflow_dispatch", "created": since}],
+        [path, {"per_page": "100", "event": "issue_comment", "created": since, "actor": "owner"}],
+    ]
+
+
+BROKEN = [None, b"", b"not json", b"[]", b"{}", b"[{}]", b"[[]]", b"[null]", b"\xff"]
+
+
+@pytest.mark.parametrize("answer", BROKEN)
+@pytest.mark.parametrize("name", [*(f"actions_workflows_upkeep.yml_runs_{event}" for event in limits.EVENTS), "actions_runs_1_jobs"])
+def test_a_failed_count_is_a_reached_limit(github, name, answer):
+    github.run(step=a_step())
+    if answer is None:
+        (github.folder / name).unlink()
+    else:
+        github.answer(name, answer)
+    history = read()
+    assert history.failed
+    for cause in ("automatic", "command", "manual"):
+        assert history.hold(a_step(cause=cause, item=8)) == "count_failed"
+    assert history.hold(a_step(claude=False, item=8)) == "history_unknown"
+    assert history.hold(a_step(claude=False, item=8, cause="command")) is None
+
+
+def test_a_failed_list_of_artifacts_is_a_reached_limit(github):
+    github.run(step=a_step())
+    github.answer("actions_runs_1_artifacts", b"oops")
+    assert read().failed
+
+
+def test_a_list_that_is_cut_off_is_a_reached_limit(github):
+    github.run()
+    name = "actions_workflows_upkeep.yml_runs_schedule"
+    github.answer(name, [{"total_count": 2, "workflow_runs": github.runs["schedule"]}])
+    assert read().failed
+
+
+@pytest.mark.parametrize(("listed", "failed"), [(999, False), (1000, True)])
+def test_more_runs_than_github_lists(github, listed, failed):
+    github.run(conclusion="skipped")
+    (run,) = github.runs["schedule"]
+    github.runs["schedule"] = [run | {"id": number} for number in range(2000, 2000 + listed)]
+    github.save_runs()
+    assert read().failed is failed
+
+
+def test_all_attempts_and_pages_are_read(github):
+    github.run()
+    github.answer(
+        "actions_runs_1_jobs",
+        [{"total_count": 2, "jobs": [{"id": n, "name": "ask", "conclusion": c}]} for n, c in enumerate(("skipped", "success"))],
+    )
+    assert len(read().claude_runs()) == 1
+    assert ["repos/owner/repo/actions/runs/1/jobs", {"per_page": "100", "filter": "all"}] in github.calls()
+
+
+def test_only_automatic_triage_has_its_own_limit(github):
+    for _ in range(3):
+        github.run(step=a_step())
+    github.run(step=a_step(cause="command"))
+    history = read()
+    assert history.hold(a_step(item=8)) == "bot_limit"
+    assert history.hold(a_step(item=8, cause="command")) is None
+    assert history.hold(a_step(item=8, bot="checks", task="checks")) is None
+
+
+def test_new_fixes_have_their_own_limit(github):
+    fix = a_step(bot="fix", task="fix", cause="command")
+    for number in range(3):
+        github.run(step=fix | {"state": f"command-{number}"})
+    history = read()
+    assert history.hold(fix | {"item": 8}) == "bot_limit"
+    assert history.hold(fix | {"item": 8, "task": "repair"}) is None
+
+
+UNREADABLE = [
+    {},
+    {"step": ("step.json", "oops")},
+    {"step": ("step.json", "{}")},
+    {"step": ("step.json", json.dumps(a_step(item="5")))},
+    {"step": ("step.json", json.dumps(a_step(state="a b")))},
+    {"step": ("other.json", "{}")},
+]
+
+
+@pytest.mark.parametrize("files", UNREADABLE)
+def test_a_run_without_a_readable_step_counts_for_every_bot(github, files):
+    for _ in range(3):
+        github.run(files=files)
+    history = read()
+    assert {run.unreadable for run in history.runs} == {("step.json",)} and not history.failed
+    assert history.hold(a_step(item=8)) == "bot_limit"
+    assert history.hold(a_step(item=8, bot="fix", task="fix")) == "bot_limit"
+    assert history.hold(a_step(item=8, bot="docs", task="docs")) is None
+
+
+@pytest.mark.parametrize("change", [{"expired": True}, {"size_in_bytes": 2_000_000}, {"size_in_bytes": None}])
+def test_an_expired_or_huge_file_isnt_read(github, change):
+    github.run(step=a_step())
+    (page,) = json.loads((github.folder / "actions_runs_1_artifacts").read_text())
+    page["artifacts"][0] |= change
+    github.answer("actions_runs_1_artifacts", [page])
+    assert read().runs[0].unreadable == ("step.json",)
+    assert not [path for path, _ in github.calls() if path.endswith("/zip")]
+
+
+def test_a_file_that_unpacks_to_too_much_isnt_read(github):
+    github.run(files={"step": ("step.json", " " * 5_000_000 + json.dumps(a_step()))})
+    packed = io.BytesIO()
+    with zipfile.ZipFile(packed, "w", zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("step.json", " " * 5_000_000 + json.dumps(a_step()))
+    github.answer("actions_artifacts_10_zip", packed.getvalue())
+    (page,) = json.loads((github.folder / "actions_runs_1_artifacts").read_text())
+    page["artifacts"][0]["size_in_bytes"] = len(packed.getvalue())
+    github.answer("actions_runs_1_artifacts", [page])
+    assert read().runs[0].unreadable == ("step.json",)
+
+
+@pytest.mark.parametrize(("failures", "held"), [(2, None), (3, "bot_paused")])
+def test_failures_pause_only_their_own_bot(github, failures, held):
+    checks = a_step(bot="checks", task="checks")
+    for _ in range(failures):
+        github.run("failure", checks, "unusable_answer")
+    history = read()
+    assert history.hold(checks | {"item": 8}) == held
+    assert history.hold(checks | {"item": 8, "cause": "command"}) is None
+    assert history.hold(checks | {"item": 8, "cause": "manual"}) is None
+    assert history.hold(checks | {"item": 8, "claude": False}) is None
+    assert history.hold(a_step(item=8)) is None
+
+
+@pytest.mark.parametrize("reason", ["sign_in", "plan_used_up"])
+def test_a_failed_sign_in_pauses_every_bot(github, reason):
+    github.run("failure", a_step(), reason, hours=23)
+    history = read()
+    for bot in ("triage", "checks", "docs", "fix", "merge", None):
+        step = a_step(bot=bot, task="x", item=8)
+        assert history.hold(step) == "all_paused"
+        assert history.hold(step | {"cause": "command"}) is None
+        assert history.hold(step | {"cause": "manual"}) is None
+
+
+@pytest.mark.parametrize("files", [{}, {"answer": ("failure.json", "oops")}, {"answer": ("failure.json", '{"reason": "made_up"}')}])
+def test_a_failure_without_a_readable_reason_is_another_reason(github, files):
+    for _ in range(3):
+        github.run("failure", a_step(bot="docs", task="docs"), files=files)
+    history = read()
+    assert {(run.failure, run.unreadable) for run in history.runs} == {("other", ("failure.json",))}
+    assert history.hold(a_step(bot="docs", task="docs", item=8)) == "bot_paused"
+    assert history.hold(a_step(item=8)) is None
+
+
+@pytest.mark.parametrize(
+    ("change", "held"),
+    [
+        ({}, "tried"),
+        ({"cause": "command"}, "tried"),
+        ({"cause": "manual"}, None),
+        ({"state": "issue-6"}, None),
+        ({"item": 6}, None),
+        ({"task": "other"}, None),
+    ],
+)
+@pytest.mark.parametrize("ask", ["success", "failure", "skipped"])
+def test_the_same_step_isnt_tried_twice(github, ask, change, held):
+    github.run(ask, a_step(), "other" if ask == "failure" else None)
+    assert read().hold(a_step(**change)) == held
+
+
+def test_a_dry_run_counts_but_isnt_a_try(github):
+    github.run(step=a_step(mode="dry-run"))
+    history = read()
+    assert len(history.claude_runs()) == 1 and history.hold(a_step()) is None
+
+
+def test_every_reason_for_waiting_has_a_sentence():
+    import pick
+
+    words = set(re.findall(r'return "(\w+)"', (ROOT / "scripts/bots/limits.py").read_text()))
+    assert words >= {"count_failed", "daily_limit"} and words <= set(pick.PASSED)

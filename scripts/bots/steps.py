@@ -1,0 +1,59 @@
+import json
+import re
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "review"))
+
+from inputs import COMMIT  # noqa: E402
+
+VERSION = 1
+BOTS = ("triage", "checks", "docs", "fix", "merge")
+MODES = ("dry-run", "on")
+CAUSES = ("command", "manual", "automatic")
+NAME = re.compile(r"[a-z][a-z0-9_-]{0,49}")
+STATE = re.compile(r"[\w.:/-]{1,300}", re.ASCII)
+TIME = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", re.ASCII)
+REASONS = {
+    "command": "The maintainer asked for it in a comment.",
+    "manual": "The maintainer started this task by hand.",
+}
+
+
+def is_number(value):
+    return type(value) is int and value > 0
+
+
+def fits(pattern, value):
+    return type(value) is str and pattern.fullmatch(value) is not None
+
+
+def is_command(value):
+    return type(value) is dict and set(value) == {"id", "time"} and is_number(value["id"]) and fits(TIME, value["time"])
+
+
+FIELDS = {
+    "version": lambda value: type(value) is int and value == VERSION,
+    "mode": lambda value: value in MODES,
+    "bot": lambda value: value is None or value in BOTS,
+    "task": lambda value: fits(NAME, value),
+    "cause": lambda value: value in CAUSES,
+    "claude": lambda value: type(value) is bool,
+    "item": lambda value: value is None or is_number(value),
+    "state": lambda value: fits(STATE, value),
+    "commit": lambda value: fits(COMMIT, value),
+    "command": lambda value: value is None or is_command(value),
+    "reason": lambda value: fits(NAME, value),
+}
+
+
+def check_step(value):
+    if type(value) is not dict or not all(name in value and check(value[name]) for name, check in FIELDS.items()):
+        raise ValueError("not a step")
+    return value
+
+
+def write_step(path, step):
+    if check_step(step)["reason"] not in REASONS or set(step) != set(FIELDS):
+        raise ValueError("the step has an unknown reason or field")
+    path.write_text(json.dumps(step, indent=2) + "\n", encoding="utf-8")
