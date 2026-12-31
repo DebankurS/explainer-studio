@@ -61,7 +61,7 @@ explainer voice record 03_weekend
 explainer voice record 03_weekend freetalk_story
 ```
 
-The first time, you choose the microphone; `--choose-mic` changes it later. Press Enter, stay silent for 2 seconds, speak, and press Enter to stop. The `|` on the meter marks the peak to aim for, -12 dB. Each take is then checked:
+The first time, you choose the microphone. It is saved as `REC_DEVICE` in `config.env`, and `--choose-mic` changes it later. Press Enter, stay silent for 2 seconds, speak, and press Enter to stop. The `|` on the meter marks the peak to aim for, -12 dB. Each take is then checked:
 
 | Result | When | What happens |
 |---|---|---|
