@@ -21,7 +21,7 @@ REASONS = {
     "manual": "The maintainer started this task by hand.",
     "new_issue": "Someone else opened this issue, and the bots haven't looked at it yet.",
     "failed_once": "A run failed for the first time, so its failed jobs run once more.",
-    "failed_again": "A check failed, and running it again didn't help or wasn't possible.",
+    "failed_again": "A check failed. Running it again didn't help, wasn't possible, or wasn't worth it because the check was broken before.",
     "passes_again": "A check passes again, and its issue doesn't say so yet.",
     "held_back": "A command needs Claude, which can't start now, so the maintainer gets an answer.",
 }

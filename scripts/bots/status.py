@@ -157,7 +157,7 @@ def as_check_issue(issue):
             return None
         try:
             marker = read_marker(issue["body"])
-            if marker is None or marker["kind"] != CHECK:
+            if marker is not None and marker["kind"] != CHECK:
                 return None
         except Damaged:
             marker = None

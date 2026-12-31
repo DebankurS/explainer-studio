@@ -240,6 +240,19 @@ def report(run, check, jobs, commit):
         yield without_claude
 
 
+def may_rerun(run, workflow, context):
+    first = run["run_attempt"] == 1 and run["conclusion"] in FAILED
+    return first and workflow in RERUNS and context.modes["checks"] == "on"
+
+
+def find_known(checks, older, workflow, issues):
+    _, before, _ = find_newest([run for run in older if run["status"] == "completed"], workflow)
+    reported = {
+        check for check in checks if (found := find_open(issues, check, CHECKS[check].title)) and found.marker["result"] != "passed"
+    }
+    return reported | {check for check in checks if check in before.failed}
+
+
 def look_at(workflow, issues, context):
     run, outcome, older = find_newest(read_runs(workflow, context.now), workflow)
     if run is None:
@@ -253,16 +266,19 @@ def look_at(workflow, issues, context):
             yield blocked(run, check, why)
     if needed and workflow == "release.yml" and not failed_last_night(run, older, workflow):
         yield blocked(run, needed.pop(), "first_night")
-    if needed and workflow in RERUNS and run["run_attempt"] == 1 and run["conclusion"] in FAILED and context.modes["checks"] == "on":
+    again = None
+    if needed and may_rerun(run, workflow, context):
         again = step(run, "rerun", reason="failed_once")
-        if not context.history.tried({"bot": "checks"} | again):
-            yield again
-            needed = []
-    for check in needed:
+        if context.history.tried({"bot": "checks"} | again):
+            again = None
+    known = find_known(needed, older, workflow, issues) if again else needed
+    for check in [check for check in needed if check in known]:
         old = context.now - read_time(run["updated_at"]) >= timedelta(hours=LOG_HOURS)
         for found in report(run, check, outcome.failed[check], context.commit):
             if found["task"] == TASK or check == "reminders" or not outcome.failed[check] or old:
                 yield found
+    if again and len(known) < len(needed):
+        yield again
     for check in outcome.passed:
         found = find_open(issues, check, CHECKS[check].title)
         if found and found.marker and not found.left_alone and found.marker["result"] != "passed" and found.marker["run"] <= run["id"]:

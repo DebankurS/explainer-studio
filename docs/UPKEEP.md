@@ -75,9 +75,11 @@ Without a number, it takes the oldest new issue. That counts as automatic triage
 |---|---|
 | A run of `weekly-checks.yml` or `ci.yml` failed for the first time | run its failed jobs once more, without Claude |
 | It failed again, or the rerun didn't start | open an issue, and let Claude explain the failure there |
+| The check was broken already: it also failed in the finished run before, after any rerun, or its open issue doesn't say that it passes again | report it at once, without a rerun |
 | `release.yml` failed | nothing after the first night, because the next night tries again. After two nights in a row, an issue with Claude's report |
 | The job `reminders` failed twice | open an issue with a fixed sentence for each reminder, without Claude |
 | A job ran out of time, so GitHub cancelled it | report it at once, without a rerun |
+| Somebody cancelled the run | nothing, unless a job had already failed. That job is reported at once, without a rerun |
 | The check passes again | say so in the open issue |
 
 - **One issue for each check,** such as "Weekly check failed: newest packages", with the label `bug`. While it is open, a new failure changes it and no second one is opened. The text before that is in its edit history. You close it. If it has the label `no-bots`, it isn't changed, and that check isn't reported anywhere else.
@@ -100,7 +102,7 @@ When that run has finished, start a dry run:
 gh workflow run upkeep.yml -f task=checks
 ```
 
-A dry run can't rerun anything, so it reports the first failure. The report is in the run's summary.
+A dry run can't rerun anything, so it reports the first failure. It also doesn't remember what it showed: if several checks failed, each dry run shows the same one until that check passes. The report is in the run's summary.
 
 ## The status comment
 
@@ -119,7 +121,7 @@ The bots keep one comment on each issue or pull request and change it in place. 
 | `check`, `run` | only for `check`: the failed job or workflow, and the ID of the last run that the issue tells about |
 
 - **Answered commands:** a command counts as answered if its ID isn't higher than the one in the marker. So the newest answer also covers older commands on the same issue.
-- **An issue about a failed check** has its marker in the first line of its own text. If that line is damaged, the bots change nothing there and open no second issue. Close that issue, and they open a new one.
+- **An issue about a failed check** has its marker in the first line of its own text. If that line is damaged or gone, the bots still know the issue by its title and author. They change nothing there and open no second issue. Close that issue, and they open a new one.
 - **Only markers by `github-actions[bot]` count,** and only in the first line. A copy in someone else's comment changes nothing.
 - **If you delete the comment,** the bots forget what they answered there. A command from the last 24 hours that was already tried still isn't repeated, as long as its run can be read. Only `/bot stop` is, as said above.
 

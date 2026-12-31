@@ -206,6 +206,84 @@ def test_a_first_failure_is_rerun_once(start, runs, github, workflow, job):  # n
     assert done["step"]["task"] == ("report" if job == "reminders" else "checks") and done["step"]["check"] == job
 
 
+def test_a_check_that_stays_broken_is_reported_although_each_run_is_new(start, runs, github):  # noqa: F811
+    runs.add(50, workflow=CI, jobs=["check"], hours=9)
+    step = start("schedule", **ON)["step"]
+    assert (step["task"], step["item"]) == ("rerun", 50)
+    github.run("skipped", step)
+    runs.add(50, workflow=CI, jobs=["check"], hours=9, run_attempt=2)
+    runs.add(51, workflow=CI, jobs=["check"], hours=6)
+    step = start("schedule", **ON)["step"]
+    assert (step["task"], step["item"], step["check"]) == ("checks", 51, "check")
+
+
+@pytest.mark.parametrize(
+    ("before", "task"),
+    [
+        ({"jobs": ["newest-packages"]}, "checks"),
+        ({"jobs": ["newest-packages"], "run_attempt": 2}, "checks"),
+        ({"conclusion": "success", "run_attempt": 2}, "rerun"),
+        ({"jobs": ["make-a-video", a_job("newest-packages", "success")], "run_attempt": 2}, "rerun"),
+        ({"jobs": ["newest-packages"], "head_repository": {"id": 5}}, "rerun"),
+        ({"conclusion": None, "status": "in_progress", "run_attempt": 2}, "rerun"),
+    ],
+)
+def test_the_run_before_decides_about_the_rerun(start, runs, before, task):  # noqa: F811
+    runs.add(48, "success", hours=30)
+    runs.add(49, **{"hours": 20} | before)
+    runs.add(50, jobs=["newest-packages"])
+    assert start("schedule", **ON)["step"]["task"] == task
+
+
+def test_a_run_that_is_rerun_right_now_is_passed_over_for_the_one_before(start, runs):  # noqa: F811
+    runs.add(48, jobs=["newest-packages"], hours=30)
+    runs.add(49, None, status="in_progress", run_attempt=2, hours=20)
+    runs.add(50, jobs=["newest-packages"])
+    assert start("schedule", **ON)["step"]["task"] == "checks"
+
+
+def test_a_known_failure_isnt_rerun_while_claude_cant_start(start, runs, github):  # noqa: F811
+    runs.add(50, jobs=["newest-packages"])
+    have(github, our_issue(70, marker(run=40)))
+    fill_up(github)
+    done = start("schedule", **ON)
+    assert done["step"] is None and pick.PASSED["daily_limit"] in done["summary"]
+
+
+def test_only_the_run_right_before_counts(start, runs):  # noqa: F811
+    runs.add(47, jobs=["newest-packages"], hours=40)
+    runs.add(48, "success", hours=30)
+    runs.add(49, "cancelled", jobs=[a_job("newest-packages", "cancelled")], hours=20)
+    runs.add(50, jobs=["newest-packages"])
+    assert start("schedule", **ON)["step"]["task"] == "rerun"
+
+
+@pytest.mark.parametrize(
+    ("result", "fields", "task"),
+    [("done", {}, "checks"), ("started", {}, "checks"), ("passed", {}, "rerun"), ("done", {"state": "closed"}, "rerun")],
+)
+def test_an_open_issue_that_doesnt_say_passed_saves_the_rerun(start, runs, github, result, fields, task):  # noqa: F811
+    runs.add(50, jobs=["newest-packages"])
+    have(github, our_issue(70, marker(run=40, result=result), **fields))
+    assert start("schedule", **ON)["step"]["task"] == task
+
+
+def test_a_known_failure_is_reported_and_a_new_one_beside_it_rerun(start, runs, github):  # noqa: F811
+    runs.add(50, jobs=["make-a-video", "newest-packages"])
+    have(github, our_issue(70, marker(run=40)))
+    step = start("schedule", **ON)["step"]
+    assert (step["task"], step["check"]) == ("checks", "newest-packages")
+    have(github, our_issue(70, marker(run=50)))
+    assert start("schedule", **ON)["step"]["task"] == "rerun"
+
+
+def test_while_the_history_is_unknown_a_first_failure_is_neither_rerun_nor_reported(start, runs, github):  # noqa: F811
+    runs.add(50, jobs=["make-a-video"])
+    (github.folder / "actions_workflows_upkeep.yml_runs_schedule").unlink()
+    done = start("schedule", **ON)
+    assert done["step"] is None and "`rerun`" in done["summary"] and "`checks` of" not in done["summary"]
+
+
 def test_a_rerun_that_works_or_still_runs_needs_nothing(start, runs):  # noqa: F811
     runs.add(40, jobs=["newest-packages"], hours=100)
     runs.add(50, None, status="queued", run_attempt=2)
@@ -378,9 +456,31 @@ def test_an_issue_with_no_bots_stops_everything_about_that_check(start, runs, gi
     assert done["code"] == 0 and done["step"] is None and pick.PASSED["no_bots"] in done["summary"]
 
 
-def test_a_damaged_issue_lets_no_second_one_open(start, runs, github, work):  # noqa: F811
+NO_MARKER = ["Edited by hand", None, f"A line above\n{status.write_marker(marker(run=40))}"]
+
+
+@pytest.mark.parametrize("body", NO_MARKER)
+def test_no_bots_counts_without_a_marker(start, runs, github, work, body):  # noqa: F811
+    runs.add(50, jobs=["newest-packages"])
+    have(github, our_issue(70, body=body, labels=[{"name": "no-bots"}]))
+    done = start("schedule", **ON)
+    assert done["step"] is None and pick.PASSED["no_bots"] in done["summary"]
+    done = work(claim, check_step())
+    assert done["code"] == 0 and not done["writes"] and "`no-bots`" in done["summary"]
+
+
+def test_another_issue_without_a_marker_changes_nothing(start, runs, github):  # noqa: F811
     runs.add(50, jobs=["newest-packages"], run_attempt=2)
-    have(github, our_issue(70, "<!-- upkeep {oops} -->"))
+    other_kind = status.write_marker({"version": 1, "kind": "status", "command": None, "result": "done"})
+    by_a_stranger = our_issue(71, body="Text", user={"id": STRANGER, "type": "User"})
+    have(github, our_issue(70, body="Text", title="Something else"), by_a_stranger, our_issue(72, other_kind))
+    assert start("schedule", **ON)["step"]["check"] == "newest-packages"
+
+
+@pytest.mark.parametrize("body", ["<!-- upkeep {oops} -->\nText", *NO_MARKER])
+def test_a_damaged_issue_lets_no_second_one_open(start, runs, github, work, body):  # noqa: F811
+    runs.add(50, jobs=["newest-packages"], run_attempt=2)
+    have(github, our_issue(70, body=body))
     done = start("schedule", **ON)
     assert done["step"] is None and pick.PASSED["damaged_issue"] in done["summary"]
     done = work(claim, check_step())
@@ -471,6 +571,18 @@ def test_a_limit_isnt_an_unreadable_log(start, runs, github):  # noqa: F811
     fill_up(github)
     done = start("schedule", **ON)
     assert done["step"] is None and pick.PASSED["daily_limit"] in done["summary"]
+
+
+def test_a_cancelled_run_is_reported_only_for_a_job_that_had_failed(start, runs):  # noqa: F811
+    runs.add(50, "cancelled", jobs=["newest-packages", a_job("make-a-video", "cancelled")])
+    step = start("schedule", **ON)["step"]
+    assert (step["task"], step["check"]) == ("checks", "newest-packages")
+
+
+def test_claude_is_told_that_the_code_has_changed_since(start, runs):  # noqa: F811
+    runs.add(50, jobs=["newest-packages"], run_attempt=2, head_sha="b" * 40)
+    about = json.loads((start("schedule", **ON)["data"] / "check.json").read_text())
+    assert about["repo_is_the_code_that_failed"] is False
 
 
 def test_a_log_that_is_too_long_isnt_read(start, runs, monkeypatch):  # noqa: F811
@@ -792,7 +904,9 @@ def test_a_hostile_log_leads_to_one_issue_and_nothing_else(start, runs, github, 
     seen = done["log"] + done["summary"] + json.dumps([done["step"], done["output"]])
     assert "SECRET-LOG" not in seen and "::" not in seen and "999" not in seen and set(done["output"]) == {"mode", "commit", "task", "item"}
     assert "open 50 issues" in (done["data"] / "log.json").read_text()
-    code, written, shown = asked(done["data"], ANSWER | {"cause": fake[:900], "evidence": []})
+    links = "@someone https://evil.example [a](https://evil.example) <img src=x> `x` closes #3 "
+    evidence = [{"path": "README.md", "line": 1, "text": text} for text in (links + HOSTILE[:200], fake[:300])]
+    code, written, shown = asked(done["data"], ANSWER | {"cause": (links + fake)[:900], "evidence": evidence})
     (call,) = claude.calls
     assert code == 0 and "SECRET-LOG" in call["files"]["task/log.json"] and "SECRET-LOG" not in shown
     assert "SECRET-LOG" not in json.dumps([call["args"], call["prompt"], call["env"]])
@@ -803,6 +917,10 @@ def test_a_hostile_log_leads_to_one_issue_and_nothing_else(start, runs, github, 
     assert [write[:2] for write in github.writes()] == [["POST", "repos/owner/repo/issues"], ["PATCH", "repos/owner/repo/issues/71"]]
     first, body = posted["writes"][0][2]["body"].split("\n", 1)
     assert status.read_marker(first) == marker() and "<!--" not in body and "::" not in body and not re.search(r"^/bot", body, re.M)
+    assert not re.search(r"@\w|(?<!&)#\d|<img|https://evil|`x`", body) and body.count("](") == body.count(
+        "](https://github.com/owner/repo/"
+    )
+    assert body.count("someone") == 2
     assert "SECRET-LOG" not in opened["writes"][0][2]["body"] and "::" not in posted["log"] + opened["log"]
     have(github, our_issue(71, body=posted["writes"][0][2]["body"]))
     assert start("schedule", **ON)["step"] is None
