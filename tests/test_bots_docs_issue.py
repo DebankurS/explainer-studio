@@ -176,7 +176,8 @@ def update(site, repo, tmp_path, monkeypatch, capfd):
 
 def candidates(repo, mode="on"):
     now = datetime.now(UTC)
-    return list(pick.find_docs(pick.Context(now, "schedule", {None: "on", "docs": mode}, pick.History(now), repo.head)))
+    context = pick.Context(now, "schedule", {None: "on", "docs": mode}, pick.History(now), repo.head)
+    return [found for found in pick.find_docs(context) if found.task == docs_issue.UPDATE]
 
 
 def test_the_issue_opens_with_a_start_and_no_lines(site, repo):
@@ -834,7 +835,7 @@ def a_marker(*lines, **fields):
 
 def test_pick_chooses_the_update_without_claude(site, start):  # noqa: F811
     old, new = "This line was never in the document.", "New."
-    line = docs_issue.Line("README.md", 5, TIME, docs_issue.checksum(old), docs_issue.checksum(new), old=old, new=new)
+    line = docs_issue.Line("README.md", 5, when(1), docs_issue.checksum(old), docs_issue.checksum(new), old=old, new=new)
     site.issue = bot_issue(a_marker(line))
     site.save()
     done = start("schedule", **ON)
@@ -874,7 +875,9 @@ def test_every_result_has_its_sentence():
     texts = [docs_issue.TITLE, docs_issue.INTRO, *docs_issue.REOPENED.values(), *docs_issue.STATES.values()]
     assert not any(word in text.casefold() for text in texts for word in ("<!--", "fixes #", "closes #"))
     assert docs_issue.TITLE not in {check.title for check in claim.CHECKS.values()}
-    assert set(claim.DOCS_SUMMARIES) == {"changed", "closed", "opened", "nothing_to_do", "left_alone"}
+    assert set(claim.DOCS_SUMMARIES) == {
+        *("changed", "closed", "opened", "nothing_to_do", "left_alone", "reminded", "started", "not_started")
+    }
 
 
 def test_the_documents_that_a_bot_may_change_exist_and_every_document_has_a_place():

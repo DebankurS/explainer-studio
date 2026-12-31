@@ -11,6 +11,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import checks
+import docs_check
 import docs_issue
 from ask import read_settings
 from github_api import Unavailable, read_list
@@ -26,9 +27,10 @@ NUMBER = re.compile(r"[1-9][0-9]{0,14}", re.ASCII)
 DATA_FILE = re.compile(r"[a-z][a-z0-9_-]*\.json")
 COMMANDS = {"triage": "triage", "fix": "fix", "stop": None}
 AVAILABLE = ("stop", "triage")
-HOLDS_BACK = ("daily_limit", "count_failed")
+HOLDS_BACK = ("daily_limit", "kept_for_docs", "count_failed")
 STUCK_DAYS = 7
 UNKNOWN = "unknown"
+KEPT = ", and one of the rest is kept for the daily check of the documents"
 PASSED = {
     "not_available": "it isn't available yet",
     "unknown_command": "there is no such command",
@@ -43,6 +45,7 @@ PASSED = {
     "count_failed": "it needs Claude, and the count of Claude runs failed",
     "history_unknown": "the runs of the last 24 hours couldn't all be read, so it may have been tried already",
     "daily_limit": "it needs Claude, and the daily limit is reached",
+    "kept_for_docs": "it needs Claude, and the last free run is kept for the daily check of the documents",
     "bot_limit": "it needs Claude, and the daily limit for this kind of step is reached",
     "all_paused": "Claude couldn't sign in or the plan was used up in the last 24 hours, so all bots are paused",
     "bot_paused": "too many of this bot's Claude runs failed in the last 24 hours, so it is paused",
@@ -51,6 +54,12 @@ PASSED = {
     "damaged_issue": "the bots can't read the first line of its open issue. Close that issue, and the next run opens a new one",
     "damaged_docs_issue": "the bots can't read the first line of the issue about the documents, or there are two such issues. They change nothing "
     "there and open no other one. Bring the first line back from the issue's edit history, or delete the issue that is too much",
+    "no_docs_start": "`docs_from` in `scripts/bots/settings.json` is empty, so the check of the documents doesn't know where to begin",
+    "docs_start_unknown": "the last checked commit isn't on `main`, so the documents aren't checked. The bots never start over by themselves. "
+    "Bring the first line of the issue back from its edit history, or delete that issue. If there is none, correct `docs_from` in "
+    "`scripts/bots/settings.json`",
+    "docs_full": "the issue about the documents is full, so merged changes wait for their check. Correct or tick some lines there, also if "
+    "the issue is closed",
     "first_night": "a failed release is reported only when two nights in a row failed",
     "tried": "it was already tried in the last 24 hours, and nothing has changed since",
 }
@@ -208,9 +217,32 @@ def find_docs(context):
     except Damaged as error:
         yield Candidate(item=error.args[0], state="damaged", blocked="damaged_docs_issue", **fields)
         return
-    if issue and docs_issue.needs_update(issue, context.commit):
+    for found in docs_check.find(context, issue):
+        yield Candidate(**found)
+    if issue is None:
+        return
+    blocked = "no_bots" if issue.left_alone else None
+    if docs_issue.needs_update(issue, context.commit):
         state = f"issue-{issue.number}/{issue.updated}/{context.commit}"
-        yield Candidate(item=issue.number, state=state, blocked="no_bots" if issue.left_alone else None, **fields)
+        yield Candidate(item=issue.number, state=state, blocked=blocked, **fields)
+    if docs_issue.lines_to_remind_of(issue, context.now):
+        state = f"issue-{issue.number}/{issue.marker.get('reminded', 'first')}"
+        fields |= {"task": docs_issue.REMIND, "reason": "docs_waiting"}
+        yield Candidate(item=issue.number, state=state, blocked=blocked, **fields)
+
+
+def start_docs(context, number):
+    if context.modes["docs"] == "off":
+        yield Candidate(task="docs", cause="manual", reason="docs_due", state="off", bot="docs", blocked="off")
+        return
+    try:
+        issue = docs_issue.find()
+    except Damaged as error:
+        about = {"item": error.args[0], "state": "damaged", "blocked": "damaged_docs_issue"}
+        yield Candidate(task="docs", cause="manual", reason="docs_due", bot="docs", **about)
+        return
+    for found in docs_check.find(context, issue, by_hand=True):
+        yield Candidate(**found)
 
 
 def start_checks(context, number):
@@ -241,7 +273,7 @@ SOURCES = {
     "the docs issue": find_docs,
     "new issues": find_new_issues,
 }
-TASKS = {"triage": start_triage, "checks": start_checks}
+TASKS = {"triage": start_triage, "checks": start_checks, "docs": start_docs}
 WITH_NUMBER = ("triage",)
 
 
@@ -384,7 +416,9 @@ def summarize(chosen, mode, notes, history, commit):
     if history.failed:
         lines.append(f"- **Claude runs in the last 24 hours:** the count failed, so the limit of {limit} counts as reached")
     else:
-        lines.append(f"- **Claude runs in the last 24 hours:** {len(history.claude_runs())} of {limit}")
+        lines.append(
+            f"- **Claude runs in the last 24 hours:** {len(history.claude_runs())} of {limit}{KEPT if history.kept_runs() else ''}"
+        )
     if history.pause(None):
         lines.append("- **Paused:** all bots, because Claude couldn't sign in or the plan was used up")
     elif paused := [bot for bot in BOTS if history.pause(bot)]:
@@ -434,7 +468,7 @@ def pick(out, data):
         return 0
     sources = choose_sources(os.environ.get("TASK", ""), os.environ.get("NUMBER", ""))
     now = datetime.now(UTC).replace(microsecond=0)
-    context = Context(now, os.environ["GITHUB_EVENT_NAME"], modes, read_history(now), commit)
+    context = Context(now, os.environ["GITHUB_EVENT_NAME"], modes, read_history(now, modes["docs"] == "on"), commit)
     chosen, files, notes = choose(sources, context)
     find_stuck(context, notes, chosen)
     mode = modes[chosen.bot] if chosen else modes[None]

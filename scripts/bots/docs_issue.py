@@ -3,6 +3,7 @@ import os
 import re
 from collections import Counter
 from dataclasses import dataclass, replace
+from datetime import timedelta
 from pathlib import Path
 
 from check_report import CHECKS
@@ -16,6 +17,8 @@ from triage import read_paths
 
 ROOT = Path(__file__).resolve().parents[2]
 UPDATE = "docs-update"
+REMIND = "docs-remind"
+REMIND_DAYS = 7
 TITLE = "Documents that no longer match the code"
 LABELS = ["documentation"]
 MAY_CHANGE = ("README.md", "docs/STYLES.md", "docs/TECH_NOTES.md")
@@ -73,6 +76,11 @@ REOPENED = {
     "unfinished": "**This issue was closed, but some lines are neither corrected nor ticked,** so it is open again. "
     "Tick the lines that are fine as they are.",
 }
+
+REMINDER = (
+    "**Lines that have been open for more than a week: {count}.** Correct them in the documents, or tick the ones that are fine as they are. "
+    "This reminder comes once a week."
+)
 
 
 class Unfit(ValueError):
@@ -364,15 +372,20 @@ def result_after(issue, lines):
     return "room" if result == "full" and has_new_room(issue, lines) else result
 
 
-def start(time, commit, checked, amount, next_document=None):
+def amount_left(marker):
+    return marker.get("half", marker["amount"]) if marker["result"] == "started" else marker["amount"]
+
+
+def start(time, commit, checked, amount, next_document=None, half=None):
+    begun = {"result": "started", "started": time} | ({} if half is None else {"half": half})
     issue = find()
     if issue is None:
-        marker = {"version": VERSION, "kind": DOCS, "command": None, "result": "started", "checked": checked, "started": time}
+        marker = {"version": VERSION, "kind": DOCS, "command": None, "checked": checked} | begun
         return save(None, marker | {"amount": amount, "next_document": next_document}, [], commit, title=TITLE, labels=LABELS)
     issue = read_again(issue.number)
     if issue.left_alone:
         return None
-    return save(issue.number, issue.marker | {"result": "started", "started": time}, refresh(issue.lines, commit), commit)
+    return save(issue.number, issue.marker | begun, refresh(issue.lines, commit), commit)
 
 
 def write_down(issue, commit, lines, marker, why="unfinished"):
@@ -391,7 +404,27 @@ def update(number, commit):
     if not needs_update(issue, commit):
         return "nothing_to_do"
     lines = refresh(issue.lines, commit)
-    return write_down(issue, commit, lines, issue.marker | {"result": result_after(issue, lines)})
+    return write_down(issue, commit, lines, issue.marker | {"result": result_after(issue, lines), "amount": amount_left(issue.marker)})
+
+
+def lines_to_remind_of(issue, now):
+    week_ago = (now - timedelta(days=REMIND_DAYS)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    if not issue.is_open or issue.marker.get("reminded", "") > week_ago:
+        return []
+    return [line for line in issue.lines if not line.ticked and line.added <= week_ago]
+
+
+def remind(number, commit, now):
+    issue = read_again(number)
+    if issue.left_alone:
+        return "left_alone"
+    issue = replace(issue, lines=tuple(refresh(issue.lines, commit)))
+    late = lines_to_remind_of(issue, now)
+    if not late:
+        return "nothing_to_do"
+    save(number, issue.marker | {"reminded": now.strftime("%Y-%m-%dT%H:%M:%SZ")}, list(issue.lines), commit)
+    write("POST", f"{issue_path(number)}/comments", {"body": REMINDER.format(count=len(late))})
+    return "reminded"
 
 
 def finish(number, commit, time, result, items=(), **after):

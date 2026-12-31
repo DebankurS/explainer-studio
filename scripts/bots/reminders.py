@@ -7,6 +7,7 @@ import sys
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
+import docs_check
 from ask import read_settings
 from entries import TAG, WORKFLOWS
 from github_api import Unavailable, read_list
@@ -16,6 +17,8 @@ from status import GITHUB_ACTIONS
 ROOT = Path(__file__).resolve().parents[2]
 TOKEN_DAYS = 30
 SCHEDULE_DAYS = 3
+DOCS_DAYS = 3
+DOCS_SWITCHES = ("UPKEEP", "UPKEEP_DOCS")
 MANIFEST = "gemini-extension.json"
 MAIN = "refs/remotes/origin/main"
 VERSION = re.compile(r"v(\d{1,9})\.(\d{1,9})\.(\d{1,9})", re.ASCII)
@@ -24,6 +27,8 @@ SENTENCES = {
     "token_expires": "The Claude token expires on {date}. `docs/PR_REVIEW.md` says how to renew it.",
     "schedule_late": f"`{{workflow}}` hasn't had a scheduled run for {SCHEDULE_DAYS} days. GitHub may have switched its schedule off.",
     "unknown_version": "`release.yml` didn't make the version `{tag}`. Find out who did.",
+    "docs_waiting": "Changes merged on {date} still wait for the check of the documents. "
+    f"The summary of an `upkeep.yml` run after {docs_check.START_HOUR}:00 UTC says why.",
     "unreadable": "The reminder `{about}` couldn't be checked.",
 }
 
@@ -98,7 +103,23 @@ def check_versions(now):
         raise Unavailable
 
 
-REMINDERS = {"token_expires": check_token, "schedule_late": check_schedules, "unknown_version": check_versions}
+def check_docs(now):
+    if any(os.environ.get(name) != "on" for name in DOCS_SWITCHES):
+        return
+    try:
+        merged = docs_check.find_waiting(now, DOCS_DAYS, MAIN)
+    except SystemExit:
+        raise Unavailable from None
+    if merged:
+        yield {"date": merged.date().isoformat()}
+
+
+REMINDERS = {
+    "token_expires": check_token,
+    "schedule_late": check_schedules,
+    "unknown_version": check_versions,
+    "docs_waiting": check_docs,
+}
 
 
 def find_reminders(now):

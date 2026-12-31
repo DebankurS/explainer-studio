@@ -78,6 +78,17 @@ FACTS = [
     ("scripts/bots/checks.py", UPKEEP, "the last {LOG_LINES} lines of each failed step"),
     ("scripts/bots/checks.py", "scripts/bots/checks.md", "the last {LOG_LINES} lines of each failed step"),
     ("scripts/bots/checks.py", UPKEEP, "Once the failure is {LOG_HOURS} hours old"),
+    (BOTS, UPKEEP, "until it has run | {runs_kept_for_docs_check} |"),
+    (
+        BOTS,
+        UPKEEP,
+        "**One check of the documents** may use at most ${tasks[docs][dollars]:.2f} at list prices, "
+        "{tasks[docs][turns]} turns and {tasks[docs][minutes]} minutes",
+    ),
+    ("scripts/bots/docs_check.py", UPKEEP, "in the first run after {START_HOUR}:00 UTC"),
+    ("scripts/bots/docs_check.py", UPKEEP, "At most {MOST_BYTES} bytes of changes"),
+    ("scripts/bots/docs_issue.py", UPKEEP, "After {REMIND_DAYS} days with an open line"),
+    ("scripts/bots/reminders.py", UPKEEP, "merged changes have waited more than {DOCS_DAYS} days"),
     ("scripts/bots/docs_issue.py", UPKEEP, "At most {MOST_OPEN} open lines, and {MOST_TEXT} bytes in all"),
     ("scripts/bots/docs_issue.py", UPKEEP, "A line with more than {MOST_LINE} characters is dropped"),
     ("scripts/bots/docs_issue.py", UPKEEP, "a bot may change (`{MAY_CHANGE[0]}`, `{MAY_CHANGE[1]}` and `{MAY_CHANGE[2]}`)"),

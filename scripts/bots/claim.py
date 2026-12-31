@@ -2,8 +2,10 @@ import argparse
 import os
 import sys
 import traceback
+from datetime import UTC, datetime
 from pathlib import Path
 
+import docs_check
 import docs_issue
 from check_report import CHECKS
 from github_api import Unavailable, load_json
@@ -43,13 +45,16 @@ DOCS_SUMMARIES = {
     "opened": "Issue #{issue} is open again, because some lines are neither corrected nor ticked.",
     "nothing_to_do": "Issue #{issue} is up to date already, so nothing was written.",
     "left_alone": "Issue #{issue} has the label `no-bots` by now, so nothing was written.",
+    "reminded": "A comment on issue #{issue} reminds the maintainer of the lines that are still open.",
+    "started": "Issue #{issue} says that Claude is checking the documents.",
+    "not_started": "The issue about the documents has the label `no-bots` by now, so nothing was recorded and Claude doesn't start.",
 }
 DOCS_NOT_CONFIRMED = (
     "GitHub gave no usable answer, so the issue about the documents may be out of date, or the comment that it is open again may be missing. "
     "A later run looks at it again, after a day at the latest."
 )
-WENT_WELL = ("started", "held_back", "left_alone", "stopped")
-LIMIT_REACHED = "The bots have used up their Claude runs for now. They can start again on {day} at {time} UTC at the earliest."
+WENT_WELL = ("started", "not_started", "held_back", "left_alone", "stopped")
+LIMIT_REACHED = "No Claude run is free for this now. The bots can start again on {day} at {time} UTC at the earliest."
 COUNT_FAILED = "The bots couldn't count their Claude runs of the last 24 hours, so none starts. Wait until a run can count them again."
 
 
@@ -129,13 +134,22 @@ def record_check(step):
 
 
 def update_docs(step):
-    if step["mode"] != "on" or step["item"] is None:
+    starts, now = step["task"] == docs_check.TASK, datetime.now(UTC)
+    if step["mode"] != "on" or (step["item"] is None and not starts) or (starts and not docs_check.is_complete(step)):
         raise Refused("This step can't be done on the issue about the documents.")
     try:
-        return docs_issue.update(step["item"], step["commit"])
+        if starts:
+            known = (step["from"], step["amount"], step["document"], step["half"])
+            number = docs_issue.start(now.strftime("%Y-%m-%dT%H:%M:%SZ"), step["commit"], *known)
+            return ("started", number) if number else ("not_started", step["item"])
+        if step["task"] == docs_issue.REMIND:
+            return docs_issue.remind(step["item"], step["commit"], now), step["item"]
+        return docs_issue.update(step["item"], step["commit"]), step["item"]
     except Damaged:
         raise Refused("The first line of the issue about the documents can't be read, so nothing was written.") from None
     except Unavailable:
+        if starts:
+            raise
         raise Refused(DOCS_NOT_CONFIRMED) from None
 
 
@@ -165,14 +179,14 @@ def main():
         if step["task"] in CHECK_STEPS:
             result, issue = record_check(step)
             text = CHECK_SUMMARIES[result].format(issue=issue)
-        elif step["task"] == docs_issue.UPDATE:
-            result, issue = update_docs(step), step["item"]
+        elif step["task"] in (docs_check.TASK, docs_issue.UPDATE, docs_issue.REMIND):
+            result, issue = update_docs(step)
             text = DOCS_SUMMARIES[result].format(issue=issue)
         else:
             result = claim(step)
             text = SUMMARIES[result].format(item=step["item"])
         if issue or result in WENT_WELL:
-            show("nothing recorded" if result in ("left_alone", "nothing_to_do") else "recorded on GitHub", text)
+            show("nothing recorded" if result in ("left_alone", "not_started", "nothing_to_do") else "recorded on GitHub", text)
             if result == "started":
                 with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as file:
                     file.write("started=true\n")

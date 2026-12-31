@@ -2,20 +2,20 @@
 
 For the maintainer: what the bots do, how to start them, and how to stop them.
 
-**So far there are triage, reports on failed checks, and `/bot stop`.** `.github/workflows/upkeep.yml` finds your commands, failed checks and new issues, counts Claude runs, chooses the next step and does it. The code for [the docs issue](#the-docs-issue) is there too, but nothing opens that issue yet.
+**So far there are triage, reports on failed checks, a daily check of the documents, and `/bot stop`.** `.github/workflows/upkeep.yml` finds your commands, failed checks, merged changes and new issues, counts Claude runs, chooses the next step and does it.
 
 ## How it works
 
 A run starts every three hours, when you write a `/bot` command, or by hand. It chooses one step and stops. Runs wait for each other, so two never work at the same time.
 
 - **`pick`** runs `scripts/bots/pick.py`. It reads GitHub, chooses the step, and writes the run's summary: the step and the reason, the number of Claude runs, and everything it passed over with the reason. New issues that already have comments aren't listed while automatic triage can't start, because their comments aren't read then. It can't write to GitHub.
-- **`claim`** runs `scripts/bots/claim.py`. It does `/bot stop` and records the step in the status comment, or in the issue about a failed check, which it opens if there is none. It also keeps the docs issue up to date. It can write to issues and pull requests, but gets only the chosen step. The only text that it reads there is the hidden marker of the bots, the title of their own issues, and the text of the docs issue. A dry run skips it. Right before it records a start, it looks for the label `no-bots` again. Only its output `started` lets later jobs of the run go on, except in a dry run.
+- **`claim`** runs `scripts/bots/claim.py`. It does `/bot stop` and records the step in the status comment, or in the issue about a failed check, which it opens if there is none. It also opens the docs issue, keeps it up to date and writes its weekly reminder. It can write to issues and pull requests, but gets only the chosen step. The only text that it reads there is the hidden marker of the bots, the title of their own issues, and the text of the docs issue. A dry run skips it. Right before it records a start, it looks for the label `no-bots` again. Only its output `started` lets later jobs of the run go on, except in a dry run.
 - **`ask`** runs `scripts/bots/ask.py`, which asks Claude. It has the Claude token and can't write to GitHub. Claude can only read files: the repo at the recorded commit, and the data that `pick` saved.
-- **`post`** runs `scripts/bots/post.py`. It checks Claude's answer again and writes the report into the status comment, with a label, or into the issue about the failed check. It can write to issues and pull requests, but has no secret. In a dry run it writes only the run's summary. If Claude failed, it writes the reason, and the run is red.
+- **`post`** runs `scripts/bots/post.py`. It checks Claude's answer again and writes the report into the status comment, with a label, or into the issue about the failed check, or adds the lines it found to the docs issue. It can write to issues and pull requests, but has no secret. In a dry run it writes only the run's summary. If Claude failed, it writes the reason, and the run is red.
 - **`rerun`** runs `scripts/bots/rerun.py`, which runs the failed jobs of one run again. It gets only the number of that run, and checks itself that the run may be rerun. It can write to Actions, but not to issues or code.
 - **`report`** makes the run red if another job failed or `pick` passed over something broken, and says so.
 
-`pick` looks at your unanswered commands first, then at failed checks, then at the docs issue, then at new issues. Commands and new issues come oldest first. If a step can't be done now, it goes on to the next one, so nothing blocks the rest. A step that was already tried in the last 24 hours isn't tried again until something about it changes, such as a new commit or a new command.
+`pick` looks at your unanswered commands first, then at failed checks, then at the documents, then at new issues. Commands and new issues come oldest first. If a step can't be done now, it goes on to the next one, so nothing blocks the rest. A step that was already tried in the last 24 hours isn't tried again until something about it changes, such as a new commit or a new command.
 
 If our own code can't handle one of the candidates, the summary names it as broken. The run does the next step and is red at the end, so that you notice.
 
@@ -104,9 +104,49 @@ gh workflow run upkeep.yml -f task=checks
 
 A dry run can't rerun anything, so it reports the first failure. It also doesn't remember what it showed: if several checks failed, each dry run shows the same one until that check passes. The report is in the run's summary.
 
+## The daily check of the documents
+
+Once a day, Claude compares the documents on `main` with what was merged since the last check, and code puts each line that no longer fits on the list in [the docs issue](#the-docs-issue). CI already stops what code can prove. This check is for the rest: behaviour, the order of steps, exceptions, and missing explanations. `scripts/bots/docs_check.py` does it, and `UPKEEP_DOCS` switches it.
+
+**When it runs:** in the first run after 17:00 UTC that has no earlier step to do, if all of this is true:
+
+- something that it covers was merged since the last checked commit: code, templates, settings, scripts or documents, but not tests, lock files, workflows or `scripts/review/`
+- the docs issue isn't full, and doesn't have the label `no-bots`
+- no check has started today (UTC), whether it worked or not. If merges were left over because of their size, a second one on the same day is allowed
+
+The first check starts after the commit `docs_from` in `scripts/bots/settings.json`. While that is `null`, no check starts. After that, the docs issue knows the last checked commit. If it isn't on `main`, nothing is checked and nothing starts over by itself. The summary of the run names it.
+
+To start one at any time, or a second one on the same day:
+
+```bash
+gh workflow run upkeep.yml -f task=docs
+```
+
+With `UPKEEP_DOCS` at `dry-run`, the same command shows in the run's summary what the issue would say, and writes nothing.
+
+- **What Claude gets:** the repo at the newest commit of `main`, the merged changes since the last check, oldest first, the open lines of the docs issue, and the name of one document to read in full, a different one after each complete check. Titles and descriptions of pull requests aren't passed on.
+- **At most 400000 bytes of changes.** What doesn't fit waits for the next check. After a check that failed or was stopped, the next one gets half as much, down to one pull request, and then only the names of its files. After a complete check the amount doubles again. If Claude couldn't sign in or the plan was used up, the amount stays. If one pull request alone is larger, Claude gets only the names of its files.
+- **What Claude can answer:** up to 20 lines, in the form of `scripts/bots/docs.schema.json`. Code drops a line if the old text isn't in that document, if the place in the code doesn't exist, or if it is in one of the command tables that `scripts/dev.py docs` writes. A wrong line number is corrected.
+- **The last checked commit moves only after a complete check.** So the next check makes up for one that failed.
+
+**How long a wrong line can stay unnoticed, at worst**
+
+| Case | Until it is on the list |
+|---|---|
+| Something code can prove | it isn't merged at all |
+| Normal | about 28 hours: merged just after a check and found in the next day's, plus the three hours between runs. A late schedule adds to that |
+| Very busy days | one or two days more, until the leftovers are read |
+| The check fails, or the plan's limit is used up | up to 10 days, then the weekly reminder is red |
+| The issue is full | until some lines are corrected or ticked. The next weekly reminder is red once merges have waited three days |
+| Claude misses it | until its document is read in full: about 17 complete checks, so two to four weeks at the usual pace |
+
+After that it lasts until someone corrects it. Nothing blocks a merge or a release because of it.
+
+To try the check on your own computer, `scripts/bots/docs_check.py` writes the files for the changes between two commits, and shows what the issue would say about an answer. `uv run python scripts/bots/docs_check.py --help` explains both steps. Between them, `scripts/bots/ask.py` asks Claude, which uses your Claude plan.
+
 ## The docs issue
 
-**Nothing opens this issue yet.** The daily check that fills it is still missing. The code that writes, reads and closes it is `scripts/bots/docs_issue.py`, and `UPKEEP_DOCS` switches it.
+The daily check opens this issue. The code that writes, reads and closes it is `scripts/bots/docs_issue.py`.
 
 One issue, "Documents that no longer match the code", lists each line of a document that no longer fits, with the reason, the old text and a proposed one. It has two lists: documents that a bot may change (`README.md`, `docs/STYLES.md` and `docs/TECH_NOTES.md`), and all others, which only you change.
 
@@ -123,6 +163,7 @@ One issue, "Documents that no longer match the code", lists each line of a docum
 - **"New link or command: check it first"** stands at a proposal with a link or command that the old text doesn't have, at every line of a fenced code block, and at every line that is indented by four spaces or a tab, unless it is a list item. Code looks for typical forms, so it can miss one.
 - **If its first line is damaged or gone,** nothing is changed there and no second issue is opened, also if the issue is closed. The summary of each run that gets that far names it. Bring the line back from the issue's edit history.
 - **Ticked lines take a little room too,** about 170 bytes each. Some hundred of them can fill the issue. It then says so. A ticked line makes room when its text in the document changes. If that isn't enough, delete the issue: the next check opens a new one, starts from the beginning and forgets every tick. The bots never do that by themselves. Look at the closed issues too, because an issue without open lines is closed.
+- **After 7 days with an open line,** a comment reminds you, once a week.
 - **If a check was stopped,** the next run that gets that far changes "Claude is checking the documents now" to "The last check wasn't completed". The time of its start stays recorded.
 - **With the label `no-bots`,** it isn't changed.
 
@@ -142,6 +183,7 @@ The bots keep one comment on each issue or pull request and change it in place. 
 | `result` | `started`, `done`, `failed`, `held_back` or `stopped`. For a check also `passed`, for the docs issue also `full`, or `room` when it was full and has room again |
 | `check`, `run` | only for `check`: the failed job or workflow, and the ID of the last run that the issue tells about |
 | `checked`, `started`, `amount`, `next_document` | only for `docs`: the last checked commit, the time of the last start, the size for the next check, and the next document to read in full |
+| `half`, `left_over`, `reminded` | only for `docs`, and may be missing: the size for the next check if this one is stopped, whether merges were left over because of their size, and the time of the last weekly reminder |
 | `lines` | only for `docs`: for each line its `place`, the time it was `added`, whether it is `ticked`, and a checksum of the `old` and the `new` text. The texts are only in the visible part, and count only if they fit the checksums |
 
 - **Answered commands:** a command counts as answered if its ID isn't higher than the one in the marker. So the newest answer also covers older commands on the same issue.
@@ -177,12 +219,15 @@ They are in `scripts/bots/settings.json`, so changing one is a reviewed change.
 | Claude runs of all bots | 10 |
 | of those: automatic triage | 3 |
 | of those: new fixes | 3 |
+| of those: kept free for the daily check of the documents until it has run | 1 |
 
 - **What counts:** a run whose job `ask` started or may still start, so also one that failed, was cancelled, is waiting in the queue, or was a dry run.
 - **One triage** may use at most $0.50 at list prices, 30 turns and 10 minutes.
 - **One report on a failed check** may use at most $1.00 at list prices, 40 turns and 15 minutes.
+- **One check of the documents** may use at most $1.00 at list prices, 40 turns and 15 minutes.
+- **The run that is kept free** counts only while `UPKEEP_DOCS` is `on`. The other bots, and your commands, then get at most 9 runs until the check has run in the last 24 hours.
 - **If the count fails,** because an answer from GitHub is missing, unreadable or cut off, the limit counts as reached. The run is red if it then has nothing else to do.
-- **Pauses:** After 3 failed Claude runs of one bot in 24 hours, that bot pauses. If Claude couldn't sign in or the plan was used up, all bots pause for 24 hours. A Claude run that you cancel counts as a failed one. A pause holds back only what starts by itself. Your commands and a task that you start by hand for one issue still work, within the daily limit.
+- **Pauses:** After 3 failed Claude runs of one bot in 24 hours, that bot pauses. If Claude couldn't sign in or the plan was used up, all bots pause for 24 hours. A Claude run that you cancel counts as a failed one. A pause holds back only what starts by itself. Your commands, a check of the documents that you start by hand, and a task that you start by hand for one issue still work, within the daily limit.
 
 ## Weekly checks
 
@@ -203,7 +248,8 @@ They are in `scripts/bots/settings.json`, so changing one is a reviewed change.
 - the Claude token expires in less than 30 days, by `claude_token_expires` in `scripts/bots/settings.json`. [How to renew it](PR_REVIEW.md#renewing-the-claude-token)
 - `release.yml` or `upkeep.yml` hasn't had a scheduled run for 3 days. GitHub may have switched the schedule off: `gh workflow enable <file>` switches it on again
 - `release.yml` didn't make a release or version tag that is newer than `releases_from` in the same file. Find out who made it. If it is fine, set `releases_from` to that version in a pull request
-- one of these couldn't be checked
+- merged changes have waited more than 3 days for the check of the documents. This counts only while `UPKEEP` and `UPKEEP_DOCS` are `on`. The summary of an `upkeep.yml` run after 17:00 UTC says what holds it back, such as a full issue
+- one of these couldn't be checked. For the documents, that is also so if `docs_from` is `null`, the first line of the docs issue is damaged, or its last checked commit isn't on `main`
 
 **A failed check gets an issue,** once `UPKEEP_CHECKS` is `on`. [How that works](#failed-checks). To run the checks now, or to let one job fail on purpose:
 
@@ -218,5 +264,5 @@ Two jobs save what they found as an artifact for 7 days: `packages.json` has the
 
 - A contributor's own workflow can use the same concurrency group, and so cancel a run. The next run finds the commands that no run had chosen yet, and a `/bot stop` without an answer. Write any other command again.
 - Up to 100 runs can wait. GitHub cancels any more, and the next run finds those commands too.
-- Logs, summaries and artifacts are public. Those of the bots hold only fixed sentences, numbers and names made by code. The exceptions are the reports and two artifacts: `task` with the text of the issue or the log of the failed check, and `answer` with Claude's checked answer. The logs of the weekly checks can hold any text from other people's packages, so never trust what they say. Artifacts are deleted after a day, those of the weekly checks after 7 days.
+- Logs, summaries and artifacts are public. Those of the bots hold only fixed sentences, numbers and names made by code. The exceptions are the reports and two artifacts: `task` with the text of the issue, the log of the failed check, or the merged changes, and `answer` with Claude's checked answer. The logs of the weekly checks can hold any text from other people's packages, so never trust what they say. Artifacts are deleted after a day, those of the weekly checks after 7 days.
 - If a run is cancelled while Claude works, by you or through the concurrency group, nothing more is written. The status comment keeps saying that Claude is looking into it, and the issue isn't triaged again by itself, also if it is new. For 7 days, the summary of each run names such open issues under "Never finished". Write `/bot triage` there to start again.

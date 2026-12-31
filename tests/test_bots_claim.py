@@ -244,7 +244,9 @@ def test_only_the_kind_status_is_a_status_comment(github):  # noqa: F811
 
 
 def test_every_result_has_its_texts():
-    assert set(claim.TEXTS) <= set(claim.SUMMARIES) & set(status.RESULTS) and set(claim.WENT_WELL) <= set(claim.SUMMARIES)
+    assert set(claim.TEXTS) <= set(claim.SUMMARIES) & set(status.RESULTS) and set(claim.WENT_WELL) <= set(claim.SUMMARIES) | set(
+        claim.DOCS_SUMMARIES
+    )
 
 
 def test_claim_runs_as_the_workflow_starts_it(run, github, tmp_path):  # noqa: F811

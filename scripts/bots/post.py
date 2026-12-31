@@ -5,16 +5,21 @@ import traceback
 from pathlib import Path
 
 import check_report
+import docs_check
 import triage
 from ask import REASONS, check_content
 from findings import MAX_COMMENT, leaks, read_output
 from github_api import Unavailable, load_json, read, write
-from status import has_no_bots, issue_path, read_check_issue, read_status, write_check_issue, write_status
+from status import Damaged, has_no_bots, issue_path, read_check_issue, read_status, write_check_issue, write_status
 from steps import check_step
 
 ROOT = Path(__file__).resolve().parents[2]
 WRITERS = {triage.TASK: triage, check_report.TASK: check_report}
-NEEDED = {triage.TASK: ("offered", "comments_left_out", "collapsed"), check_report.TASK: ("check", "packages")}
+NEEDED = {
+    triage.TASK: ("offered", "comments_left_out", "collapsed"),
+    check_report.TASK: ("check", "packages"),
+    docs_check.TASK: docs_check.NEEDED,
+}
 FAILED = "**Claude couldn't finish.** {why} [See the run]({run})\n\n**For the maintainer:** `/bot triage` tries again."
 WHY = {
     "sign_in": "It couldn't sign in, so all bots that start by themselves pause for a day. The Claude token may need to be renewed.",
@@ -29,6 +34,9 @@ LEFT_ALONE = "The label `no-bots` was added in the meantime, so nothing was writ
 NOT_WRITTEN = "GitHub gave no usable answer, so the status comment may still say that Claude is working."
 ISSUE_NOT_WRITTEN = "GitHub gave no usable answer, so the issue may still say that Claude is working."
 WRONG_ISSUE = "The issue isn't the one that was opened or changed for this failure, so nothing was written to it."
+DOCS_FAILED = "**The check of the documents wasn't completed.** {why} The next one makes up for it. [See the run]({run})"
+DOCS_DAMAGED = "The first line of the issue about the documents can't be read any more, so nothing was written."
+DOCS_COUNT = "New lines: {added}. Dropped by our checks: {dropped}. Without room: {left_out}."
 NOT_LABELLED = "The status comment is written. GitHub didn't confirm the label `{label}`, so it may be missing."
 
 
@@ -38,13 +46,19 @@ class Refused(Exception):
 
 def read_step(path):
     step = check_step(load_json(path.read_bytes()))
-    if step["task"] not in WRITERS or step["item"] is None or any(name not in step for name in NEEDED[step["task"]]):
+    if (
+        step["task"] not in NEEDED
+        or (step["item"] is None and step["task"] != docs_check.TASK)
+        or any(name not in step for name in NEEDED[step["task"]])
+    ):
         raise Refused("This step has no report to write.")
     return step
 
 
 def read_offered(step):
-    return step["offered"] if step["task"] == triage.TASK else [package["name"] for package in step["packages"] or ()]
+    if step["task"] == triage.TASK:
+        return step["offered"]
+    return [package["name"] for package in step.get("packages") or ()]
 
 
 def read_answer(path, step):
@@ -125,6 +139,53 @@ def publish_check(step, number, answer, text):
     return True, f"Issue #{number} is written."
 
 
+def read_lines(folder, step):
+    if not (folder / "answer.json").exists():
+        return None, read_reason(folder)
+    try:
+        return read_answer(folder / "answer.json", step)["lines"], None
+    except (OSError, ValueError, RecursionError):
+        return None, "unusable_answer"
+
+
+def count_docs(count):
+    return DOCS_COUNT.format(**{name: count[name] for name in ("added", "dropped", "left_out")})
+
+
+def publish_docs(step, number, items, reason):
+    try:
+        done, count, reason = docs_check.record(step, number, items, reason)
+    except Damaged:
+        return False, reason, DOCS_DAMAGED
+    except Unavailable:
+        return False, reason, ISSUE_NOT_WRITTEN
+    if done == "left_alone":
+        return True, reason, LEFT_ALONE
+    return True, reason, f"Issue #{number} is written.{'' if reason else f' {count_docs(count)}'}"
+
+
+def post_docs(step, folder, issue, run):
+    items, reason = read_lines(folder, step)
+    done, note, text = True, "This was a dry run, so nothing was written to GitHub.", None
+    if step["mode"] == "on":
+        done, reason, note = publish_docs(step, issue, items, reason) if issue else (False, reason, WRONG_ISSUE)
+    elif items is not None:
+        try:
+            text, count = docs_check.preview(items, step["commit"], step["until"])
+            note = f"{note} {count_docs(count)}"
+        except ValueError:
+            reason = "unusable_answer"
+    show(DOCS_FAILED.format(why=WHY[reason], run=run) if reason else "## The documents are checked")
+    show(note)
+    if text and not reason:
+        show(f"**An issue would say this:**\n\n{text}")
+    print(f"Claude gave no usable answer: {reason}. {note}" if reason else note)
+    if done and not reason:
+        return 0
+    print("::error::The check wasn't completed, or its result couldn't be written. The summary says why.")
+    return 1
+
+
 def show(text):
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as file:
         file.write(text + "\n\n")
@@ -132,8 +193,10 @@ def show(text):
 
 def post(step_file, folder, issue):
     step = read_step(step_file)
-    found, reason = build_report(folder, step)
     run = f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{os.environ['GITHUB_RUN_ID']}"
+    if step["task"] == docs_check.TASK:
+        return post_docs(step, folder, issue, run)
+    found, reason = build_report(folder, step)
     about_check = step["task"] == check_report.TASK
     if found:
         answer, text = found

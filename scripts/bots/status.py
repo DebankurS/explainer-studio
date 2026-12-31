@@ -5,7 +5,7 @@ from dataclasses import dataclass
 
 from github_api import Unavailable, load_json, read, read_list, write
 from inputs import COMMIT
-from steps import NAME, TIME, fits, is_command, is_number
+from steps import NAME, TIME, fits, is_amount, is_command, is_number
 
 VERSION = 1
 STATUS, CHECK, DOCS = "status", "check", "docs"
@@ -34,9 +34,16 @@ KINDS = {
         "result": lambda value: value in ("started", "done", "failed", "full", "room"),
         "checked": lambda value: fits(COMMIT, value),
         "started": lambda value: value is None or fits(TIME, value),
-        "amount": lambda value: type(value) is int and value >= 0,
+        "amount": is_amount,
         "next_document": lambda value: value is None or fits(DOCUMENT, value),
         "lines": are_lines,
+    },
+}
+OPTIONAL = {
+    DOCS: {
+        "half": is_amount,
+        "left_over": lambda value: type(value) is bool,
+        "reminded": lambda value: fits(TIME, value),
     },
 }
 RESULTS = ("started", "done", "failed", "held_back", "stopped", "passed", "full", "room")
@@ -93,6 +100,8 @@ def has_fields(marker, fields):
 def check_marker(marker):
     if type(marker) is not dict or not has_fields(marker, FIELDS) or not has_fields(marker, KINDS[marker["kind"]]):
         raise ValueError("not a marker")
+    if not all(check(marker[name]) for name, check in OPTIONAL.get(marker["kind"], {}).items() if name in marker):
+        raise ValueError("the marker has a wrong value")
     return marker
 
 

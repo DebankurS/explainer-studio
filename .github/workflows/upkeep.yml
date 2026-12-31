@@ -10,7 +10,7 @@ on:
       task:
         description: Do only this kind of step. Empty means the normal order
         type: choice
-        options: ["", triage, checks]
+        options: ["", triage, checks, docs]
         default: ""
       number:
         description: The issue for triage. The other tasks take none
@@ -63,6 +63,7 @@ jobs:
         with:
           ref: main
           persist-credentials: false
+          fetch-depth: 0
       - name: Choose the next step
         id: pick
         env:
@@ -128,7 +129,7 @@ jobs:
     if: >-
       !cancelled() &&
       needs.pick.result == 'success' &&
-      (needs.pick.outputs.task == 'triage' || needs.pick.outputs.task == 'checks') &&
+      (needs.pick.outputs.task == 'triage' || needs.pick.outputs.task == 'checks' || needs.pick.outputs.task == 'docs') &&
       (needs.pick.outputs.mode == 'dry-run' || needs.claim.outputs.started == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -178,7 +179,7 @@ jobs:
     if: >-
       !cancelled() &&
       needs.pick.result == 'success' &&
-      (needs.pick.outputs.task == 'triage' || needs.pick.outputs.task == 'checks') &&
+      (needs.pick.outputs.task == 'triage' || needs.pick.outputs.task == 'checks' || needs.pick.outputs.task == 'docs') &&
       (needs.pick.outputs.mode == 'dry-run' || needs.claim.outputs.started == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 15

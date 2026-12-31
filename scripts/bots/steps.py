@@ -24,12 +24,18 @@ REASONS = {
     "failed_again": "A check failed. Running it again didn't help, wasn't possible, or wasn't worth it because the check was broken before.",
     "passes_again": "A check passes again, and its issue doesn't say so yet.",
     "docs_changed": "The issue about the documents is out of date: a line was corrected or ticked, the issue was closed too early, or a check was stopped.",
+    "docs_due": "Something was merged that no check has compared with the documents yet.",
+    "docs_waiting": "A line has been on the list of the documents for a week, so the maintainer gets a reminder.",
     "held_back": "A command needs Claude, which can't start now, so the maintainer gets an answer.",
 }
 
 
 def is_number(value):
     return type(value) is int and value > 0
+
+
+def is_amount(value):
+    return type(value) is int and value >= 0
 
 
 def is_command(value):
@@ -61,6 +67,12 @@ OPTIONAL = {
     "check": lambda value: fits(NAME, value),
     "packages": lambda value: is_list(value, is_package),
     "reminders": lambda value: is_list(value, is_reminder),
+    "from": lambda value: fits(COMMIT, value),
+    "until": lambda value: fits(COMMIT, value),
+    "document": lambda value: fits(STATE, value),
+    "amount": is_amount,
+    "half": is_amount,
+    "left_over": lambda value: type(value) is bool,
 }
 
 

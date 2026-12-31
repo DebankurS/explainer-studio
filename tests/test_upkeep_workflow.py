@@ -69,7 +69,7 @@ def test_each_job_runs_exactly_when_it_should():
         if name in ("ask", "post"):
             assert job["if"] == (
                 "!cancelled() && needs.pick.result == 'success' && "
-                "(needs.pick.outputs.task == 'triage' || needs.pick.outputs.task == 'checks') && "
+                "(needs.pick.outputs.task == 'triage' || needs.pick.outputs.task == 'checks' || needs.pick.outputs.task == 'docs') && "
                 "(needs.pick.outputs.mode == 'dry-run' || needs.claim.outputs.started == 'true')"
             )
         if name not in ("pick", "claim", "rerun", "report"):
@@ -148,7 +148,7 @@ def test_post_runs_our_script_and_has_time_for_every_call():
 
 def test_claude_has_time_to_reach_its_own_limit():
     tasks = json.loads((ROOT / "scripts/bots/settings.json").read_text())["tasks"]
-    assert max(tasks[name]["minutes"] for name in ("triage", "checks")) + 5 <= JOBS["ask"]["timeout-minutes"]
+    assert max(tasks[name]["minutes"] for name in ("triage", "checks", "docs")) + 5 <= JOBS["ask"]["timeout-minutes"]
 
 
 def test_rerun_gets_only_a_run_number_and_has_time_for_every_call():
@@ -206,7 +206,8 @@ def test_later_jobs_check_out_the_recorded_commit():
             assert step["with"]["ref"] == ref and step["with"]["persist-credentials"] is False
             assert set(step["with"]) <= {"ref", "persist-credentials", "fetch-depth"}
         assert not re.search(r"\bgit\b", scripts(name))
-    assert len(uses("pick", "actions/checkout")) == 1
+    (checkout,) = uses("pick", "actions/checkout")
+    assert checkout["with"]["fetch-depth"] == 0
 
 
 @pytest.mark.parametrize("job", JOBS)
