@@ -20,7 +20,7 @@ from findings import (
 from inputs import COMMIT, needs_owner
 
 ALLOWED_RULE = ("dangerous-triggers", "pull_request_target is almost always used insecurely")
-ALLOWED_FILES = (".github/workflows/pr-review.yml", ".github/workflows/agent-docs.yml")
+ALLOWED_FILES = (".github/workflows/pr-review.yml",)
 SCAN_SEVERITIES = {"Informational": "low", "Low": "low", "Medium": "medium", "High": "high"}
 FLAGS = ("protected", "needs_owner", "too_large", "protected_too_large", "first_time", "sign_in_failed", "outside")
 NOT_SHOWN = re.compile(r'Content not shown: binary image or font ("(?:[^"\\]|\\.)*"), old: ')

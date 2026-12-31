@@ -76,7 +76,10 @@ Leave out the first run after a reboot or an `explainer setup --gpu`, because it
 
 - Keep changes focused, and describe what you changed and why.
 - Start the title with `feat: ` or `feat!: ` when it fits (see [Releases](#releases)).
-- Run `uv run python scripts/dev.py check` before opening a PR, and re-sync the agent docs by following `.claude/skills/sync-agent-docs/SKILL.md` (`/sync-agent-docs` in Claude Code). On each push, CI runs the same check, and Claude comments on agent docs that went stale; the `recheck-docs` label runs that review again.
+- Run `uv run python scripts/dev.py check` before opening a PR. CI runs the same check on each push.
+- Re-sync the agent docs by following `.claude/skills/sync-agent-docs/SKILL.md` (`/sync-agent-docs` in Claude Code). The check finds what code can prove, such as a command, file, setting or number that no longer matches. Changed behaviour is yours to find.
+- After changing a command or an option, run `uv run python scripts/dev.py docs`, which writes the command tables in the README.
+- When you document a new number that people or agents act on, add a line for it to `tests/test_doc_facts.py`.
 - For changes to visuals or voice, include a short clip or screenshot if you can.
 
 ### The automatic review
