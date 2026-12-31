@@ -73,6 +73,19 @@ def test_each_job_runs_exactly_when_it_should():
             assert "claim" in job["needs"] and "needs.claim.outputs.started == 'true'" in job["if"], name
 
 
+def test_a_failing_step_fails_its_job_and_no_step_is_left_out():
+    assert FLOW["defaults"] == {"run": {"shell": "bash"}}
+    may_fail, conditions = [], []
+    for name, job in JOBS.items():
+        assert not {"continue-on-error", "defaults"} & set(job), name
+        assert not any("shell" in step for step in job["steps"]), name
+        may_fail += [(name, step["with"]["name"]) for step in job["steps"] if "continue-on-error" in step]
+        conditions += [(name, step.get("name") or step["with"]["name"]) for step in job["steps"] if "if" in step]
+    assert may_fail == [("post", "answer")]
+    refusals = [(name, "Refuse a re-run") for name in JOBS]
+    assert sorted(conditions) == sorted([*refusals, ("pick", "step"), ("pick", "task"), ("ask", "answer")])
+
+
 def test_no_job_has_both_a_secret_and_write_access():
     assert FLOW["permissions"] == {}
     assert {name: job["permissions"] for name, job in JOBS.items()} == RIGHTS

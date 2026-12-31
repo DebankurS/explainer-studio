@@ -131,6 +131,8 @@ They are in `scripts/bots/settings.json`, so changing one is a reviewed change.
 
 **They don't cover** voices, audio or the GPU worker. Nothing is spoken, transcribed or trained, and the GPU worker's own packages aren't tried. So a green run says nothing about these.
 
+**If GitHub stops every schedule in the repo, the weekly checks stop too,** and no reminder comes. GitHub does that after 60 days without activity.
+
 **`reminders` fails when:**
 
 - the Claude token expires in less than 30 days, by `claude_token_expires` in `scripts/bots/settings.json`. [How to renew it](PR_REVIEW.md#renewing-the-claude-token)
@@ -151,5 +153,5 @@ Two jobs save what they found as an artifact for 7 days: `packages.json` has the
 
 - A contributor's own workflow can use the same concurrency group, and so cancel a run. The next run finds the commands that no run had chosen yet, and a `/bot stop` without an answer. Write any other command again.
 - Up to 100 runs can wait. GitHub cancels any more, and the next run finds those commands too.
-- Logs, summaries and artifacts are public. They hold only fixed sentences, numbers and names made by code. The exceptions are the report on an issue and two artifacts: `task` with the text of the issue, and `answer` with Claude's checked answer. Artifacts are deleted after a day, those of the weekly checks after 7 days.
+- Logs, summaries and artifacts are public. Those of the bots hold only fixed sentences, numbers and names made by code. The exceptions are the report on an issue and two artifacts: `task` with the text of the issue, and `answer` with Claude's checked answer. The logs of the weekly checks can hold any text from other people's packages, so never trust what they say. Artifacts are deleted after a day, those of the weekly checks after 7 days.
 - If a run is cancelled while Claude works, by you or through the concurrency group, nothing more is written. The status comment keeps saying that Claude is looking into it, and the issue isn't triaged again by itself, also if it is new. For 7 days, the summary of each run names such open issues under "Never finished". Write `/bot triage` there to start again.

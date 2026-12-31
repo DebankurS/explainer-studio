@@ -65,6 +65,18 @@ def test_it_has_no_secret_no_write_access_and_cant_write_a_cache():
     assert TEXT.count("github.token") == 1 and "github.token" in json.dumps(JOBS["reminders"])
 
 
+def test_a_failing_step_fails_its_job_and_no_check_is_left_out():
+    assert FLOW["defaults"] == {"run": {"shell": "bash"}}
+    assert "continue-on-error" not in TEXT
+    conditions = set()
+    for name, job in JOBS.items():
+        assert not {"if", "needs", "defaults"} & set(job), name
+        assert not any("shell" in step for step in job["steps"]), name
+        conditions |= {(name, step.get("name", "upload")) for step in job["steps"] if "if" in step}
+    on_purpose = {(name, "Fail on purpose") for name in JOBS}
+    assert conditions == on_purpose | {("make-a-video", "Make and draft a Remotion video"), ("reminders", "upload")}
+
+
 def test_every_action_is_pinned_and_nothing_is_filled_into_a_script():
     lines = [line.strip().removeprefix("- ") for line in TEXT.splitlines() if re.search(r"\buses:", line)]
     known = "".join((ROOT / f".github/workflows/{name}.yml").read_text() for name in ("ci", "pr-review"))
@@ -169,6 +181,10 @@ def test_both_styles_are_drafted_and_the_log_says_what_isnt_tested():
     assert [step["run"].split()[-1] for step in runs] == list(draft_video.SIZES) == ["manim", "remotion"]
     assert runs[0]["id"] == "manim" and "if" not in runs[0]
     assert runs[1]["if"] == "success() || (failure() && steps.manim.conclusion == 'failure')"
+    libraries = place("make-a-video", "System libraries for Manim, and ffmpeg")
+    install = JOBS["make-a-video"]["steps"][libraries]["run"].split("apt-get install ")[1].split()
+    theirs = next(step["run"] for step in CI if step.get("name") == "System libraries for Manim").split("apt-get install ")[1].split()
+    assert set(install) == {"ffmpeg", *theirs} and libraries < place("make-a-video", "Make and draft a Manim video")
     first = JOBS["make-a-video"]["steps"][0]["run"]
     assert "no audio" in first and '| tee -a "$GITHUB_STEP_SUMMARY"' in first
 
@@ -471,3 +487,6 @@ def test_the_document_names_what_isnt_covered():
     section = text.split("## Weekly checks\n")[1].split("\n## ")[0]
     assert "**They don't cover** voices, audio or the GPU worker" in section
     assert all(f"`{job}`" in section for job in JOBS)
+    assert "If GitHub stops every schedule in the repo, the weekly checks stop too" in section
+    (public,) = [line for line in text.splitlines() if line.startswith("- Logs, summaries and artifacts are public")]
+    assert "logs of the weekly checks" in public and "any text from other people's packages" in public
