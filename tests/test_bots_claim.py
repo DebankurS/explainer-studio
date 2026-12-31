@@ -69,6 +69,14 @@ def test_the_one_status_comment_is_changed_in_place(run, github):  # noqa: F811
     assert posted(answer) == old | {"command": stop()["command"], "result": "stopped"}
 
 
+def test_with_two_status_comments_the_newest_answer_counts(run, github):  # noqa: F811
+    older = MARKER | {"command": {"id": 5, "time": when(4)}}
+    github.answer("issues_12_comments", [[bot_comment(40, older), bot_comment(41, MARKER), bot_comment(42, "<!-- upkeep {} -->")]])
+    assert status.read_status(12).comment == 41
+    github.answer("issues_12_comments", [[bot_comment(42, MARKER), bot_comment(41, MARKER)]])
+    assert status.read_status(12).comment == 41
+
+
 def test_a_damaged_status_comment_is_repaired(run, github):  # noqa: F811
     github.answer("issues_12_comments", [[bot_comment(40, "<!-- upkeep {oops} -->")]])
     assert run(stop())["code"] == 0

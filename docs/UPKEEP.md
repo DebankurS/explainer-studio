@@ -36,7 +36,7 @@ Write one at the very start of a comment on an issue or a pull request. Only you
 
 Only `/bot stop` is available yet. The summary names the others and does nothing. A command older than 24 hours is ignored, so switching a bot on doesn't start old ones.
 
-**`/bot stop`** works whenever `UPKEEP` is `on`, also at the daily limit, during a pause, and when the count fails. To let the bots work there again, remove the label.
+**`/bot stop`** works whenever `UPKEEP` is `on`, also at the daily limit, during a pause, and when the count fails. While an issue or pull request has the label, your other commands there are passed over too. To let the bots work there again, remove the label.
 
 **Each command gets one attempt.** If the run fails, look at the issue or pull request, then write the command again or add the label by hand.
 
