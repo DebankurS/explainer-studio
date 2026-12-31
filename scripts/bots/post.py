@@ -6,7 +6,7 @@ from pathlib import Path
 
 import triage
 from ask import REASONS, check_content
-from findings import leaks, read_output
+from findings import MAX_COMMENT, leaks, read_output
 from github_api import Unavailable, load_json, read, write
 from status import has_no_bots, issue_path, read_status, write_status
 from steps import check_step
@@ -63,7 +63,9 @@ def build_report(folder, step):
         return None, read_reason(folder)
     try:
         answer = read_answer(folder / "answer.json", step)
-        text = triage.render(answer, step, repo)
+        text = triage.render(answer, step, repo, triage.count_all_lines(answer, ROOT, step["commit"]))
+        if len(text.encode()) > MAX_COMMENT:
+            raise ValueError("the report is too long for a comment")
         if leaks(text):
             raise ValueError("the report holds something that looks like a credential")
     except (OSError, ValueError, RecursionError):

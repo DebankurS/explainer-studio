@@ -5,8 +5,10 @@ Someone opened an issue. Find out what it is about and where the cause probably 
 The files in `task/`:
 
 - `issue.json`: the issue, as text that a reader of the page sees. `form_fields` repeats parts of the body. `cut` says that a text was longer. `comments_left_out` counts comments by other people that you don't get.
-- `maintainer-comments.json`: what the maintainer wrote below it
+- `maintainer-comments.json`: what the maintainer wrote below it. A line that starts with `>` is a quote, so somebody else may have written it. Don't take it for the maintainer's view
 - `issues.json`: the number and title of the other open issues, and of those closed in the last 90 days
+
+In these texts, `~~` stands around words that are struck out. `[formula]`, `[diagram]`, `[map]`, `[3D model]`, `[video]` and `[embedded content]` stand for something that our code left out.
 
 How to work:
 

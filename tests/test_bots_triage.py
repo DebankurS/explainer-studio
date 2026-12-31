@@ -27,6 +27,7 @@ MOST_CALLS = 4
 TOKEN = "sk-ant-" + "oat01-" + "xY9z" * 20
 COMMENTS = "repos/owner/repo/issues/12/comments"
 FACTS = {"offered": [3, 4, 5, 6], "comments_left_out": 0, "collapsed": False}
+LENGTHS = {"explainer/voice.py": 9}
 OPTIONS = [{"text": "Check it first", "recommended": True}, {"text": "Do nothing", "recommended": False}]
 ANSWER = {
     "kind": "bug",
@@ -74,6 +75,70 @@ def test_hidden_text_doesnt_reach_the_files(start, github):  # noqa: F811
     assert "Hello  world  text" in about["body"]["text"] and "```\nexplainer draft <name>\n```" in about["body"]["text"]
     assert "List<int> and i <n\n[formula]" in about["body"]["text"] and "\n- " in about["body"]["text"]
     assert done["step"]["collapsed"] is True and "inside" in about["body"]["text"]
+
+
+DRAWN = """<p dir="auto">Before</p><section class="js-render-needs-enrichment render-needs-enrichment" data-type="{kind}" aria-label="HIDDEN">
+  <div class="js-render-enrichment-target" data-json="HIDDEN" data-plain="HIDDEN" dir="auto">
+    <div class="render-plaintext-hidden" dir="auto"><pre lang="{kind}" class="notranslate">graph TD
+  %% HIDDEN
+  A--&gt;B</pre></div>
+  </div>
+  <span class="js-render-enrichment-loader" role="presentation"><span><svg viewBox="0 0 16 16"><circle cx="8"></circle><path d="M1"/></svg>
+  <span class="sr-only">HIDDEN</span></span></span>
+</section><p dir="auto">After</p>"""
+
+
+@pytest.mark.parametrize(
+    ("kind", "word"),
+    [("mermaid", "[diagram]"), ("geojson", "[map]"), ("topojson", "[map]"), ("stl", "[3D model]"), ("later", "[embedded content]")],
+)
+def test_a_drawing_is_left_out_as_a_whole(kind, word):
+    text, _ = issues.read_page(DRAWN.replace("{kind}", kind))
+    assert text.split() == ["Before", *word.split(), "After"]
+
+
+@pytest.mark.parametrize(
+    ("page", "text"),
+    [
+        ("a<later-widget>HIDDEN<br><b>HIDDEN</b><later-widget>HIDDEN</later-widget>HIDDEN</later-widget>b", "a[embedded content]b"),
+        ("a<section>HIDDEN</section>b", "a[embedded content]b"),
+        ('a<div data-plain="x">HIDDEN<div>HIDDEN</div>HIDDEN</div>b', "a[embedded content]b"),
+        ('a<span class="x-enrichment-y">HIDDEN</span>b', "a[embedded content]b"),
+        ('a<video src="x">HIDDEN</video>b', "a[video]b"),
+        ("a<svg><title>HIDDEN</title><text>HIDDEN</text></svg>b", "ab"),
+        ("a<later-widget><p>HIDDEN", "a[embedded content]"),
+        ('a<img data-json="HIDDEN">b', "a[embedded content]b"),
+        ('<section data-footnotes=""><ol><li>note</li></ol></section>', "- note"),
+        ('<themed-picture><picture><source srcset="x"><img alt="HIDDEN"></picture></themed-picture>b', "b"),
+        ("<p>a <img> <input> b</p><p>c</p>", "a   b\n\nc"),
+    ],
+)
+def test_only_known_content_is_passed_on(page, text):
+    assert issues.read_page(page)[0] == text
+
+
+QUOTES = [
+    ("<blockquote>\n<p>THEIRS</p>\n<p>more</p>\n</blockquote>\n<p>mine</p>", ["> THEIRS", ">", "> more", "mine"]),
+    ("<blockquote><p>a</p><blockquote><p>b</p></blockquote></blockquote>c", ["> a", ">", "> > b", "c"]),
+    ("<blockquote>a<br>b\u2028c<pre>d\ne</pre></blockquote>f", ["> a", "> b", "> c", "> ```", "> d", "> e", "> ```", "f"]),
+    ("<blockquote><p>never ends", ["> never ends"]),
+    ("<p>I say <del>this</del> <s>and</s> <strike>that</strike></p>", ["I say ~~this~~ ~~and~~ ~~that~~"]),
+]
+
+
+@pytest.mark.parametrize(("page", "lines"), QUOTES)
+def test_quotes_and_struck_out_text_keep_their_mark(page, lines):
+    assert [line for line in issues.read_page(page)[0].splitlines() if line] == lines
+
+
+def test_a_quote_doesnt_look_like_the_maintainers_words(start, github):  # noqa: F811
+    said = a_comment(1, "x") | {"body_html": QUOTES[0][0]}
+    github.answer("issues_12_comments", [[said]])
+    (item,) = read_task(start(task="triage", number="12", **ON), "maintainer-comments")
+    assert "\n> more\n" in item["text"] and item["text"].endswith("\nmine")
+    prompt = ask.read_prompt("triage")
+    words = {issues.LEFT_OUT, *issues.EMBEDDED.values(), *issues.DRAWN.values()} - {""}
+    assert "starts with `>`" in prompt and "`~~`" in prompt and all(f"`{word}`" in prompt for word in words)
 
 
 def test_the_rendered_page_is_asked_for(github, monkeypatch):  # noqa: F811
@@ -206,6 +271,67 @@ def test_a_status_that_cant_be_read_holds_up_only_its_issue(start, github):  # n
     assert done["code"] == 1 and done["step"] is None and "about new issues" in done["summary"]
 
 
+def test_the_comments_of_waiting_issues_arent_read_at_the_limit(start, github):  # noqa: F811
+    offer_new(github, an_issue(21, comments=1), an_issue(22))
+    read_one = "repos/owner/repo/issues/21/comments"
+    assert start("schedule", **ON)["step"]["item"] == 21
+    assert read_one in [path for path, _ in github.calls()]
+    for number in range(3):
+        github.run(step=a_step(item=number + 1, state=f"issue-{number + 1}"))
+    before = len(github.calls())
+    done = start("schedule", **ON)
+    assert done["code"] == 0 and done["step"] is None and "[#22]" in done["summary"] and "[#21]" not in done["summary"]
+    assert read_one not in [path for path, _ in github.calls()[before:]]
+
+
+def test_a_tried_issue_with_a_report_isnt_named(start, github):  # noqa: F811
+    github.run(step=a_step(item=21, state="issue-21"))
+    offer_new(github, an_issue(21, comments=1))
+    github.answer("issues_21_comments", [[status_comment(7, None, result="done")]])
+    done = start("schedule", **ON)
+    assert done["code"] == 0 and "[#21]" not in done["summary"]
+    github.answer("issues_21_comments", [[a_comment(1, "x", STRANGER)]])
+    assert pick.PASSED["tried"] in start("schedule", **ON)["summary"]
+
+
+def left_behind(issue, result="started", **fields):
+    url = f"https://api.github.com/repos/owner/repo/issues/{issue}"
+    return status_comment(issue + 50, None, result=result) | {"issue_url": url, "created_at": when(30)} | fields
+
+
+def test_a_report_that_was_never_finished_is_named(start, github):  # noqa: F811
+    others = [left_behind(9, "done"), left_behind(9, id=60, user={"id": STRANGER}), left_behind(9, id=61, body=None)]
+    github.answer("issues_comments", [[left_behind(12), *others]])
+    done = start("schedule", UPKEEP="on")
+    assert done["code"] == 0 and done["step"] is None
+    assert "- **Never finished:** [#12](https://github.com/owner/repo/issues/12): " in done["summary"] and "[#9]" not in done["summary"]
+    assert "/bot triage" in done["summary"] and "::warning::Claude was stopped before the report was finished: #12" in done["log"]
+    asked_for = [
+        pick.datetime.fromisoformat(query["since"]).timestamp() for path, query in github.calls() if path.endswith("issues/comments")
+    ]
+    assert abs(max(asked_for) - min(asked_for) - 6 * 24 * 3600) < 5
+
+
+@pytest.mark.parametrize("fields", [{"state": "closed"}, {"labels": [{"name": "no-bots"}]}])
+def test_a_closed_or_stopped_issue_isnt_named(start, github, fields):  # noqa: F811
+    github.answer("issues_comments", [[left_behind(12)]])
+    github.answer("issues_12", an_issue(12, **fields))
+    assert "Never finished" not in start("schedule", UPKEEP="on")["summary"]
+
+
+def test_the_issue_of_this_run_isnt_named(start, github):  # noqa: F811
+    github.answer("issues_comments", [[left_behind(12), left_behind(9)]])
+    done = start(task="triage", number="12", **ON)
+    assert done["step"]["item"] == 12 and "Never finished:** [#9]" in done["summary"] and "Never finished:** [#12]" not in done["summary"]
+
+
+def test_an_unfinished_report_that_cant_be_read_is_a_problem(start, github):  # noqa: F811
+    github.answer("issues_comments", [[left_behind(12)]])
+    github.answer("issues_12", b"oops")
+    done = start("schedule", UPKEEP="on")
+    assert done["code"] == 1 and "reports that were never finished" in done["summary"]
+
+
 def test_a_fourth_new_issue_waits_but_a_command_doesnt(start, github):  # noqa: F811
     for number in range(3):
         github.run(step=a_step(item=number + 1, state=f"issue-{number + 1}"))
@@ -315,6 +441,8 @@ def test_a_command_at_the_limit_gets_one_answer(github, start, run):  # noqa: F8
 
 
 def test_a_command_with_a_failed_count_gets_one_answer(github, start, run):  # noqa: F811
+    for number in range(10):
+        github.run(step=a_step(bot="docs", task="docs", state=f"x-{number}"), event="workflow_dispatch")
     (github.folder / "actions_workflows_upkeep.yml_runs_schedule").unlink()
     github.answer("issues_comments", [[comment(6, "/bot triage")]])
     done = start("issue_comment", **ON)
@@ -346,6 +474,29 @@ def test_a_report_is_written_into_the_one_comment(run, github):  # noqa: F811
     assert f"https://github.com/owner/repo/blob/{HEAD}/explainer/voice.py?plain=1#L3" in body
     assert "1. Check it first **(recommended)**\n2. Do nothing\n" in body
     assert body.rstrip().splitlines()[-1].startswith("**For the maintainer:** `/bot triage`")
+    assert "The pace is wrong" in done["summary"]
+    assert done["log"] == "The status comment on #12 is written, and the label `bug` is added.\n"
+
+
+def test_a_new_comment_still_answers_the_command(run):
+    command = {"id": 6, "time": when(1)}
+    ((method, path, body), *_) = run(ANSWER, cause="command", command=command)["writes"]
+    assert (method, path) == ("POST", COMMENTS) and status.read_marker(body["body"])["command"] == command
+
+
+def test_a_line_that_doesnt_exist_isnt_linked(run):
+    last = len((ROOT / "SECURITY.md").read_text().splitlines())
+    for line, linked in ((last, True), (last + 1, False)):
+        done = run(place("SECURITY.md", line))
+        link = f"[SECURITY.md](https://github.com/owner/repo/blob/{HEAD}/SECURITY.md)"
+        body = html.unescape(done["writes"][0][2]["body"]).replace("\u200b", "")
+        assert (link in body) != linked and (f"SECURITY.md?plain=1#L{line})" in body) == linked and (f"line {line}" in body) == linked
+
+
+@pytest.mark.parametrize(("content", "lines"), [(b"", 0), (b"a", 1), (b"a\n", 1), (b"a\nb", 2)])
+def test_the_lines_of_a_file_are_counted(monkeypatch, content, lines):
+    monkeypatch.setattr(triage, "git", lambda *_, **__: content)
+    assert triage.count_lines(ROOT, HEAD, "x") == lines
 
 
 def test_a_dry_run_writes_only_the_summary(run, github):  # noqa: F811
@@ -355,9 +506,9 @@ def test_a_dry_run_writes_only_the_summary(run, github):  # noqa: F811
 
 
 def test_what_wasnt_read_or_shown_is_said():
-    text = triage.render(ANSWER, a_step(**FACTS), "owner/repo")
+    text = triage.render(ANSWER, a_step(**FACTS), "owner/repo", LENGTHS)
     assert "Not read" not in text and "collapsed" not in text and "```" not in text
-    text = triage.render(ANSWER, a_step(**FACTS | {"comments_left_out": 3, "collapsed": True}), "owner/repo")
+    text = triage.render(ANSWER, a_step(**FACTS | {"comments_left_out": 3, "collapsed": True}), "owner/repo", LENGTHS)
     assert "**Not read:** 3 comments by other people." in text and "Open it before you use a command" in text
 
 
@@ -555,17 +706,25 @@ def test_an_abusive_answer_reaches_nobody(run, github):  # noqa: F811
     assert "https://evil" not in body and [line for line in body.splitlines() if re.match("[#/]|<!--", line)] == [body.splitlines()[0]]
 
 
-def test_the_longest_report_fits_into_a_comment():
+def longest(char):
     def text(length):
-        return "$" * length
+        return char * length
 
-    schema = ask.read_schema("triage")["properties"]
-    assert schema["cause"]["maxLength"] == 1000
-    answer = WORKER | {"summary": text(600), "cause": text(1000), "missing": [text(300)] * 5, "duplicates": [3, 4, 5]}
-    answer |= {"evidence": [{"path": "x" * 300, "line": 9, "text": text(300)}] * 5, "commands": WORKER["commands"] * 3}
-    answer |= {"next": {"kind": "design_choice", "options": [{"text": text(300), "recommended": True}] * 3}}
-    ask.check_shape(answer, ask.read_schema("triage"))
-    assert len(triage.render(answer, a_step(**FACTS | {"comments_left_out": 9, "collapsed": True}), "owner/repo").encode()) < 60_000
+    answer = WORKER | {"kind": "other", "summary": text(600), "cause": text(1000), "missing": [text(300)] * 5, "duplicates": [3, 4, 5]}
+    answer |= {"evidence": [{"path": "explainer/voice.py", "line": 9, "text": text(300)}] * 5, "commands": WORKER["commands"] * 3}
+    options = [{"text": text(300), "recommended": number == 0} for number in range(3)]
+    return answer | {"next": {"kind": "design_choice", "options": options}}
+
+
+def test_a_report_that_is_too_long_for_a_comment_is_refused(run):
+    fits = run(longest("a"))
+    assert fits["code"] == 0 and "looks at this issue again" in fits["writes"][0][2]["body"]
+    step = a_step(commit=HEAD, **FACTS)
+    ask.check_content("triage", longest("@"), FACTS["offered"], triage.read_paths(ROOT, HEAD))
+    assert len(triage.render(longest("@"), step, "owner/repo", LENGTHS).encode()) > post.MAX_COMMENT
+    done = run(longest("@"))
+    ((_, _, body),) = done["writes"]
+    assert done["code"] == 1 and post.WHY["unusable_answer"] in body["body"] and status.read_marker(body["body"])["result"] == "failed"
 
 
 def test_a_security_problem_gets_no_details(run, github):  # noqa: F811

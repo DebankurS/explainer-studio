@@ -1,6 +1,7 @@
 import os
 import sys
 from pathlib import Path
+from urllib.parse import quote
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "review"))
 
@@ -39,6 +40,21 @@ PRIVATE = "https://github.com/{repo}/security/advisories/new"
 def read_paths(repo, commit):
     listed = git(repo, "ls-tree", "-r", "-z", "--name-only", "--full-tree", commit).split(b"\0")[:-1]
     return {os.fsdecode(path) for path in listed}
+
+
+def count_lines(repo, commit, path):
+    data = git(repo, "cat-file", "blob", f"{commit}:{path}", allowed=(0, 128))
+    return data.count(b"\n") + (data[-1:] not in (b"", b"\n"))
+
+
+def count_all_lines(answer, repo, commit):
+    return {item["path"]: count_lines(repo, commit, item["path"]) for item in answer.get("evidence", ())}
+
+
+def link_place(place, item, lengths):
+    if item["line"] <= lengths[item["path"]]:
+        return link(place, item["path"], item["line"])
+    return f"[{escape(item['path'], 100)}](https://github.com/{place['repo']}/blob/{place['head']}/{quote(item['path'])})"
 
 
 def is_security(answer):
@@ -94,7 +110,7 @@ def render_security(repo):
     )
 
 
-def render(answer, step, repo):
+def render(answer, step, repo, lengths):
     if is_security(answer):
         return render_security(repo)
     place = {"repo": repo, "head": step["commit"]}
@@ -111,7 +127,7 @@ def render(answer, step, repo):
         lines.append(f"- **Possibly the same as:** {', '.join(f'#{number}' for number in answer['duplicates'])}")
     if answer["evidence"]:
         lines += ["", "**Where to look**", ""]
-        lines += [f"- {link(place, item['path'], item['line'])}: {escape(item['text'], 300)}" for item in answer["evidence"]]
+        lines += [f"- {link_place(place, item, lengths)}: {escape(item['text'], 300)}" for item in answer["evidence"]]
     if answer["missing"]:
         lines += ["", "**What is still missing**", "", *(f"- {escape(text, 300)}" for text in answer["missing"])]
     lines += ["", f"**Suggested next step:** {NEXT[answer['next']['kind']]}"]

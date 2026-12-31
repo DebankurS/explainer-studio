@@ -67,6 +67,7 @@ FACTS = [
         "**One triage** may use at most ${tasks[triage][dollars]:.2f} at list prices, "
         "{tasks[triage][turns]} turns and {tasks[triage][minutes]} minutes",
     ),
+    ("scripts/bots/pick.py", UPKEEP, "For {STUCK_DAYS} days, the summary of each run names such open issues"),
     ("scripts/bots/issues.py", UPKEEP, "of those closed in the last {CLOSED_DAYS} days"),
     ("scripts/bots/issues.py", "scripts/bots/triage.md", "of those closed in the last {CLOSED_DAYS} days"),
 ]

@@ -7,7 +7,7 @@ import sys
 import traceback
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from ask import read_settings
@@ -15,16 +15,16 @@ from github_api import Unavailable, read_list
 from inputs import COMMIT
 from issues import find_new, read_issue, triage_facts, triage_files, why_no_triage
 from limits import WINDOW, History, read_history, read_time
-from status import has_no_bots, read_status
+from status import ISSUE, find_started, has_no_bots, read_status
 from steps import BOTS, HELD_BACK, OPTIONAL, REASONS, VERSION, check_new_step, is_number, write_step
 
 STRICTNESS = ("off", "dry-run", "on")
 NUMBER = re.compile(r"[1-9][0-9]{0,14}", re.ASCII)
-ISSUE = re.compile(r"/issues/([1-9][0-9]{0,14})", re.ASCII)
 DATA_FILE = re.compile(r"[a-z][a-z0-9_-]*\.json")
 COMMANDS = {"triage": "triage", "fix": "fix", "stop": None}
 AVAILABLE = ("stop", "triage")
 HOLDS_BACK = ("daily_limit", "count_failed")
+STUCK_DAYS = 7
 UNKNOWN = "unknown"
 PASSED = {
     "not_available": "it isn't available yet",
@@ -162,24 +162,24 @@ def find_commands(context):
 def find_new_issues(context):
     unread = False
     for issue in find_new(read_settings()["triage_from"], int(os.environ["GITHUB_REPOSITORY_OWNER_ID"])):
-        number, blocked = issue["number"], None
+        number = issue["number"]
         if has_no_bots(issue["labels"]):
             continue
-        try:
-            if issue["comments"] and read_status(number).comment is not None:
-                continue
-        except Unavailable:
-            blocked, unread = "unreadable", True
-        yield Candidate(
+        candidate = Candidate(
             task="triage",
             cause="automatic",
             reason="new_issue",
             state=f"issue-{number}",
             bot="triage",
             item=number,
-            blocked=blocked,
             **for_triage(number, context),
         )
+        try:
+            if issue["comments"] and (why_not(candidate, context) not in (None, "tried") or read_status(number).comment is not None):
+                continue
+        except Unavailable:
+            candidate, unread = replace(candidate, blocked="unreadable"), True
+        yield candidate
     if unread:
         raise Unavailable
 
@@ -228,6 +228,7 @@ class Notes:
     passed: list = field(default_factory=list)
     broken: list = field(default_factory=list)
     problems: list = field(default_factory=list)
+    stuck: list = field(default_factory=list)
 
     def add_broken(self, sentence, error):
         self.broken.append(sentence)
@@ -282,6 +283,23 @@ def choose(sources, context):
     return None, {}, notes
 
 
+def find_stuck(context, notes, chosen):
+    since = context.now - timedelta(days=STUCK_DAYS)
+    try:
+        for number in find_started(since.strftime("%Y-%m-%dT%H:%M:%SZ")):
+            if chosen is not None and chosen.item == number:
+                continue
+            issue = read_issue(number)
+            if issue["state"] == "open" and not has_no_bots(issue["labels"]):
+                notes.stuck.append(number)
+    except (KeyError, Unavailable):
+        notes.problems.append("GitHub didn't give a usable answer about reports that were never finished, so some may be missing here.")
+    except (Exception, SystemExit) as error:
+        notes.add_broken("The search for reports that were never finished stopped with an error.", error)
+    if notes.stuck:
+        print(f"::warning::Claude was stopped before the report was finished: {', '.join(f'#{number}' for number in notes.stuck)}")
+
+
 def choose_sources(task, number):
     if not task:
         if number:
@@ -328,6 +346,11 @@ def summarize(chosen, mode, notes, history):
     elif paused := [bot for bot in BOTS if history.pause(bot)]:
         lines.append(f"- **Paused after failed Claude runs:** {', '.join(paused)}")
     lines += [f"- **Passed over:** {describe(candidate)}: {PASSED[why]}" for candidate, why in notes.passed]
+    lines += [
+        f"- **Never finished:** [#{number}](https://github.com/{os.environ['GITHUB_REPOSITORY']}/issues/{number}): its status comment says that "
+        "Claude is working, but no run is. Write `/bot triage` there to start again"
+        for number in notes.stuck
+    ]
     lines += [f"- **Broken:** {sentence}" for sentence in notes.broken]
     for run in history.runs:
         lines += [f"- **Not readable:** `{name}` of run {run.number}, {UNREADABLE[name]}" for name in run.unreadable]
@@ -365,6 +388,7 @@ def pick(out, data):
     now = datetime.now(UTC).replace(microsecond=0)
     context = Context(now, os.environ["GITHUB_EVENT_NAME"], modes, read_history(now))
     chosen, files, notes = choose(sources, context)
+    find_stuck(context, notes, chosen)
     mode = modes[chosen.bot] if chosen else modes[None]
     if chosen:
         out.mkdir(parents=True)

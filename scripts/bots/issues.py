@@ -20,24 +20,53 @@ EMPTY = "No response"
 HEADINGS = {f"h{level}": "#" * level + " " for level in range(1, 7)}
 BLOCKS = {"blockquote", "br", "dd", "details", "div", "dl", "dt", "hr", "li", "ol", "p", "pre", "section", "summary", "table", "tr", "ul"}
 CELLS = {"td", "th"}
-NOT_SHOWN = {"math-renderer": "[formula]"}
+STRUCK = {"del", "s", "strike"}
+VOID = {"br", "col", "hr", "img", "input", "source", "wbr"}
+INLINE = set(
+    "a abbr b bdi bdo big caption cite code dfn em figcaption figure g-emoji i ins kbd mark picture q rp rt ruby samp small span strong sub "
+    "sup tbody tfoot thead tt var markdown-accessiblity-table themed-picture".split()
+)
+KNOWN = {*INLINE, *VOID, *STRUCK, *BLOCKS, *CELLS, *HEADINGS}
+LEFT_OUT = "[embedded content]"
+EMBEDDED = {"math-renderer": "[formula]", "video": "[video]", "svg": ""}
+DRAWN = {"mermaid": "[diagram]", "geojson": "[map]", "topojson": "[map]", "stl": "[3D model]"}
+LINE_BREAK = re.compile("[\u2028\u2029]")
 HIDDEN = {"Cc", "Cf", "Cs", "Co", "Cn"}
 IGNORABLE = re.compile(
     "[\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u2800\u3164\ufe00-\ufe0f\uffa0\U000e0000-\U000e0fff]",
 )
 
 
+def left_out(tag, attrs):
+    if tag not in KNOWN:
+        return EMBEDDED.get(tag, LEFT_OUT)
+    drawn = "enrichment" in (attrs.get("class") or "") or not {"data-json", "data-plain"}.isdisjoint(attrs)
+    if drawn or (tag == "section" and "data-footnotes" not in attrs):
+        return DRAWN.get(attrs.get("data-type"), LEFT_OUT)
+    return None
+
+
 class Page(HTMLParser):
     def __init__(self):
         super().__init__(convert_charrefs=True)
-        self.parts, self.inside, self.collapsed = [], [], False
+        self.parts, self.outer, self.skipped, self.collapsed = [], [], [], False
 
     def handle_starttag(self, tag, attrs):
-        if tag == "details" and "open" not in dict(attrs):
+        attrs = dict(attrs)
+        instead = left_out(tag, attrs)
+        if self.skipped or instead is not None:
+            if not self.skipped:
+                self.parts.append(instead)
+            if tag not in VOID:
+                self.skipped.append(tag)
+            return
+        if tag == "details" and "open" not in attrs:
             self.collapsed = True
-        if tag in NOT_SHOWN:
-            self.inside.append(tag)
-            self.parts.append(NOT_SHOWN[tag])
+        if tag == "blockquote":
+            self.outer.append(self.parts)
+            self.parts = []
+        elif tag in STRUCK:
+            self.parts.append("~~")
         elif tag in HEADINGS:
             self.parts.append(f"\n\n{HEADINGS[tag]}")
         elif tag == "pre":
@@ -50,16 +79,31 @@ class Page(HTMLParser):
             self.parts.append("\n")
 
     def handle_endtag(self, tag):
-        if tag in NOT_SHOWN and tag in self.inside:
-            self.inside.remove(tag)
+        if self.skipped:
+            if tag in self.skipped:
+                del self.skipped[len(self.skipped) - 1 - self.skipped[::-1].index(tag) :]
+        elif tag == "blockquote" and self.outer:
+            self.end_quote()
+        elif tag in STRUCK:
+            self.parts.append("~~")
         elif tag == "pre":
             self.parts.append("\n```\n")
         elif tag in BLOCKS or tag in HEADINGS:
             self.parts.append("\n")
 
     def handle_data(self, data):
-        if not self.inside:
-            self.parts.append(data)
+        if not self.skipped:
+            self.parts.append(LINE_BREAK.sub("\n", data))
+
+    def end_quote(self):
+        quoted = tidy("".join(self.parts))
+        self.parts = [*self.outer.pop(), "\n", *(f"> {line}\n" for line in quoted.split("\n")), "\n"]
+
+    def read(self):
+        self.close()
+        while self.outer:
+            self.end_quote()
+        return tidy("".join(self.parts))
 
 
 def clean(text):
@@ -67,12 +111,15 @@ def clean(text):
     return IGNORABLE.sub("", kept)
 
 
+def tidy(text):
+    text = re.sub(r"[ \t]+\n", "\n", clean(text))
+    return re.sub(r"\n{3,}", "\n\n", text).strip()
+
+
 def read_page(html):
     page = Page()
     page.feed(html or "")
-    page.close()
-    text = re.sub(r"[ \t]+\n", "\n", clean("".join(page.parts)))
-    return re.sub(r"\n{3,}", "\n\n", text).strip(), page.collapsed
+    return page.read(), page.collapsed
 
 
 def clean_title(title):
