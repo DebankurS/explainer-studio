@@ -89,9 +89,10 @@ def test_a_damaged_status_comment_is_repaired(run, github):  # noqa: F811
 
 
 @pytest.mark.parametrize("last", [7, 8])
-def test_an_answered_command_changes_nothing(run, github, last):  # noqa: F811
+@pytest.mark.parametrize("change", [{}, {"bot": "triage", "task": "triage", "claude": True}])
+def test_an_answered_command_changes_nothing(run, github, last, change):  # noqa: F811
     github.answer("issues_12_comments", [[bot_comment(40, MARKER | {"command": {"id": last, "time": when(1)}}), bot_comment(41, MARKER)]])
-    done = run(stop())
+    done = run(stop(**change))
     assert done["code"] == 1 and "already answered" in done["summary"] and not github.writes()
 
 
