@@ -60,7 +60,7 @@ LIMIT_REASONS = {
     "error_max_budget_usd": "dollar_limit",
     "error_max_structured_output_retries": "unusable_answer",
 }
-PLAN_USED_UP = re.compile(r"hit your [^·\n]*(?:limit|budget)", re.IGNORECASE)
+PLAN_USED_UP = re.compile(r"hit your [^·\n]*(?:limit|budget)|usage credits ran out|out of usage credits", re.IGNORECASE)
 MIN_RUNS = 3
 MAX_ERROR = 300
 

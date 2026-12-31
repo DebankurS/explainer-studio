@@ -100,19 +100,20 @@ def test_outside_text_and_secrets_stay_out_of_the_command(start, repo, claude, m
     assert [name for name, value in call["env"].items() if TOKEN in value] == ["CLAUDE_CODE_OAUTH_TOKEN"]
 
 
-@pytest.mark.parametrize("task", ["self-test"])
-def test_the_flags_are_the_reviewers_plus_the_limits(ask, task):
-    limits = ask.choose_limits(task)
-    ours = ask.claude_args(task, limits)
+def test_the_flags_are_the_reviewers_plus_the_limits(ask):
     settings = ask.reviewer.read_settings()
-    theirs = ask.reviewer.claude_args(settings["review"]["find"], settings["tools"], "find")
-    own = ("--model", "--effort", "--json-schema")
-    for args in (ours, theirs):
-        for name in own:
-            option(args, name)
-            place = args.index(name)
-            del args[place : place + 2]
-    assert ours == [*theirs, "--max-budget-usd", str(limits["dollars"]), "--max-turns", str(limits["turns"])]
+    tasks = ask.available_tasks()
+    assert tasks
+    for task in tasks:
+        limits = ask.choose_limits(task)
+        ours = ask.claude_args(task, limits)
+        theirs = ask.reviewer.claude_args(settings["review"]["find"], settings["tools"], "find")
+        for args in (ours, theirs):
+            for name in ("--model", "--effort", "--json-schema"):
+                option(args, name)
+                place = args.index(name)
+                del args[place : place + 2]
+        assert ours == [*theirs, "--max-budget-usd", str(limits["dollars"]), "--max-turns", str(limits["turns"])], task
 
 
 def test_the_safety_flags_reach_claude(start, claude):  # noqa: F811
@@ -182,6 +183,11 @@ ALLOWED = {"type": "rate_limit_event", "rate_limit_info": {"status": "allowed_wa
             (result(**FAILED, api_error_status=429, result=LIMITED.format(limit)), "plan_used_up")
             for limit in ("session limit", "weekly limit", "Sonnet limit", "monthly spend limit", "team's shared budget")
         ),
+        *(
+            (result(**FAILED, api_error_status=429, result=message), "plan_used_up")
+            for message in ("Usage credits ran out before the response was finished.", "Out of usage credits · waiting for auto-reload")
+        ),
+        (result(**FAILED, api_error_status=429, result="Usage credits required for 1M context"), "other"),
         ([REJECTED, *result(**FAILED, api_error_status=429, result="")], "plan_used_up"),
         (result(subtype="error_max_budget_usd", is_error=True), "dollar_limit"),
         (result(subtype="error_max_turns", is_error=True, terminal_reason="max_turns"), "turn_limit"),
@@ -250,6 +256,12 @@ def test_only_a_commit_on_main_is_used(ask, start, repo, claude, commit):  # noq
 def test_a_link_in_the_data_is_refused(start, repo, claude, tmp_path):  # noqa: F811
     (tmp_path / "private.txt").write_text("private")
     (repo.data / "more/link.json").symlink_to(tmp_path / "private.txt")
+    assert start()[2]["reason"] == "other" and not claude.calls
+
+
+def test_a_data_folder_that_is_a_link_is_refused(start, repo, claude, tmp_path):  # noqa: F811
+    real = repo.data.rename(tmp_path / "real")
+    repo.data.symlink_to(real, target_is_directory=True)
     assert start()[2]["reason"] == "other" and not claude.calls
 
 
