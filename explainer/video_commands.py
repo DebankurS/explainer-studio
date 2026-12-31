@@ -84,9 +84,9 @@ def narrate_there(parser):
 def narrate_options(parser):
     parser.add_argument("name", nargs="?", metavar="<name>", help="the video's name")
     parser.add_argument("--publish", action="store_true", help="use your publish voice for this video, from now on")
-    parser.add_argument("--fresh", action="store_true", help="make every line again")
+    parser.add_argument("--fresh", action="store_true", help="make every line again, not only new and changed ones")
     narrate_there(parser)
-    parser.add_argument("--names-only", action="store_true", help="only check that every name has a pronunciation")
+    parser.add_argument("--names-only", action="store_true", help="narrate nothing; only list the names that have no pronunciation yet")
     parser.add_argument("--finishing", action="store_true", help=argparse.SUPPRESS)
 
 
@@ -243,11 +243,11 @@ EVERYDAY = {
     "finish": Command("narrate and render one or more videos", finish_options, run_finish),
 }
 OTHERS = {
-    "narrate": Command("speak and check every line", narrate_options, run_narrate),
+    "narrate": Command("speak and check new and changed lines", narrate_options, run_narrate),
     "redo": Command("give the lines with a phrase a new take", redo_options, run_redo, example=' gradient_descent "rate"'),
     "render": Command("make the final result", render_options, run_render),
     "sheet": Command("make pictures of the newest render or draft, to check the layout", sheet_options, run_sheet),
-    "play": Command("watch finished videos in the browser", play_options, run_play),
+    "play": Command("watch finished videos in the browser, until you press Ctrl+C", play_options, run_play),
     "move": Command("put finished videos in a folder", move_options, run_move, example=" gradient_descent --to ml"),
     "setup": Command("get this computer ready to make videos", setup_options, run_setup, example=""),
 }

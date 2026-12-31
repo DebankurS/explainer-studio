@@ -147,9 +147,9 @@ def run_voice_eval(args):
 
 VOICE = {
     "voice new": Command("start a recording session", voice_new_options, run_voice_new, example=" 02_general"),
-    "voice record": Command("record the next take", voice_record_options, run_voice_record, example=" 02_general"),
+    "voice record": Command("record and check a take", voice_record_options, run_voice_record, example=" 02_general"),
     "voice process": Command("turn recordings into checked clips", voice_process_options, run_voice_process, example=""),
-    "voice train": Command("start training", voice_train_options, run_voice_train, example=" v2"),
-    "voice status": Command("show how training is going", voice_status_options, run_voice_status, example=""),
-    "voice eval": Command("score checkpoints, or compare voices", voice_eval_options, run_voice_eval, example=" v2"),
+    "voice train": Command("train your voice on the GPU worker, in the background", voice_train_options, run_voice_train, example=" v2"),
+    "voice status": Command("show how training is going, and the saved checkpoints", voice_status_options, run_voice_status, example=""),
+    "voice eval": Command("score checkpoints, or compare voices of any engine", voice_eval_options, run_voice_eval, example=" v2"),
 }
