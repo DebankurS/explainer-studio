@@ -1,6 +1,7 @@
 import ast
 import json
 import re
+from datetime import date
 from functools import cache
 from pathlib import Path
 
@@ -67,6 +68,10 @@ FACTS = [
         "**One triage** may use at most ${tasks[triage][dollars]:.2f} at list prices, "
         "{tasks[triage][turns]} turns and {tasks[triage][minutes]} minutes",
     ),
+    (BOTS, REVIEW, "expect it to stop working around {claude_token_expires:%-d %B %Y}"),
+    ("scripts/bots/reminders.py", REVIEW, "fail when it is less than {TOKEN_DAYS} days away"),
+    ("scripts/bots/reminders.py", UPKEEP, "the Claude token expires in less than {TOKEN_DAYS} days"),
+    ("scripts/bots/reminders.py", UPKEEP, "hasn't had a scheduled run for {SCHEDULE_DAYS} days"),
     ("scripts/bots/pick.py", UPKEEP, "For {STUCK_DAYS} days, the summary of each run names such open issues"),
     ("scripts/bots/issues.py", UPKEEP, "of those closed in the last {CLOSED_DAYS} days"),
     ("scripts/bots/issues.py", "scripts/bots/triage.md", "of those closed in the last {CLOSED_DAYS} days"),
@@ -105,7 +110,7 @@ def read_values(path, text):
         return yaml.safe_load(text)["env"]
     if path.endswith(".json"):
         values = json.loads(text)
-        return values["limits"] | {"tasks": values["tasks"]}
+        return values["limits"] | {"tasks": values["tasks"], "claude_token_expires": date.fromisoformat(values["claude_token_expires"])}
     return remotion_values(text) if path.endswith(".ts") else python_values(text)
 
 
@@ -152,6 +157,7 @@ def test_the_document_states_the_value_in_the_code(source, document, sentence):
         ("templates/remotion/src/timeline.ts", STYLES, "bottom: 100", "bottom: 120", "120 bottom"),
         (".github/workflows/pr-review.yml", REVIEW, "OUTSIDE_LIMIT: 10", "OUTSIDE_LIMIT: 20", "only 20 runs"),
         (BOTS, UPKEEP, '"claude_runs_per_day": 10', '"claude_runs_per_day": 20', "all bots | 20 |"),
+        (BOTS, REVIEW, '"claude_token_expires": "2027-12-28"', '"claude_token_expires": "2028-01-05"', "around 5 January 2028"),
     ],
 )
 def test_a_changed_value_names_the_document_and_the_sentence(source, document, old, new, stated):

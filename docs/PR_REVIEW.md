@@ -36,7 +36,8 @@ The token from `claude setup-token` lasts one year. The current one was saved on
 
 1. Run `claude setup-token`.
 2. Save the result with `gh secret set CLAUDE_CODE_OAUTH_TOKEN --env claude-token`. It asks for the value, so the token doesn't end up in your shell history.
-3. Re-run the review, and update the dates above.
+3. Re-run the review.
+4. Update the date in both places: the dates above, and `claude_token_expires` in `scripts/bots/settings.json`. The [weekly checks](UPKEEP.md#weekly-checks) fail when it is less than 30 days away.
 
 ## Testing the reviewer
 
