@@ -41,6 +41,13 @@ class History:
     def claude_runs(self, **fields):
         return [run for run in self.runs if run.claude and (not fields or run.step is None or matches(run.step, fields))]
 
+    def next_free(self):
+        created = sorted(run.created for run in self.claude_runs())
+        place = len(created) - self.limits["claude_runs_per_day"]
+        if self.failed or place < 0:
+            return None
+        return (created[place] + WINDOW + timedelta(minutes=1)).replace(second=0)
+
     def pause(self, bot):
         since = self.now - timedelta(hours=self.limits["pause_hours"])
         if any(run.failure in PAUSES_ALL and run.created >= since for run in self.runs):

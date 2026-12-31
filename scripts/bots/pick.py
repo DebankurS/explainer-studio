@@ -6,27 +6,33 @@ import subprocess
 import sys
 import traceback
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
 
+from ask import read_settings
 from github_api import Unavailable, read_list
 from inputs import COMMIT
+from issues import find_new, read_issue, triage_facts, triage_files, why_no_triage
 from limits import WINDOW, History, read_history, read_time
-from status import is_left_alone, read_status
-from steps import BOTS, OPTIONAL, REASONS, VERSION, check_new_step, is_number, write_step
+from status import has_no_bots, read_status
+from steps import BOTS, HELD_BACK, OPTIONAL, REASONS, VERSION, check_new_step, is_number, write_step
 
 STRICTNESS = ("off", "dry-run", "on")
 NUMBER = re.compile(r"[1-9][0-9]{0,14}", re.ASCII)
 ISSUE = re.compile(r"/issues/([1-9][0-9]{0,14})", re.ASCII)
 DATA_FILE = re.compile(r"[a-z][a-z0-9_-]*\.json")
 COMMANDS = {"triage": "triage", "fix": "fix", "stop": None}
-AVAILABLE = ("stop",)
+AVAILABLE = ("stop", "triage")
+HOLDS_BACK = ("daily_limit", "count_failed")
 UNKNOWN = "unknown"
 PASSED = {
     "not_available": "it isn't available yet",
     "unknown_command": "there is no such command",
     "no_bots": "the label `no-bots` keeps the bots away",
+    "pull_request": "it works only on an issue, and this is a pull request",
+    "by_a_bot": "a bot opened this issue",
+    "closed": "the issue is closed",
     "off": "its bot is off",
     "dry_run": "a dry run works only when it is started by hand",
     "nothing_to_do": "there is nothing to do for it",
@@ -71,6 +77,7 @@ class Candidate:
     blocked: str | None = None
     data: Callable[[], dict] = field(default=dict, compare=False)
     extra: dict = field(default_factory=dict)
+    facts: Callable[[dict], dict] = field(default=lambda files: {}, compare=False)
 
     def step(self, mode, commit):
         if set(self.extra) - set(OPTIONAL):
@@ -97,12 +104,17 @@ def command_name(body):
     return name if name in COMMANDS else UNKNOWN
 
 
-def why_blocked(name, number):
-    if name == UNKNOWN:
-        return "unknown_command"
-    if name != "stop" and is_left_alone(number):
+def why_blocked(name, issue):
+    if has_no_bots(issue["labels"]):
         return "no_bots"
-    return None if name in AVAILABLE else "not_available"
+    if name not in AVAILABLE:
+        return "not_available"
+    return why_no_triage(issue) if name == "triage" else None
+
+
+def for_triage(number, context):
+    owner = int(os.environ["GITHUB_REPOSITORY_OWNER_ID"])
+    return {"claude": True, "data": lambda: triage_files(read_issue(number), owner, context.now), "facts": triage_facts}
 
 
 def find_commands(context):
@@ -128,7 +140,7 @@ def find_commands(context):
                 statuses[number] = read_status(number)
             if ident <= statuses[number].last_command:
                 continue
-            blocked = why_blocked(name, number)
+            blocked = "unknown_command" if name == UNKNOWN else None if name == "stop" else why_blocked(name, read_issue(number))
         except Unavailable:
             blocked = "unreadable"
             unread.add(number)
@@ -141,13 +153,55 @@ def find_commands(context):
             item=number,
             command={"id": ident, "time": time},
             blocked=blocked,
+            **(for_triage(number, context) if name == "triage" else {}),
         )
     if unread:
         raise Unavailable
 
 
-SOURCES = {"the maintainer's commands": find_commands}
-TASKS = {}
+def find_new_issues(context):
+    unread = False
+    for issue in find_new(read_settings()["triage_from"], int(os.environ["GITHUB_REPOSITORY_OWNER_ID"])):
+        number, blocked = issue["number"], None
+        if has_no_bots(issue["labels"]):
+            continue
+        try:
+            if issue["comments"] and read_status(number).comment is not None:
+                continue
+        except Unavailable:
+            blocked, unread = "unreadable", True
+        yield Candidate(
+            task="triage",
+            cause="automatic",
+            reason="new_issue",
+            state=f"issue-{number}",
+            bot="triage",
+            item=number,
+            blocked=blocked,
+            **for_triage(number, context),
+        )
+    if unread:
+        raise Unavailable
+
+
+def start_triage(context, number):
+    if number is None:
+        yield from find_new_issues(context)
+        return
+    yield Candidate(
+        task="triage",
+        cause="manual",
+        reason="manual",
+        state=f"issue-{number}",
+        bot="triage",
+        item=number,
+        blocked=why_blocked("triage", read_issue(number)),
+        **for_triage(number, context),
+    )
+
+
+SOURCES = {"the maintainer's commands": find_commands, "new issues": find_new_issues}
+TASKS = {"triage": start_triage}
 
 
 def where(error):
@@ -180,13 +234,23 @@ class Notes:
         print(f"::warning::Something broken was passed over: {where(error)}")
 
 
-def read_data(candidate):
+def hold_back(candidate, history):
+    free = history.next_free()
+    retry_at = free and free.strftime("%Y-%m-%dT%H:%M:%SZ")
+    return replace(candidate, task=HELD_BACK, reason="held_back", claude=False, data=dict, extra={"retry_at": retry_at})
+
+
+def load(candidate):
     files = candidate.data()
     if candidate.claude and not files:
         raise ValueError("a step for Claude has no data files")
     if not all(DATA_FILE.fullmatch(name) for name in files):
         raise ValueError("a data file has a wrong name")
-    return {name: json.dumps(content, indent=2, allow_nan=False) + "\n" for name, content in files.items()}
+    texts = {name: json.dumps(content, indent=2, allow_nan=False) + "\n" for name, content in files.items()}
+    if files:
+        candidate = replace(candidate, extra=candidate.extra | candidate.facts(files))
+        check_new_step(candidate.step("on", "0" * 40))
+    return candidate, texts
 
 
 def choose(sources, context):
@@ -196,10 +260,15 @@ def choose(sources, context):
             for candidate in find(context):
                 try:
                     why = why_not(candidate, context)
+                    if why in HOLDS_BACK and candidate.cause == "command":
+                        notes.passed.append((candidate, why))
+                        candidate = hold_back(candidate, context.history)
+                        why = why_not(candidate, context)
                     if why is None:
-                        return candidate, read_data(candidate), notes
+                        return *load(candidate), notes
                 except Unavailable:
                     why = "unreadable"
+                    notes.problems.append(f"GitHub didn't give a usable answer about one step from {name}, so this run went on without it.")
                 except (Exception, SystemExit) as error:
                     item = getattr(candidate, "item", None)
                     number = f", number {item}" if is_number(item) else ""
@@ -233,6 +302,8 @@ def describe(candidate):
     elif candidate.item:
         anchor = f"#issuecomment-{candidate.command['id']}" if candidate.command else ""
         where = f" on [#{candidate.item}](https://github.com/{repo}/issues/{candidate.item}{anchor})"
+    if candidate.task == HELD_BACK:
+        return f"say that a command{where} is held back"
     if candidate.cause != "command":
         return f"`{candidate.task}`{where}"
     return f"{'A `/bot` command' if candidate.task == UNKNOWN else f'`/bot {candidate.task}`'}{where}"

@@ -36,9 +36,9 @@ def write(method, path, content):
         raise Unavailable from None
 
 
-def read_list(path, key=None, **query):
+def read_list(path, key=None, options=(), **query):
     try:
-        pages = load_json(read(path, "--paginate", "--slurp", per_page=100, **query))
+        pages = load_json(read(path, "--paginate", "--slurp", *options, per_page=100, **query))
         if type(pages) is not list or not pages:
             raise Unavailable
         lists = [page[key] for page in pages] if key else pages

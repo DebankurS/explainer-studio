@@ -28,7 +28,7 @@ query = dict(word.split("=", 1) for flag, word in zip(words, words[1:]) if flag 
 method = words[words.index("--method") + 1]
 with (here / "calls").open("a") as file:
     file.write(json.dumps([path, query]) + "\\n")
-name = path.removeprefix("repos/owner/repo/").replace("/", "_") + ("_" + query["event"] if "event" in query else "")
+name = path.removeprefix("repos/owner/repo/").replace("/", "_") + "".join(f"_{query[key]}" for key in ("event", "state") if key in query)
 if method != "GET":
     assert words[words.index("--input") + 1] == "-"
     with (here / "writes").open("a") as file:
@@ -50,15 +50,22 @@ def a_step(**fields):
     return step | {"state": "issue-5", "commit": COMMIT, "command": None, "reason": "command"} | fields
 
 
+def an_issue(number, user=STRANGER, hours=5, **fields):
+    issue = {"id": number * 100, "number": number, "title": f"Issue {number}", "state": "open", "labels": [], "comments": 0}
+    issue |= {"user": {"id": user, "login": "someone", "type": "User"}, "created_at": when(hours), "closed_at": None}
+    return issue | {"body_html": f"<p>Text {number}</p>"} | fields
+
+
 class GitHub:
     def __init__(self, folder):
         self.folder, self.last = folder, 0
         self.runs = {event: [] for event in limits.EVENTS}
         self.save_runs()
-        self.answer("issues_comments", [[]])
+        for name in ("issues_comments", "issues_open", "issues_closed"):
+            self.answer(name, [[]])
         for number in (9, 12):
             self.answer(f"issues_{number}_comments", [[]])
-            self.answer(f"issues_{number}", {"labels": []})
+            self.answer(f"issues_{number}", an_issue(number))
 
     def answer(self, name, content):
         (self.folder / name).write_bytes(content if type(content) is bytes else json.dumps(content).encode())

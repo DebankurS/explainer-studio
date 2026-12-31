@@ -12,6 +12,7 @@ sys.path.insert(0, str(HERE.parent / "review"))
 import live  # noqa: E402
 import reviewer  # noqa: E402
 import run  # noqa: E402
+import triage  # noqa: E402
 from findings import read_output, secret_pieces  # noqa: E402
 from inputs import COMMIT  # noqa: E402
 
@@ -20,7 +21,19 @@ DATA = "task"
 SELF_TEST = "self-test"
 REASONS = ("sign_in", "plan_used_up", "dollar_limit", "turn_limit", "time_limit", "unusable_answer", "other")
 TYPES = {"object": dict, "array": list, "string": str, "integer": int, "boolean": bool}
-KEYWORDS = {"type", "description", "properties", "required", "additionalProperties", "items", "enum", "minimum", "minLength", "maxLength"}
+KEYWORDS = {
+    "type",
+    "description",
+    "properties",
+    "required",
+    "additionalProperties",
+    "items",
+    "enum",
+    "minimum",
+    "minLength",
+    "maxLength",
+    "maxItems",
+}
 
 
 class Failure(Exception):
@@ -71,6 +84,8 @@ def check_shape(value, schema):
         for name, item in value.items():
             check_shape(item, known[name])
     elif type(value) is list:
+        if len(value) > schema.get("maxItems", math.inf):
+            raise ValueError("a list in the answer is too long")
         for item in value:
             check_shape(item, schema["items"])
     elif type(value) is str and not schema.get("minLength", 0) <= len(value) <= schema.get("maxLength", math.inf):
@@ -79,8 +94,21 @@ def check_shape(value, schema):
         raise ValueError("a number in the answer is too small")
 
 
-def check_answer(task, answer, token):
+def check_content(task, answer, offered, paths):
+    if task == triage.TASK and triage.is_security(answer):
+        return triage.SECURITY
     check_shape(answer, read_schema(task))
+    if task == triage.TASK:
+        triage.check_rules(answer, offered, paths)
+    return answer
+
+
+def read_offered(task, data):
+    return [issue["number"] for issue in json.loads((data / "issues.json").read_bytes())] if task == triage.TASK else []
+
+
+def check_answer(task, answer, token, offered=(), paths=()):
+    answer = check_content(task, answer, offered, paths)
     with tempfile.TemporaryDirectory() as folder:
         path = Path(folder) / "answer.json"
         path.write_text(json.dumps({"task": task, "answer": answer}, indent=2) + "\n", encoding="utf-8")
@@ -100,13 +128,14 @@ def ask(task, commit, data, limits, seen):
     token = read_token()
     if any(path.is_symlink() for path in (data, *data.rglob("*"))):
         raise Failure("other")
+    offered, paths = read_offered(task, data), triage.read_paths(live.ROOT, commit)
     with live.open_workspace(commit, data, DATA, rules=()) as workspace:
         step = run.ask_claude(claude_args(task, limits), read_prompt(task), workspace, limits["minutes"] * 60, explain=True)
     seen.update(step)
     if step["output"] is None:
         raise Failure(step["reason"])
     try:
-        return check_answer(task, step["output"], token)
+        return check_answer(task, step["output"], token, offered, paths)
     except (ValueError, RecursionError):
         raise Failure("unusable_answer") from None
 
