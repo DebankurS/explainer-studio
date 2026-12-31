@@ -5,7 +5,7 @@ import traceback
 from pathlib import Path
 
 from github_api import Unavailable, load_json
-from status import leave_alone, read_status, write_status
+from status import is_left_alone, leave_alone, read_status, write_status
 from steps import check_step
 
 STARTS = ("triage",)
@@ -18,39 +18,70 @@ TEXTS = {
 }
 SUMMARIES = {
     "started": "The status comment on #{item} says that Claude has started.",
+    "left_alone": "#{item} has the label `no-bots` by now, so nothing was recorded and Claude doesn't start.",
     "stopped": "#{item} has the label `no-bots`, and its status comment says so.",
     "failed": "GitHub didn't confirm the label `no-bots` on #{item}. Its status comment says so. Add the label by hand.",
+    "not_answered": "#{item} has the label `no-bots`. Only the status comment may be missing, because GitHub gave no usable answer.",
+    "nothing_confirmed": "GitHub gave no usable answer about #{item}, so the label `no-bots` may be missing. Add it by hand to be sure.",
 }
+WENT_WELL = ("started", "left_alone", "stopped")
 
 
 class Refused(Exception):
     pass
 
 
-def try_to_stop(number):
-    try:
-        leave_alone(number)
-    except Unavailable:
-        return "failed"
-    return "stopped"
-
-
-def claim(step):
-    number, command = step["item"], step["command"]
-    if step["mode"] != "on" or number is None or step["task"] not in ("stop", *STARTS):
-        raise Refused("This step can't be recorded on an issue or a pull request.")
-    if step["task"] == "stop" and command is None:
-        raise Refused("Only a command can stop the bots.")
-    status = read_status(number)
+def refuse_answered(command, status):
     if command and command["id"] <= status.last_command:
         raise Refused("This command was already answered.")
-    result = try_to_stop(number) if step["task"] == "stop" else "started"
+
+
+def answer(number, command, status, result):
     site = f"https://github.com/{os.environ['GITHUB_REPOSITORY']}"
     links = {"run": f"{site}/actions/runs/{os.environ['GITHUB_RUN_ID']}"}
     if command:
         links["command"] = f"{site}/issues/{number}#issuecomment-{command['id']}"
     write_status(number, status, TEXTS[result].format(**links), command or status.command, result)
     return result
+
+
+def start(number, command):
+    status = read_status(number)
+    refuse_answered(command, status)
+    if is_left_alone(number):
+        return "left_alone"
+    return answer(number, command, status, "started")
+
+
+def stop(number, command):
+    try:
+        status = read_status(number)
+    except Unavailable:
+        status = None
+    if status:
+        refuse_answered(command, status)
+    try:
+        leave_alone(number)
+        labelled = True
+    except Unavailable:
+        labelled = False
+    try:
+        if status:
+            return answer(number, command, status, "stopped" if labelled else "failed")
+    except Unavailable:
+        pass
+    return "not_answered" if labelled else "nothing_confirmed"
+
+
+def claim(step):
+    number, command = step["item"], step["command"]
+    if step["mode"] != "on" or number is None or step["task"] not in ("stop", *STARTS):
+        raise Refused("This step can't be recorded on an issue or a pull request.")
+    if step["task"] != "stop":
+        return start(number, command)
+    if command is None:
+        raise Refused("Only a command can stop the bots.")
+    return stop(number, command)
 
 
 def show(title, text):
@@ -67,13 +98,16 @@ def main():
         step = check_step(load_json(args.step.read_bytes()))
         result = claim(step)
         text = SUMMARIES[result].format(item=step["item"])
-        if result != "failed":
-            show("recorded on GitHub", text)
+        if result in WENT_WELL:
+            show("nothing recorded" if result == "left_alone" else "recorded on GitHub", text)
+            if result == "started":
+                with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as file:
+                    file.write("started=true\n")
             return 0
     except Refused as reason:
         text = str(reason)
     except Unavailable:
-        text = "GitHub didn't give a usable answer, so the step may be only partly recorded. Look at the issue or pull request."
+        text = "GitHub gave no usable answer, so Claude doesn't start. The status comment may already say that it has."
     except Exception as error:
         place = traceback.extract_tb(error.__traceback__)[-1]
         text = f"The code that records a step stopped with an error: {type(error).__name__} at {Path(place.filename).name}:{place.lineno}."

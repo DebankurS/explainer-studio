@@ -176,6 +176,41 @@ def test_the_label_keeps_every_command_but_stop_away(start, github, monkeypatch,
     assert start(**ON)["step"]["task"] == "triage"
 
 
+@pytest.mark.parametrize("conclusion", ["failure", "cancelled"])
+@pytest.mark.parametrize(("earlier", "chosen"), [(1, True), (2, True), (3, False)])
+def test_an_unanswered_stop_is_tried_again_but_not_forever(start, github, conclusion, earlier, chosen):  # noqa: F811
+    old = a_step(bot=None, task="stop", cause="command", claude=False, item=12, state="command-1")
+    for _ in range(earlier):
+        github.run("skipped", old, conclusion=conclusion)
+    github.run("skipped", old | {"state": "command-0"})
+    github.answer("issues_comments", [[comment(1, "/bot stop", 3), comment(2, "/bot stop", 2, issue=9)]])
+    done = start("schedule", UPKEEP="on")
+    assert done["code"] == 0 and done["step"]["command"]["id"] == (1 if chosen else 2)
+    assert (pick.PASSED["stop_tried"] in done["summary"]) != chosen
+
+
+@pytest.mark.parametrize("name", ["issues_12_comments", "issues_12"])
+def test_a_newer_command_doesnt_swallow_one_that_couldnt_be_read(start, github, monkeypatch, name):  # noqa: F811
+    monkeypatch.setattr(pick, "AVAILABLE", ("stop", "triage"))
+    reader = {"issues_12_comments": "read_status", "issues_12": "is_left_alone"}[name]
+    real, calls = getattr(pick, reader), []
+
+    def once(number):
+        calls.append(number)
+        if len(calls) == 1:
+            raise Unavailable
+        return real(number)
+
+    monkeypatch.setattr(pick, reader, once)
+    first = "/bot stop" if reader == "read_status" else "/bot triage"
+    github.answer("issues_comments", [[comment(5, first, 3), comment(6, "/bot triage", 2)]])
+    done = start(**ON)
+    assert done["code"] == 1 and done["step"] is None and done["summary"].count(pick.PASSED["unreadable"]) == 2
+    calls.clear()
+    github.answer("issues_comments", [[comment(5, first, 3), comment(6, "/bot triage", 2), comment(7, "/bot stop", 1)]])
+    assert start(**ON)["step"]["command"]["id"] == 7
+
+
 def at_the_limit(github):  # noqa: F811
     fill_up(github)
 

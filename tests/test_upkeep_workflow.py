@@ -7,12 +7,14 @@ from pathlib import Path
 
 import pytest
 import yaml
+from test_bots_claim import MOST_CALLS
 from test_bots_limits import github  # noqa: F401
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "scripts/bots"), str(ROOT / "scripts/review")]
 
 import pick  # noqa: E402
+from github_api import SECONDS  # noqa: E402
 
 TEXT = (ROOT / ".github/workflows/upkeep.yml").read_text()
 FLOW = yaml.safe_load(TEXT)
@@ -59,6 +61,8 @@ def test_each_job_runs_exactly_when_it_should():
     assert JOBS["claim"]["if"] == "needs.pick.outputs.mode == 'on' && needs.pick.outputs.task != ''"
     for name, job in JOBS.items():
         assert name in ("pick", "report") or "pick" in job["needs"]
+        if name not in ("pick", "claim", "report"):
+            assert "claim" in job["needs"] and "needs.claim.outputs.started == 'true'" in job["if"], name
 
 
 def test_only_claim_can_write_and_no_job_has_a_secret():
@@ -75,6 +79,12 @@ def test_the_token_reaches_only_our_scripts():
     assert {name: [run.split(" --")[0] for run in runs] for name, runs in holders.items()} == {
         name: [f"python3 scripts/bots/{name}.py"] for name in ("pick", "claim")
     }
+
+
+def test_claim_has_time_for_every_call_and_says_if_it_started():
+    assert JOBS["claim"]["outputs"] == {"started": "${{ steps.claim.outputs.started }}"}
+    assert JOBS["claim"]["steps"][-1]["id"] == "claim"
+    assert (MOST_CALLS * SECONDS + 120) / 60 <= JOBS["claim"]["timeout-minutes"]
 
 
 def test_claim_gets_only_the_step():

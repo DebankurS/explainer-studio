@@ -37,6 +37,7 @@ PASSED = {
     "bot_limit": "it needs Claude, and the daily limit for this kind of step is reached",
     "all_paused": "Claude couldn't sign in or the plan was used up in the last 24 hours, so all bots are paused",
     "bot_paused": "too many of this bot's Claude runs failed in the last 24 hours, so it is paused",
+    "stop_tried": "it was tried too often in the last 24 hours and still isn't answered, so add the label `no-bots` by hand",
     "tried": "it was already tried in the last 24 hours, and nothing has changed since",
 }
 UNREADABLE = {
@@ -118,16 +119,19 @@ def find_commands(context):
                 found.append((comment["created_at"], comment["id"], name, number))
     except (AttributeError, KeyError, TypeError, ValueError):
         raise Unavailable from None
-    statuses, unread = {}, False
+    statuses, unread = {}, set()
     for time, ident, name, number in sorted(found):
         try:
+            if number in unread and name != "stop":
+                raise Unavailable
             if number not in statuses:
                 statuses[number] = read_status(number)
             if ident <= statuses[number].last_command:
                 continue
             blocked = why_blocked(name, number)
         except Unavailable:
-            blocked, unread = "unreadable", True
+            blocked = "unreadable"
+            unread.add(number)
         yield Candidate(
             task=name,
             cause="command",

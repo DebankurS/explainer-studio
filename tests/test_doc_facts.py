@@ -60,6 +60,7 @@ FACTS = [
     (BOTS, UPKEEP, "| of those: new fixes | {new_fixes_per_day} |"),
     (BOTS, UPKEEP, "After {failed_runs_before_pause} failed Claude runs of one bot in 24 hours"),
     (BOTS, UPKEEP, "all bots pause for {pause_hours} hours"),
+    (BOTS, UPKEEP, "a later run tries again, at most {attempts_per_stop_command} times in 24 hours for the same command"),
 ]
 
 

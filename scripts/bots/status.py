@@ -21,6 +21,10 @@ FIELDS = {
 }
 
 
+class Damaged(Exception):
+    pass
+
+
 @dataclass(frozen=True)
 class Status:
     comment: int | None = None
@@ -46,13 +50,14 @@ def first_line(body):
 
 
 def read_marker(body):
-    found = MARKER.fullmatch(first_line(body))
-    if not found:
+    line = first_line(body)
+    if not line.startswith(START):
         return None
+    found = MARKER.fullmatch(line)
     try:
-        return check_marker(load_json(found[1]))
+        return check_marker(load_json(found[1] if found else ""))
     except ValueError:
-        return None
+        raise Damaged from None
 
 
 def write_marker(marker):
@@ -64,13 +69,21 @@ def issue_path(number):
     return f"repos/{os.environ['GITHUB_REPOSITORY']}/issues/{number}"
 
 
+def as_status(comment):
+    try:
+        marker = read_marker(comment["body"])
+    except Damaged:
+        return Status(comment["id"])
+    return Status(comment["id"], marker) if marker and marker["kind"] == "status" else None
+
+
 def read_status(number):
     found = []
     try:
         for comment in read_list(f"{issue_path(number)}/comments"):
             user = comment["user"]
-            if user is not None and user["id"] == GITHUB_ACTIONS and first_line(comment["body"]).startswith(START):
-                found.append(Status(comment["id"], read_marker(comment["body"])))
+            if user is not None and user["id"] == GITHUB_ACTIONS and (status := as_status(comment)):
+                found.append(status)
     except (KeyError, TypeError):
         raise Unavailable from None
     return max(found, key=lambda status: (status.last_command, -status.comment), default=Status())

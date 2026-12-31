@@ -14,6 +14,7 @@ import status  # noqa: E402
 MARKER = {"version": 1, "kind": "status", "command": {"id": 6, "time": when(3)}, "result": "done"}
 LABELS = "repos/owner/repo/issues/12/labels"
 COMMENTS = "repos/owner/repo/issues/12/comments"
+MOST_CALLS = 3
 NO_BOTS = [{"id": 1, "name": "bug"}, {"id": 2, "name": "no-bots"}]
 
 
@@ -37,11 +38,15 @@ def run(github, tmp_path, monkeypatch, capfd):  # noqa: F811
     def run(step):
         path, summary = tmp_path / "step.json", tmp_path / "summary"
         path.write_text(step if type(step) is str else json.dumps(step))
-        summary.write_text("")
-        monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
+        for name, file in {"GITHUB_STEP_SUMMARY": summary, "GITHUB_OUTPUT": tmp_path / "output"}.items():
+            file.write_text("")
+            monkeypatch.setenv(name, str(file))
+        before = len(github.calls())
         monkeypatch.setattr(sys, "argv", ["claim.py", "--step", str(path)])
         code = claim.main()
-        return {"code": code, "summary": summary.read_text(), "log": "".join(capfd.readouterr())}
+        assert len(github.calls()) - before <= MOST_CALLS
+        output = (tmp_path / "output").read_text()
+        return {"code": code, "summary": summary.read_text(), "log": "".join(capfd.readouterr()), "output": output}
 
     return run
 
@@ -53,7 +58,7 @@ def posted(write):
 def test_stop_adds_the_label_and_answers(run, github):  # noqa: F811
     done = run(stop())
     label, answer = github.writes()
-    assert done["code"] == 0 and "`no-bots`" in done["summary"]
+    assert done["code"] == 0 and "`no-bots`" in done["summary"] and not done["output"]
     assert label == ["POST", LABELS, {"labels": ["no-bots"]}] and answer[:2] == ["POST", COMMENTS]
     assert posted(answer) == {"version": 1, "kind": "status", "command": stop()["command"], "result": "stopped"}
     assert "https://github.com/owner/repo/issues/12#issuecomment-7" in answer[2]["body"]
@@ -102,16 +107,44 @@ def test_a_label_that_isnt_confirmed_is_said_in_the_comment(run, github, answer)
     assert posted(comment)["result"] == "failed" and posted(comment)["command"]["id"] == 7 and "didn't work" in comment[2]["body"]
 
 
-def test_a_status_that_cant_be_read_changes_nothing(run, github):  # noqa: F811
+def test_stop_adds_the_label_even_if_the_status_cant_be_read(run, github):  # noqa: F811
     github.answer("issues_12_comments", b"oops")
     done = run(stop())
-    assert done["code"] == 1 and "usable answer" in done["summary"] and not github.writes()
+    assert done["code"] == 1 and "has the label `no-bots`. Only the status comment may be missing" in done["summary"]
+    assert github.writes() == [["POST", LABELS, {"labels": ["no-bots"]}]]
+
+
+@pytest.mark.parametrize("name", ["issues_12_comments", "POST_issues_12_comments"])
+def test_a_stop_that_confirms_nothing_says_so(run, github, name):  # noqa: F811
+    github.answer("POST_issues_12_labels", b"oops")
+    github.answer(name, b"oops")
+    done = run(stop())
+    assert done["code"] == 1 and "the label `no-bots` may be missing" in done["summary"]
+
+
+def test_a_start_changes_nothing_if_the_status_cant_be_read(run, github):  # noqa: F811
+    github.answer("issues_12_comments", b"oops")
+    done = run(stop(bot="triage", task="triage", claude=True))
+    assert done["code"] == 1 and "doesn't start" in done["summary"] and not github.writes() and not done["output"]
+
+
+def test_a_label_added_in_the_meantime_lets_nothing_start(run, github):  # noqa: F811
+    github.answer("issues_12", {"labels": NO_BOTS})
+    done = run(stop(bot="triage", task="triage", claude=True))
+    assert done["code"] == 0 and "nothing was recorded" in done["summary"] and not github.writes() and not done["output"]
+
+
+@pytest.mark.parametrize("name", ["issues_12", "POST_issues_12_comments"])
+def test_a_start_that_isnt_confirmed_lets_nothing_go_on(run, github, name):  # noqa: F811
+    github.answer(name, b"oops")
+    done = run(stop(bot="triage", task="triage", claude=True))
+    assert done["code"] == 1 and not done["output"] and len(github.writes()) == (name != "issues_12")
 
 
 def test_a_comment_that_cant_be_written_is_red(run, github):  # noqa: F811
     (github.folder / "POST_issues_12_comments").unlink()
     done = run(stop())
-    assert done["code"] == 1 and "partly recorded" in done["summary"] and "SECRET-ERROR" not in done["log"]
+    assert done["code"] == 1 and "Only the status comment may be missing" in done["summary"] and "SECRET-ERROR" not in done["log"]
 
 
 @pytest.mark.parametrize(
@@ -134,7 +167,8 @@ def test_other_steps_change_nothing(run, github, step):  # noqa: F811
 
 
 def test_an_attempt_is_recorded_before_claude_starts(run, github):  # noqa: F811
-    assert run(stop(bot="triage", task="triage", claude=True))["code"] == 0
+    done = run(stop(bot="triage", task="triage", claude=True))
+    assert done["code"] == 0 and done["output"] == "started=true\n"
     (answer,) = github.writes()
     assert posted(answer)["result"] == "started" and posted(answer)["command"]["id"] == 7
     assert "https://github.com/owner/repo/actions/runs/1000" in answer[2]["body"]
@@ -173,18 +207,34 @@ def test_the_marker_cant_be_ended_early():
 def test_a_wrong_marker_is_neither_written_nor_read(change):
     with pytest.raises(ValueError):
         status.write_marker(MARKER | change)
-    assert status.read_marker(f"<!-- upkeep {json.dumps(MARKER | change)} -->") is None
     missing = {name: value for name, value in MARKER.items() if name not in change}
-    assert status.read_marker(f"<!-- upkeep {json.dumps(missing)} -->") is None
+    for damaged in (MARKER | change, missing):
+        with pytest.raises(status.Damaged):
+            status.read_marker(f"<!-- upkeep {json.dumps(damaged)} -->")
 
 
-@pytest.mark.parametrize("body", [None, "", "text\n{}", " {}", "{} text", "> {}", '<!-- upkeep {{"version": 1, "version": 1}} -->'])
-def test_only_a_whole_first_line_is_a_marker(body):
+@pytest.mark.parametrize("body", [None, "", "text\n{}", " {}", "> {}", "<!-- pr-review -->"])
+def test_a_missing_marker_isnt_a_damaged_one(body):
     assert status.read_marker(body and body.replace("{}", status.write_marker(MARKER))) is None
 
 
+@pytest.mark.parametrize("body", ["{} text", "<!-- upkeep ", "<!-- upkeep {oops} -->", '<!-- upkeep {"version": 1, "version": 1} -->'])
+def test_a_damaged_marker_is_told_apart(body):
+    with pytest.raises(status.Damaged):
+        status.read_marker(body.replace("{}", status.write_marker(MARKER)))
+
+
+def test_only_the_kind_status_is_a_status_comment(github, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(status, "KINDS", ("status", "check"))
+    other = bot_comment(40, MARKER | {"kind": "check", "command": {"id": 9, "time": when(1)}})
+    github.answer("issues_12_comments", [[other]])
+    assert status.read_status(12) == status.Status()
+    github.answer("issues_12_comments", [[other, bot_comment(41, MARKER)]])
+    assert status.read_status(12).comment == 41
+
+
 def test_every_result_has_its_texts():
-    assert set(claim.TEXTS) == set(claim.SUMMARIES) <= set(status.RESULTS)
+    assert set(claim.TEXTS) <= set(claim.SUMMARIES) & set(status.RESULTS) and set(claim.WENT_WELL) <= set(claim.SUMMARIES)
 
 
 def test_claim_runs_as_the_workflow_starts_it(run, github, tmp_path):  # noqa: F811

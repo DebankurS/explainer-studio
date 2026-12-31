@@ -9,7 +9,7 @@ For the maintainer: what the bots do, how to start them, and how to stop them.
 A run starts every three hours, when you write a `/bot` command, or by hand. It chooses one step and stops. Runs wait for each other, so two never work at the same time.
 
 - **`pick`** runs `scripts/bots/pick.py`. It reads GitHub, chooses the step, and writes the run's summary: the step and the reason, the number of Claude runs, and everything it passed over with the reason. It can't write to GitHub.
-- **`claim`** runs `scripts/bots/claim.py`. It does `/bot stop` and records the step in the status comment. It can write to issues and pull requests, but gets only the chosen step and never uses their text. A dry run skips it.
+- **`claim`** runs `scripts/bots/claim.py`. It does `/bot stop` and records the step in the status comment. It can write to issues and pull requests, but gets only the chosen step and never uses their text. A dry run skips it. Right before it records a start, it looks for the label `no-bots` again. Only its output `started` lets later jobs of the run go on, except in a dry run.
 - **`report`** makes the run red if another job failed or `pick` passed over something broken, and says so.
 
 `pick` looks at your unanswered commands first, oldest first. If a step can't be done now, it goes on to the next one, so nothing blocks the rest. A step that was already tried in the last 24 hours isn't tried again until something about it changes, such as a new commit or a new command.
@@ -36,9 +36,11 @@ Write one at the very start of a comment on an issue or a pull request. Only you
 
 Only `/bot stop` is available yet. The summary names the others and does nothing. A command older than 24 hours is ignored, so switching a bot on doesn't start old ones.
 
-**`/bot stop`** works whenever `UPKEEP` is `on`, also at the daily limit, during a pause, and when the count fails. While an issue or pull request has the label, your other commands there are passed over too. To let the bots work there again, remove the label.
+**`/bot stop`** works whenever `UPKEEP` is `on`, also at the daily limit, during a pause, and when the count fails. While an issue or pull request has the label, your other commands there are passed over too. To let the bots work there again, remove the label. A command from the last 24 hours that was passed over because of it then runs.
 
-**Each command gets one attempt.** If the run fails, look at the issue or pull request, then write the command again or add the label by hand.
+**Each command gets one attempt.** If the run fails, look at the issue or pull request, then write the command again.
+
+**The exception is `/bot stop`.** If a run fails before the status comment answers it, a later run tries again, at most 3 times in 24 hours for the same command. After that the summary asks you to add the label by hand. If the status comment says that it didn't work, that is an answer, so it isn't tried again.
 
 ## The status comment
 
@@ -57,7 +59,7 @@ The bots keep one comment on each issue or pull request and change it in place. 
 
 - **Answered commands:** a command counts as answered if its ID isn't higher than the one in the marker. So the newest answer also covers older commands on the same issue.
 - **Only markers by `github-actions[bot]` count,** and only in the first line. A copy in someone else's comment changes nothing.
-- **If you delete the comment,** the bots forget what they answered there. A command from the last 24 hours that was already tried still isn't repeated, as long as its run can be read.
+- **If you delete the comment,** the bots forget what they answered there. A command from the last 24 hours that was already tried still isn't repeated, as long as its run can be read. Only `/bot stop` is, as said above.
 
 ## Switching bots on and off
 
@@ -94,6 +96,6 @@ They are in `scripts/bots/settings.json`, so changing one is a reviewed change.
 
 ## Known limits
 
-- A contributor's own workflow can use the same concurrency group, and so cancel a run. The next run finds what was left.
+- A contributor's own workflow can use the same concurrency group, and so cancel a run. The next run finds the commands that no run had chosen yet, and a `/bot stop` without an answer. Write any other command again.
 - Up to 100 runs can wait. GitHub cancels any more, and the next run finds those commands too.
 - Logs, summaries and artifacts are public. They hold only fixed sentences, numbers and names made by code. The files for Claude (artifact `task`) will hold text from issues. Artifacts are deleted after a day.

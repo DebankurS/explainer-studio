@@ -91,11 +91,13 @@ jobs:
     needs: [pick]
     if: needs.pick.outputs.mode == 'on' && needs.pick.outputs.task != ''
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     permissions:
       contents: read
       issues: write
       pull-requests: write
+    outputs:
+      started: ${{ steps.claim.outputs.started }}
     steps:
       - name: Refuse a re-run
         if: github.run_attempt != 1
@@ -111,6 +113,7 @@ jobs:
           name: step
           path: ${{ runner.temp }}/step
       - name: Record the step on GitHub
+        id: claim
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 scripts/bots/claim.py --step "$RUNNER_TEMP/step/step.json"
