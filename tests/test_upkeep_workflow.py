@@ -20,6 +20,8 @@ JOBS = FLOW["jobs"]
 COMMAND = "github.event.comment.user.id == github.repository_owner_id && startsWith(github.event.comment.body, '/bot')"
 OURS = f"github.event_name != 'issue_comment' || ({COMMAND})"
 RIGHTS = {"pick": {"actions": "read", "contents": "read", "issues": "read", "pull-requests": "read"}, "report": {}}
+RIGHTS["claim"] = {"contents": "read", "issues": "write", "pull-requests": "write"}
+WRITERS = {"claim"}
 
 
 def scripts(job):
@@ -54,20 +56,33 @@ def test_runs_wait_for_each_other_and_ignored_comments_dont():
 
 def test_each_job_runs_exactly_when_it_should():
     assert JOBS["pick"]["if"] == OURS and JOBS["report"]["if"] == f"always() && ({OURS})"
+    assert JOBS["claim"]["if"] == "needs.pick.outputs.mode == 'on' && needs.pick.outputs.task != ''"
     for name, job in JOBS.items():
         assert name in ("pick", "report") or "pick" in job["needs"]
 
 
-def test_no_job_can_write_or_has_a_secret():
+def test_only_claim_can_write_and_no_job_has_a_secret():
     assert FLOW["permissions"] == {}
     assert {name: job["permissions"] for name, job in JOBS.items()} == RIGHTS
+    assert {name for name, job in JOBS.items() if "write" in job["permissions"].values()} == WRITERS
     assert not any("environment" in job for job in JOBS.values())
     assert not re.search(r"\bsecrets\b", TEXT)
 
 
-def test_the_token_reaches_only_our_script():
-    holders = [step for job in JOBS.values() for step in job["steps"] if "github.token" in json.dumps(step)]
-    assert len(holders) == 1 and holders[0]["run"].startswith("python3 scripts/bots/pick.py ")
+def test_the_token_reaches_only_our_scripts():
+    holders = {name: [step["run"] for step in job["steps"] if "github.token" in json.dumps(step)] for name, job in JOBS.items()}
+    assert holders.pop("report") == []
+    assert {name: [run.split(" --")[0] for run in runs] for name, runs in holders.items()} == {
+        name: [f"python3 scripts/bots/{name}.py"] for name in ("pick", "claim")
+    }
+
+
+def test_claim_gets_only_the_step():
+    (step,) = uses("claim", "actions/download-artifact")
+    assert step["with"] == {"name": "step", "path": "${{ runner.temp }}/step"}
+    last = JOBS["claim"]["steps"][-1]
+    assert last["env"] == {"GH_TOKEN": "${{ github.token }}"}
+    assert last["run"] == 'python3 scripts/bots/claim.py --step "$RUNNER_TEMP/step/step.json"'
 
 
 def test_outside_text_is_never_filled_in():

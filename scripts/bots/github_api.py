@@ -1,3 +1,4 @@
+import json
 import subprocess
 import sys
 from pathlib import Path
@@ -13,15 +14,26 @@ class Unavailable(Exception):
     pass
 
 
-def read(path, *options, **query):
-    fields = [word for name, value in query.items() for word in ("-f", f"{name}={value}")]
+def call(method, path, *options, data=None):
     try:
-        done = subprocess.run(["gh", "api", "--method", "GET", path, *options, *fields], capture_output=True, timeout=SECONDS)
+        done = subprocess.run(["gh", "api", "--method", method, path, *options], input=data, capture_output=True, timeout=SECONDS)
     except (OSError, subprocess.SubprocessError):
         raise Unavailable from None
     if done.returncode:
         raise Unavailable
     return done.stdout
+
+
+def read(path, *options, **query):
+    fields = [word for name, value in query.items() for word in ("-f", f"{name}={value}")]
+    return call("GET", path, *options, *fields)
+
+
+def write(method, path, content):
+    try:
+        return load_json(call(method, path, "--input", "-", data=json.dumps(content).encode()))
+    except ValueError:
+        raise Unavailable from None
 
 
 def read_list(path, key=None, **query):

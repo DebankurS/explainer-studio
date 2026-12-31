@@ -22,6 +22,7 @@ OTHER_DOCS = [
     for name in (
         "README.md",
         "CONTRIBUTING.md",
+        "SECURITY.md",
         "docs/STYLES.md",
         "docs/TECH_NOTES.md",
         "docs/PR_REVIEW.md",

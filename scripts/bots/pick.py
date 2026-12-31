@@ -13,6 +13,7 @@ from pathlib import Path
 from github_api import Unavailable, read_list
 from inputs import COMMIT
 from limits import WINDOW, History, read_history, read_time
+from status import is_left_alone, read_status
 from steps import BOTS, OPTIONAL, REASONS, VERSION, check_new_step, is_number, write_step
 
 STRICTNESS = ("off", "dry-run", "on")
@@ -20,11 +21,12 @@ NUMBER = re.compile(r"[1-9][0-9]{0,14}", re.ASCII)
 ISSUE = re.compile(r"/issues/([1-9][0-9]{0,14})", re.ASCII)
 DATA_FILE = re.compile(r"[a-z][a-z0-9_-]*\.json")
 COMMANDS = {"triage": "triage", "fix": "fix", "stop": None}
-AVAILABLE = ()
+AVAILABLE = ("stop",)
 UNKNOWN = "unknown"
 PASSED = {
     "not_available": "it isn't available yet",
     "unknown_command": "there is no such command",
+    "no_bots": "the label `no-bots` keeps the bots away",
     "off": "its bot is off",
     "dry_run": "a dry run works only when it is started by hand",
     "nothing_to_do": "there is nothing to do for it",
@@ -94,6 +96,14 @@ def command_name(body):
     return name if name in COMMANDS else UNKNOWN
 
 
+def why_blocked(name, number):
+    if name == UNKNOWN:
+        return "unknown_command"
+    if name != "stop" and is_left_alone(number):
+        return "no_bots"
+    return None if name in AVAILABLE else "not_available"
+
+
 def find_commands(context):
     since = context.now - WINDOW
     path = f"repos/{os.environ['GITHUB_REPOSITORY']}/issues/comments"
@@ -108,8 +118,16 @@ def find_commands(context):
                 found.append((comment["created_at"], comment["id"], name, number))
     except (AttributeError, KeyError, TypeError, ValueError):
         raise Unavailable from None
+    statuses, unread = {}, False
     for time, ident, name, number in sorted(found):
-        blocked = "unknown_command" if name == UNKNOWN else None if name in AVAILABLE else "not_available"
+        try:
+            if number not in statuses:
+                statuses[number] = read_status(number)
+            if ident <= statuses[number].last_command:
+                continue
+            blocked = why_blocked(name, number)
+        except Unavailable:
+            blocked, unread = "unreadable", True
         yield Candidate(
             task=name,
             cause="command",
@@ -120,6 +138,8 @@ def find_commands(context):
             command={"id": ident, "time": time},
             blocked=blocked,
         )
+    if unread:
+        raise Unavailable
 
 
 SOURCES = {"the maintainer's commands": find_commands}
