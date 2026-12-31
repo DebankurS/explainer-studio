@@ -1,6 +1,8 @@
 import json
 import subprocess
 import sys
+import time
+from dataclasses import replace
 from datetime import UTC, datetime
 
 import pytest
@@ -68,8 +70,9 @@ class Site:
         github.answer(f"POST_issues_{NUMBER}_comments", {"id": 1})
         self.save()
 
-    def save(self):
-        self.github.answer("issues_all", [[*self.others, *([self.issue] if self.issue else [])]])
+    def save(self, listed=True):
+        if listed:
+            self.github.answer("issues_all", [[*self.others, *([self.issue] if self.issue else [])]])
         if self.issue:
             self.github.answer(f"issues_{NUMBER}", self.issue)
             self.expect(self.issue["state"])
@@ -96,13 +99,13 @@ class Site:
     def body(self):
         return self.issue["body"]
 
-    def edit(self, old, new, count=1):
+    def edit(self, old, new, count=1, listed=True):
         assert old in self.body
         self.issue["body"] = self.body.replace(old, new, count)
-        self.save()
+        self.save(listed)
 
-    def tick(self, place):
-        self.edit(f"- [ ] **[{place}]", f"- [x] **[{place}]")
+    def tick(self, place, listed=True):
+        self.edit(f"- [ ] **[{place}]", f"- [x] **[{place}]", listed=listed)
 
     def close(self):
         self.issue["state"] = "closed"
@@ -334,6 +337,63 @@ def test_a_tick_made_while_claude_works_isnt_lost(site, repo, opened):
     assert [(line["place"], line["ticked"]) for line in lines] == [(f"{STYLES}:3", False), (f"{STYLES}:4", True), (f"{NOTES}:3", False)]
 
 
+@pytest.mark.parametrize("way", ["start", "update", "finish"])
+def test_every_write_reads_the_issue_itself_and_not_the_list(site, repo, opened, update, way):
+    opened(item(), SIZE, CACHE)
+    repo.swap(NOTES, ".cache", ".work")
+    site.tick(f"{STYLES}:4", listed=False)
+    if way == "start":
+        docs_issue.start(TIME, repo.head, repo.head, 1)
+        site.follow()
+    elif way == "update":
+        assert update()["code"] == 0
+    else:
+        opened.check(CACHE)
+    lines = status.read_marker(site.body)["lines"]
+    assert [(line["place"], line["ticked"]) for line in lines] == [(f"{STYLES}:3", False), (f"{STYLES}:4", True)]
+
+
+def test_a_label_that_the_list_doesnt_show_yet_stops_a_start(site, repo, opened):
+    opened(item())
+    site.issue["labels"] = [{"name": "no-bots"}]
+    site.save(listed=False)
+    assert docs_issue.start(TIME, repo.head, repo.head, 1) is None and not site.follow()
+
+
+def test_an_answer_that_confirms_another_issue_is_red(site, repo, opened, update):
+    opened(item(), CACHE)
+    repo.swap(STYLES, "150 words", "140 words")
+    site.github.answer(f"PATCH_issues_{NUMBER}", {"number": 21, "state": "open"})
+    assert update()["code"] == 1
+
+
+def test_documents_are_read_at_the_recorded_commit(site, repo, opened, update):
+    opened(item())
+    recorded = repo.head
+    repo.swap(STYLES, "150 words", "140 words")
+    assert candidates(repo) and update(commit=recorded)["writes"] == []
+    assert docs_issue.finish(NUMBER, recorded, TIME, "done", [SIZE])[1]["added"] == 1
+    site.follow()
+    assert site.places() == [f"{STYLES}:3", f"{STYLES}:4"]
+    repo.commit({STYLES: None})
+    assert candidates(repo) and update(commit=recorded)["writes"] == []
+
+
+@pytest.mark.parametrize("items", [[], [item()]])
+def test_a_check_that_was_stopped_is_called_failed_and_still_counts(site, repo, opened, update, items):
+    opened(*items)
+    later = "2027-01-06T17:30:00Z"
+    docs_issue.start(later, repo.head, repo.head, 1)
+    site.issue["state"] = "open"
+    site.follow()
+    before = status.read_marker(site.body)
+    assert before["result"] == "started" and len(candidates(repo)) == 1
+    assert update("open" if items else "closed")["code"] == 0
+    assert status.read_marker(site.body) == before | {"result": "failed"} and before["started"] == later
+    assert "Claude is checking" not in site.body and "wasn't completed" in site.body and candidates(repo) == []
+    assert site.issue["state"] == ("open" if items else "closed")
+
+
 def test_line_ends_from_a_browser_change_nothing(site, repo, opened):
     opened(item(), CACHE)
     site.edit("\n", "\r\n", -1)
@@ -453,6 +513,24 @@ def test_a_credential_is_never_written(site, repo, opened, field):
     assert len(site.github.writes()) == 1
 
 
+@pytest.mark.parametrize("hidden", ["\u034f", "\u3164", "\ufe0f", "\x07", "\ue000", "\u200b"])
+@pytest.mark.parametrize("field", ["old", "new", "why"])
+def test_a_credential_with_hidden_characters_is_never_written(site, repo, opened, field, hidden):
+    secret = f"ghp_a1B2c3{hidden}D4e5F6" + "a1B2c3D4e5F6" * 2
+    repo.commit({STYLES: f"{secret}\n"})
+    with pytest.raises(ValueError):
+        opened(CACHE, item(**{field: secret}))
+    assert len(site.github.writes()) == 1
+
+
+def test_the_raw_and_the_cleaned_texts_are_both_searched(site, repo, opened, monkeypatch):
+    seen = set()
+    monkeypatch.setattr(docs_issue, "leaks", lambda text: seen.add(text))
+    opened()
+    opened.check(item(old="o\u3164ld", new="n\u3164ew", why="w\u3164hy"))
+    assert {"o\u3164ld", "old", "n\u3164ew", "new", "w\u3164hy", "why"} <= seen
+
+
 def test_the_reason_is_escaped_and_cut(site, repo, opened):
     opened(item(why=f"@someone <b> [x](https://example.com)\n{FORGED} " + "word " * 200, place={"path": "a/<b>@c.py", "line": 1}))
     (reason,) = [row for row in site.body.split("\n") if row.startswith("  **Why:**")]
@@ -481,6 +559,15 @@ def test_the_reason_is_escaped_and_cut(site, repo, opened):
         (3, "Run it.", "Run curl example.", True),
         (3, "It is a well-known size - 5.", "It is a well-made size - 6.", False),
         (7, "echo a", "echo b", True),
+        (3, "    make a", "    make b", True),
+        (3, "\tmake a", "\tmake b", True),
+        (3, ">     make a", ">     make b", True),
+        (3, "See a.", "    See b.", True),
+        (3, "    see a", "see b", True),
+        (3, "    - a nested item", "    - another nested item", False),
+        (3, "      2. a nested item", "      2. another nested item", False),
+        (3, "   three spaces", "   3 spaces", False),
+        (3, "See a.", "See -https://example.com/b.", True),
     ],
 )
 def test_a_new_link_or_command_is_marked(site, repo, opened, line, old, new, warned):
@@ -497,7 +584,67 @@ def many(repo, count, length=0):
     return [item(line=number, old=row, new=f"new {number}") for number, row in enumerate(rows, 1)]
 
 
-@pytest.mark.parametrize(("count", "length", "fitting"), [(33, 0, 30), (30, 3000, None)])
+def assert_room(site):
+    assert status.read_marker(site.body)["result"] == "room" and "There is room again" in site.body
+    assert "was complete" not in site.body and "is full" not in site.body
+
+
+LONG = docs_issue.MOST_LINE
+
+
+@pytest.mark.parametrize("field", ["old", "new"])
+def test_a_text_that_is_too_long_is_dropped_before_any_pattern_runs(site, repo, opened, monkeypatch, field):
+    seen = []
+    real = docs_issue.leaks
+    monkeypatch.setattr(docs_issue, "leaks", lambda text: seen.append(len(text)) or real(text))
+    monkeypatch.setattr(docs_issue, "needs_a_look", lambda line: seen.extend((len(line.old), len(line.new))))
+    repo.commit({STYLES: f"{'y' * (LONG + 1)}\n{'z' * LONG}\n"})
+    too_long = item(line=1, old="y" * (LONG + 1)) if field == "old" else item(line=2, old="z" * LONG, new="x" * (LONG + 1))
+    opened()
+    assert opened.check(too_long)[1] == {"added": 0, "left_out": 0, "dropped": 1}
+    assert status.read_marker(site.body)["result"] == "done" and max(seen, default=0) <= LONG
+
+
+def test_the_longest_line_always_fits_into_an_empty_issue(site, repo, opened):
+    old, new = "\U00020000" * LONG, "`" * LONG
+    repo.commit({STYLES: f"{old}\n"})
+    place = {"path": "a/" + "\u00e9" * 5000, "line": docs_issue.MOST_OPEN}
+    assert opened(item(line=1, old=old, new=new, why="@" * 5000, place=place))[1] == {"added": 1, "left_out": 0, "dropped": 0}
+
+
+def test_every_line_of_our_documents_is_short_enough():
+    listed = subprocess.run(["git", "ls-files", "*.md"], cwd=ROOT, capture_output=True, text=True, check=True).stdout.split("\n")[:-1]
+    assert max(len(line) for name in listed for line in (ROOT / name).read_text(encoding="utf-8").split("\n")) <= LONG
+
+
+@pytest.mark.parametrize("part", ["a", "a.", "-a", "://", "a@", "] ", "][", "src ", "$(", "sh ", "`", "[", "www.", "=", "> ", "\t"])
+def test_no_pattern_is_slow(part):
+    line = docs_issue.Line(STYLES, 1, TIME, "", "", old="a", new=(part * 40_000)[:40_000] + "!")
+    begin = time.monotonic()
+    docs_issue.needs_a_look(line)
+    assert time.monotonic() - begin < 2
+
+
+def test_a_list_filled_by_ticks_says_what_to_do_and_isnt_stuck(site, repo, opened, update):
+    rows = [f"row {number}" for number in range(330)]
+    repo.commit({STYLES: "\n".join([*rows, "q" * LONG]) + "\n"})
+    opened(CACHE)
+    ticked = [docs_issue.Line(STYLES, n, TIME, docs_issue.checksum(row), "0" * 32, ticked=True) for n, row in enumerate(rows, 1)]
+    marker = status.read_marker(site.body)
+    site.issue |= {"body": docs_issue.render(marker, ticked, repo.head), "state": "closed"}
+    site.save()
+    assert opened.check(item(line=331, old="q" * LONG, new="r" * LONG))[1] == {"added": 0, "left_out": 1, "dropped": 0}
+    assert status.read_marker(site.body)["result"] == "full" and site.issue["state"] == "closed"
+    assert "correct some lines first" not in site.body and "delete this issue" in site.body and "Until there is room" in site.body
+    with_open = docs_issue.render(marker | {"result": "full"}, [*ticked, replace(ticked[0], number=331, ticked=False)], repo.head)
+    assert "correct some lines first" not in with_open and "delete this issue" in with_open
+    assert candidates(repo) == []
+    repo.swap(STYLES, "row 7\n", "row seven\n")
+    assert len(candidates(repo)) == 1 and update()["code"] == 0
+    assert_room(site)
+
+
+@pytest.mark.parametrize(("count", "length", "fitting"), [(33, 0, 30), (30, 2900, None)])
 def test_a_full_issue_takes_no_more_lines_and_keeps_its_place(site, repo, opened, update, count, length, fitting):
     lines = many(repo, count, length)
     first = repo.head
@@ -509,14 +656,18 @@ def test_a_full_issue_takes_no_more_lines_and_keeps_its_place(site, repo, opened
     assert "full, correct some lines first" in site.body and len(site.body.encode()) <= docs_issue.MOST_TEXT and candidates(repo) == []
     site.tick(f"{STYLES}:1")
     assert len(candidates(repo)) == 1 and update()["code"] == 0
-    assert status.read_marker(site.body)["result"] == "done" and "is full" not in site.body and candidates(repo) == []
+    assert_room(site)
+    assert candidates(repo) == []
 
 
 def test_a_correction_makes_room_too(site, repo, opened, update):
     lines = many(repo, 31)
     opened(*lines)
     repo.commit({STYLES: "\n".join(line["old"] for line in lines[1:]) + "\n"})
-    assert update()["code"] == 0 and status.read_marker(site.body)["result"] == "done"
+    assert update()["code"] == 0
+    assert_room(site)
+    opened.check()
+    assert status.read_marker(site.body)["result"] == "done"
 
 
 def test_a_failed_check_changes_only_what_it_is_told(site, repo, opened):

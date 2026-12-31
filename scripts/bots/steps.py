@@ -23,7 +23,7 @@ REASONS = {
     "failed_once": "A run failed for the first time, so its failed jobs run once more.",
     "failed_again": "A check failed. Running it again didn't help, wasn't possible, or wasn't worth it because the check was broken before.",
     "passes_again": "A check passes again, and its issue doesn't say so yet.",
-    "docs_changed": "The issue about the documents is out of date: a line was corrected or ticked, or the issue was closed too early.",
+    "docs_changed": "The issue about the documents is out of date: a line was corrected or ticked, the issue was closed too early, or a check was stopped.",
     "held_back": "A command needs Claude, which can't start now, so the maintainer gets an answer.",
 }
 

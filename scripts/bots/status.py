@@ -31,7 +31,7 @@ KINDS = {
     STATUS: {},
     CHECK: {"check": lambda value: fits(NAME, value), "run": is_number},
     DOCS: {
-        "result": lambda value: value in ("started", "done", "failed", "full"),
+        "result": lambda value: value in ("started", "done", "failed", "full", "room"),
         "checked": lambda value: fits(COMMIT, value),
         "started": lambda value: value is None or fits(TIME, value),
         "amount": lambda value: type(value) is int and value >= 0,
@@ -39,7 +39,7 @@ KINDS = {
         "lines": are_lines,
     },
 }
-RESULTS = ("started", "done", "failed", "held_back", "stopped", "passed", "full")
+RESULTS = ("started", "done", "failed", "held_back", "stopped", "passed", "full", "room")
 GITHUB_ACTIONS = 41898282
 NO_BOTS = "no-bots"
 START = "<!-- upkeep "

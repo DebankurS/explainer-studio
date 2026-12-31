@@ -79,6 +79,7 @@ FACTS = [
     ("scripts/bots/checks.py", "scripts/bots/checks.md", "the last {LOG_LINES} lines of each failed step"),
     ("scripts/bots/checks.py", UPKEEP, "Once the failure is {LOG_HOURS} hours old"),
     ("scripts/bots/docs_issue.py", UPKEEP, "At most {MOST_OPEN} open lines, and {MOST_TEXT} bytes in all"),
+    ("scripts/bots/docs_issue.py", UPKEEP, "A line with more than {MOST_LINE} characters is dropped"),
     ("scripts/bots/docs_issue.py", UPKEEP, "a bot may change (`{MAY_CHANGE[0]}`, `{MAY_CHANGE[1]}` and `{MAY_CHANGE[2]}`)"),
     (BOTS, REVIEW, "expect it to stop working around {claude_token_expires:%-d %B %Y}"),
     ("scripts/bots/reminders.py", REVIEW, "fail when it is less than {TOKEN_DAYS} days away"),

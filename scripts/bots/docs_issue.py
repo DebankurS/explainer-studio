@@ -6,7 +6,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 from check_report import CHECKS
-from findings import escape, leaks, link
+from findings import escape, leaks, link, plain
 from github_api import Unavailable, load_json, read, read_list, write
 from inputs import git
 from issues import LINE_BREAK, clean
@@ -21,20 +21,22 @@ LABELS = ["documentation"]
 MAY_CHANGE = ("README.md", "docs/STYLES.md", "docs/TECH_NOTES.md")
 MOST_OPEN = 30
 MOST_TEXT = 60_000
+MOST_LINE = 3_000
 MOST_WHY = 300
 ITEM = re.compile(rf"- \[([ xX])\] \*\*\[({PLACE.pattern})\]\(.*", re.ASCII)
 FENCE = re.compile(r"`{3,}")
 CODE_BLOCK = re.compile(r"[\s>]*(?:[-*+]\s+|\d+[.)]\s+)?(`{3,}|~{3,})(.*)", re.DOTALL)
+INDENTED = re.compile(r"(?:> ?)*(?: {4}| {0,3}\t)(?!\s*(?:[-*+]|\d+[.)])\s)")
 NOW, PROPOSED = "Now:", "Proposed:"
 CHANGED = "**This text was changed by hand, so the bots don't use it.** Compare the document with the code yourself."
 LOOK_FIRST = "**New link or command: check it first.**"
 LINKS = (
-    re.compile(r"(?:\w[\w+.-]*://|www\.|mailto:)[^\s<>\"'`)\]]+", re.IGNORECASE),
+    re.compile(r"(?:(?<![\w+.-])[\w+.-]+://|www\.|mailto:)[^\s<>\"'`)\]]+", re.IGNORECASE),
     re.compile(r"\]\s*\(\s*([^\s)]*)"),
     re.compile(r"\]\s*\[([^\]]*)\]"),
     re.compile(r"^\s*\[[^\]]+\]:\s*(\S+)"),
     re.compile(r"\b(?:href|src)\s*=\s*([^\s>]+)", re.IGNORECASE),
-    re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+"),
+    re.compile(r"(?<![\w.+-])[\w.+-]+@[\w-]+\.[\w.-]+"),
 )
 COMMANDS = (
     re.compile(r"(?<!\w)--?[A-Za-z][\w-]*"),
@@ -54,8 +56,14 @@ STATES = {
     "started": "**Claude is checking the documents now.** If this text stays, the run was stopped.",
     "done": "**The last check was complete.**",
     "failed": "**The last check wasn't completed.**",
+    "room": "**There is room again.** The next check looks for what was left out.",
     "full": "**This list is full, correct some lines first.** Until then, no new check starts.",
 }
+FULL_OF_TICKS = (
+    "**This list is full, mostly because of the lines ticked as fine.** Until there is room, no new check starts. "
+    "A ticked line makes room when its text in the document changes. If that isn't enough, delete this issue: "
+    "the next check then opens a new one, starts from the beginning and forgets every tick."
+)
 GROUPS = (
     ("Documents that a bot may change", "`/bot fix` doesn't work here yet, so correct these yourself for now."),
     ("Documents that only the maintainer may change", "Bots never change these."),
@@ -160,7 +168,7 @@ def code_spans(text):
 
 
 def needs_a_look(line):
-    if line.in_code or len(re.findall("`+", line.new)) % 2:
+    if line.in_code or INDENTED.match(line.old) or INDENTED.match(line.new) or len(re.findall("`+", line.new)) % 2:
         return True
     return any(find(line.new) - find(line.old) for find in (code_spans, lambda text: find_all((*LINKS, *COMMANDS), text)))
 
@@ -267,8 +275,10 @@ def render(marker, lines, commit, with_changed=True):
     repo, checked = os.environ["GITHUB_REPOSITORY"], marker["checked"]
     left = sorted((line for line in lines if not line.ticked), key=lambda line: (line.document, line.number))
     ticked = len(lines) - len(left)
-    state = f"{STATES[marker['result']]} Checked so far: everything up to [`{checked[:7]}`](https://github.com/{repo}/commit/{checked})."
-    parts = [write_marker(marker | {"lines": [line.as_field() for line in lines]}), INTRO, "", state, ""]
+    first = write_marker(marker | {"lines": [line.as_field() for line in lines]})
+    full_of_ticks = marker["result"] == "full" and (not left or len(first) > MOST_TEXT / 2)
+    state = f"{FULL_OF_TICKS if full_of_ticks else STATES[marker['result']]} Checked so far: everything up to [`{checked[:7]}`](https://github.com/{repo}/commit/{checked})."
+    parts = [first, INTRO, "", state, ""]
     for (title, note), may_change in zip(GROUPS, (True, False), strict=True):
         group = [line for line in left if (line.document in MAY_CHANGE) == may_change]
         if group:
@@ -286,9 +296,15 @@ def has_space(marker, lines, commit):
     return left <= MOST_OPEN and len(render(marker | {"result": "full"}, lines, commit, with_changed=False).encode()) <= MOST_TEXT
 
 
+def holds_credential(text):
+    return any(map(leaks, {text, visible(text), plain(text)}))
+
+
 def as_line(item, time, commit):
     old, new, why, evidence = (item[name] for name in ("old", "new", "why", "evidence"))
-    if any(map(leaks, (old, new, why))):
+    if max(len(old), len(new)) > MOST_LINE:
+        return None
+    if any(map(holds_credential, (old, new, why))):
         raise Unfit("a line holds something that looks like a credential")
     if not fits(DOCUMENT, item["document"]) or "\n" in old + new:
         return None
@@ -338,7 +354,14 @@ def needs_update(issue, commit):
     lines = refresh(issue.lines, commit)
     if len(lines) < len(issue.lines) or is_unfinished(lines) != issue.is_open:
         return True
-    return issue.marker["result"] == "full" and has_new_room(issue, lines)
+    return result_after(issue, lines) != issue.marker["result"]
+
+
+def result_after(issue, lines):
+    result = issue.marker["result"]
+    if result == "started":
+        return "failed"
+    return "room" if result == "full" and has_new_room(issue, lines) else result
 
 
 def start(time, commit, checked, amount, next_document=None):
@@ -346,6 +369,7 @@ def start(time, commit, checked, amount, next_document=None):
     if issue is None:
         marker = {"version": VERSION, "kind": DOCS, "command": None, "result": "started", "checked": checked, "started": time}
         return save(None, marker | {"amount": amount, "next_document": next_document}, [], commit, title=TITLE, labels=LABELS)
+    issue = read_again(issue.number)
     if issue.left_alone:
         return None
     return save(issue.number, issue.marker | {"result": "started", "started": time}, refresh(issue.lines, commit), commit)
@@ -367,8 +391,7 @@ def update(number, commit):
     if not needs_update(issue, commit):
         return "nothing_to_do"
     lines = refresh(issue.lines, commit)
-    has_room = issue.marker["result"] == "full" and has_new_room(issue, lines)
-    return write_down(issue, commit, lines, issue.marker | ({"result": "done"} if has_room else {}))
+    return write_down(issue, commit, lines, issue.marker | {"result": result_after(issue, lines)})
 
 
 def finish(number, commit, time, result, items=(), **after):

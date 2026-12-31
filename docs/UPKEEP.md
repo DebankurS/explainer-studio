@@ -117,11 +117,13 @@ One issue, "Documents that no longer match the code", lists each line of a docum
 | Close the issue while lines are neither corrected nor ticked | open it again, with a comment |
 | Change the old or new text of a line by hand | leave that line out and say so there. It stays on the list until it is corrected or ticked |
 
-- **None of this needs Claude.** `pick` compares the list with `main` in each run and chooses the step `docs-update` if something has to change. If that step fails, it is tried again when the issue or `main` changes, or after a day.
+- **None of this needs Claude.** `pick` compares the list with `main` in each run that gets that far: your commands and failed checks come first. It then chooses the step `docs-update` if something has to change. If that step fails, it is tried again when the issue or `main` changes, or after a day.
 - **It closes by itself** when no line is left, and opens again with a comment when there is something new.
-- **At most 30 open lines, and 60000 bytes in all.** A line that doesn't fit isn't added, and the issue says "full, correct some lines first". The last checked commit then doesn't move, so what was left out is found again.
-- **"New link or command: check it first"** stands at a proposal with a link or command that the old text doesn't have, and at every line of a code block. Code looks for typical forms, so it can miss one.
-- **If its first line is damaged or gone,** nothing is changed there and no second issue is opened, also if the issue is closed. The summary of each run names it. Bring the line back from the issue's edit history.
+- **At most 30 open lines, and 60000 bytes in all.** A line that doesn't fit isn't added, and the issue says "full, correct some lines first". The last checked commit then doesn't move. Once a line is corrected or ticked, the issue says that there is room again, and the next check looks for what was left out. A line with more than 3000 characters is dropped and not listed.
+- **"New link or command: check it first"** stands at a proposal with a link or command that the old text doesn't have, at every line of a fenced code block, and at every line that is indented by four spaces or a tab, unless it is a list item. Code looks for typical forms, so it can miss one.
+- **If its first line is damaged or gone,** nothing is changed there and no second issue is opened, also if the issue is closed. The summary of each run that gets that far names it. Bring the line back from the issue's edit history.
+- **Ticked lines take a little room too,** about 170 bytes each. Some hundred of them can fill the issue. It then says so. A ticked line makes room when its text in the document changes. If that isn't enough, delete the issue: the next check opens a new one, starts from the beginning and forgets every tick. The bots never do that by themselves. Look at the closed issues too, because an issue without open lines is closed.
+- **If a check was stopped,** the next run that gets that far changes "Claude is checking the documents now" to "The last check wasn't completed". The time of its start stays recorded.
 - **With the label `no-bots`,** it isn't changed.
 
 ## The status comment
@@ -137,7 +139,7 @@ The bots keep one comment on each issue or pull request and change it in place. 
 | `version` | 1 |
 | `kind` | `status`, `check` for an issue about a failed check, or `docs` for the docs issue |
 | `command` | ID and time of the last command handled there, or `null` |
-| `result` | `started`, `done`, `failed`, `held_back` or `stopped`. For a check also `passed`, for the docs issue also `full` |
+| `result` | `started`, `done`, `failed`, `held_back` or `stopped`. For a check also `passed`, for the docs issue also `full`, or `room` when it was full and has room again |
 | `check`, `run` | only for `check`: the failed job or workflow, and the ID of the last run that the issue tells about |
 | `checked`, `started`, `amount`, `next_document` | only for `docs`: the last checked commit, the time of the last start, the size for the next check, and the next document to read in full |
 | `lines` | only for `docs`: for each line its `place`, the time it was `added`, whether it is `ticked`, and a checksum of the `old` and the `new` text. The texts are only in the visible part, and count only if they fit the checksums |
