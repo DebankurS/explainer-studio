@@ -48,6 +48,7 @@ jobs:
       commit: ${{ steps.pick.outputs.commit }}
       task: ${{ steps.pick.outputs.task }}
       item: ${{ steps.pick.outputs.item }}
+      broken: ${{ steps.pick.outputs.broken }}
     steps:
       - name: Refuse a re-run
         if: github.run_attempt != 1
@@ -101,7 +102,7 @@ jobs:
         run: |
           echo "::error::A re-run would repeat an old decision. Start a new run instead."
           exit 1
-      - name: Name the jobs that failed
+      - name: Name what went wrong
         env:
           JOBS: ${{ toJSON(needs) }}
         run: |
@@ -109,6 +110,11 @@ jobs:
           if [ -n "$failed" ]; then
             echo "::error::These jobs didn't finish: $failed"
             echo "**These jobs didn't finish:** $failed" >> "$GITHUB_STEP_SUMMARY"
-            exit 1
           fi
+          broken=$(jq -r '.pick.outputs.broken // ""' <<< "$JOBS")
+          if [ -n "$broken" ]; then
+            echo "::error::pick passed over something broken. Its summary says what."
+            echo "**Something broken was passed over.** The summary of \`pick\` says what." >> "$GITHUB_STEP_SUMMARY"
+          fi
+          if [ -n "$failed$broken" ]; then exit 1; fi
           echo "Every job that was needed has finished."

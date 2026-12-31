@@ -45,15 +45,23 @@ FIELDS = {
     "command": lambda value: value is None or is_command(value),
     "reason": lambda value: fits(NAME, value),
 }
+OPTIONAL = {}
 
 
 def check_step(value):
     if type(value) is not dict or not all(name in value and check(value[name]) for name, check in FIELDS.items()):
         raise ValueError("not a step")
+    if not all(check(value[name]) for name, check in OPTIONAL.items() if name in value):
+        raise ValueError("the step has a wrong value")
     return value
 
 
-def write_step(path, step):
-    if check_step(step)["reason"] not in REASONS or set(step) != set(FIELDS):
+def check_new_step(step):
+    if check_step(step)["reason"] not in REASONS or set(step) - set(FIELDS) - set(OPTIONAL):
         raise ValueError("the step has an unknown reason or field")
+    return step
+
+
+def write_step(path, step):
+    check_new_step(step)
     path.write_text(json.dumps(step, indent=2) + "\n", encoding="utf-8")

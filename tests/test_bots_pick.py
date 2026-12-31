@@ -174,11 +174,15 @@ def test_something_new_makes_it_a_candidate_again(start, github, offer, change):
     assert {name: done["step"][name] for name in change} == change and pick.PASSED["tried"] in done["summary"]
 
 
-def test_an_unreadable_file_is_named_and_ignored(start, github, offer):  # noqa: F811
+def test_an_unreadable_file_is_named(start, github, offer):  # noqa: F811
     number = github.run(files={"step": ("step.json", "oops")})
     offer(candidate())
     done = start("schedule", **ON)
-    assert done["step"]["item"] == 5 and f"`step.json` of run {number}" in done["summary"] and "1 of 10" in done["summary"]
+    assert (
+        done["step"]["item"] == 5
+        and f"`step.json` of run {number}, {pick.UNREADABLE['step.json']}" in done["summary"]
+        and "1 of 10" in done["summary"]
+    )
 
 
 def test_a_failed_count_is_red_and_starts_nothing(start, github, offer):  # noqa: F811
@@ -229,23 +233,110 @@ def test_hostile_text_stays_in_the_data_files(start, github, monkeypatch):  # no
     assert json.loads(file.read_text()) == {"title": NASTY} and "\n::" not in file.read_text()
 
 
-def test_a_crash_shows_no_text(start, github, monkeypatch):  # noqa: F811
-    def crash(context):
-        raise RuntimeError(NASTY)
+def crash(*_):
+    raise RuntimeError(NASTY)
 
-    monkeypatch.setattr(pick, "SOURCES", {"made-up steps": crash})
+
+def leave(*_):
+    raise SystemExit(NASTY)
+
+
+BROKEN = [
+    {"data": dict},
+    {"data": crash},
+    {"data": leave},
+    {"data": lambda: {"../x.json": 1}},
+    {"data": lambda: {"x.json": {1, 2}}},
+    {"state": NASTY},
+    {"task": NASTY},
+    {"reason": "made-up"},
+    {"blocked": "made-up"},
+    {"blocked": "nothing_to_do", "item": NASTY},
+    {"bot": "other"},
+    {"extra": {"made-up": 1}},
+    {"extra": {"mode": "on"}},
+]
+
+
+def is_hidden(done):
+    seen = done["log"] + done["summary"] + json.dumps([done["output"], done["step"]])
+    return not any(part in seen for part in ("$(", "`id`", "SECRET", "::set-output"))
+
+
+@pytest.mark.parametrize("change", BROKEN)
+def test_a_broken_candidate_is_named_and_the_next_one_runs(start, offer, change):
+    offer(candidate(**{"item": 7} | change), candidate())
+    done = start("schedule", **ON)
+    assert done["code"] == 0 and done["step"]["item"] == 5 and is_hidden(done)
+    assert done["output"] == {"mode": "on", "commit": HEAD, "task": "triage", "item": "5", "broken": "1"}
+    number = "" if change.get("item") else ", number 7"
+    assert f"- **Broken:** One step from made-up steps{number}: our code can't handle it" in done["summary"]
+    assert "::warning::Something broken was passed over: " in done["log"]
+
+
+@pytest.mark.parametrize("found", [None, "text", candidate(state=NASTY)])
+def test_only_something_broken_is_red(start, offer, found):
+    offer(found)
+    done = start("schedule", **ON)
+    assert done["code"] == 1 and done["step"] is None and is_hidden(done) and not done["data"].exists()
+    assert done["output"] == {"mode": "on", "commit": HEAD, "broken": "1"} and "One step from made-up steps" in done["summary"]
+
+
+@pytest.mark.parametrize("stop", [crash, leave])
+def test_a_broken_source_doesnt_hold_up_the_next(start, github, monkeypatch, stop):  # noqa: F811
+    def half(context):
+        yield candidate(blocked="nothing_to_do", item=8)
+        stop()
+
+    monkeypatch.setattr(pick, "SOURCES", {"first steps": stop, "half the steps": half, "last steps": lambda context: [candidate()]})
+    done = start("schedule", **ON)
+    assert done["code"] == 0 and done["step"]["item"] == 5 and done["output"]["broken"] == "2" and is_hidden(done)
+    assert "The search for first steps stopped" in done["summary"] and "The search for half the steps stopped" in done["summary"]
+    assert "[#8]" in done["summary"]
+
+
+@pytest.mark.parametrize("stop", [crash, leave])
+def test_a_crash_is_explained_without_its_text(start, github, monkeypatch, stop):  # noqa: F811
+    monkeypatch.setattr(pick, "read_history", stop)
     done = start(**ON)
-    assert done["code"] == 1 and done["step"] is None and "SECRET" not in done["log"] + done["summary"]
-    assert "::error::pick stopped with RuntimeError at test_bots_pick.py:" in done["log"]
+    assert done["code"] == 1 and done["step"] is None and not done["output"] and is_hidden(done)
+    assert "Upkeep: stopped" in done["summary"] and "Error at test_bots_pick.py:" in done["summary"].replace("SystemExit", "Error")
+    assert "::error::pick stopped with " in done["log"]
 
 
-@pytest.mark.parametrize(
-    "change", [{"data": dict}, {"state": "has space"}, {"reason": "made-up"}, {"item": True}, {"data": lambda: {"../x.json": 1}}]
-)
-def test_a_wrong_step_isnt_handed_on(start, offer, change):
-    offer(candidate(**change))
+@pytest.mark.parametrize("answer", ["main", "abc123", "A" * 40, ""])
+def test_a_commit_in_a_wrong_format_is_refused(start, github, answer):  # noqa: F811
+    git = github.folder / "git"
+    git.write_text(f"#!/bin/sh\necho '{answer}'\n")
+    git.chmod(0o755)
     done = start(**ON)
-    assert done["code"] == 1 and not done["output"]
+    assert done["code"] == 1 and "stopped" in done["summary"] and not done["output"] and not github.calls()
+
+
+def test_a_source_sees_the_history(start, github, monkeypatch):  # noqa: F811
+    github.run(step=a_step())
+    seen = []
+    monkeypatch.setattr(pick, "SOURCES", {"made-up steps": lambda context: seen.append(context.history) or []})
+    start(**ON)
+    assert len(seen[0].claude_runs()) == 1 and seen[0].tried(a_step())
+
+
+def test_a_later_field_may_be_missing_but_not_wrong(start, offer, monkeypatch, tmp_path):
+    monkeypatch.setitem(steps.OPTIONAL, "offered", lambda value: type(value) is list)
+    assert steps.check_step(a_step()) and steps.check_step(a_step(offered=[1]))
+    with pytest.raises(ValueError):
+        steps.check_step(a_step(offered="1"))
+    offer(candidate(extra={"offered": "1"}, item=7), candidate(extra={"offered": [1]}))
+    done = start(**ON)
+    assert done["step"]["offered"] == [1] and done["step"]["item"] == 5
+
+
+def test_an_unknown_field_isnt_written(tmp_path):
+    with pytest.raises(ValueError):
+        steps.write_step(tmp_path / "step.json", a_step(later_field=1))
+    assert not (tmp_path / "step.json").exists()
+    steps.write_step(tmp_path / "step.json", a_step())
+    assert steps.check_step(json.loads((tmp_path / "step.json").read_text())) == a_step()
 
 
 @pytest.mark.parametrize(

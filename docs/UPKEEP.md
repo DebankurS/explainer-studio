@@ -9,9 +9,11 @@ For the maintainer: what the bots do, how to start them, and how to stop them.
 A run starts every three hours, when you write a `/bot` command, or by hand. It chooses one step and stops. Runs wait for each other, so two never work at the same time.
 
 - **`pick`** runs `scripts/bots/pick.py`. It reads GitHub, chooses the step, and writes the run's summary: the step and the reason, the number of Claude runs, and everything it passed over with the reason. It can't write to GitHub.
-- **`report`** makes the run red if another job failed, and names that job.
+- **`report`** makes the run red if another job failed or `pick` passed over something broken, and says so.
 
 `pick` looks at your unanswered commands first, oldest first. If a step can't be done now, it goes on to the next one, so nothing blocks the rest. A step that was already tried in the last 24 hours isn't tried again until something about it changes, such as a new commit or a new command.
+
+If our own code can't handle one of the candidates, the summary names it as broken. The run does the next step and is red at the end, so that you notice.
 
 **Don't re-run an old run.** Every job refuses that, because it would repeat an old decision. Start a new one:
 
@@ -64,7 +66,7 @@ They are in `scripts/bots/settings.json`, so changing one is a reviewed change.
 
 - **What counts:** a run whose job `ask` started or may still start, so also one that failed, was cancelled, is waiting in the queue, or was a dry run.
 - **If the count fails,** because an answer from GitHub is missing, unreadable or cut off, the limit counts as reached. The run is red if it then has nothing else to do.
-- **Pauses:** After 3 failed Claude runs of one bot in 24 hours, that bot pauses. If Claude couldn't sign in or the plan was used up, all bots pause for 24 hours. A pause holds back only what starts by itself. Your commands and a task that you start by hand still work, within the daily limit.
+- **Pauses:** After 3 failed Claude runs of one bot in 24 hours, that bot pauses. If Claude couldn't sign in or the plan was used up, all bots pause for 24 hours. A Claude run that you cancel counts as a failed one. A pause holds back only what starts by itself. Your commands and a task that you start by hand still work, within the daily limit.
 
 ## Known limits
 

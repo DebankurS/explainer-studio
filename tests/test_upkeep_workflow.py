@@ -104,7 +104,9 @@ def test_a_rerun_stops_in_every_job(job):
 
 
 def test_what_pick_hands_over():
-    assert JOBS["pick"]["outputs"] == {name: f"${{{{ steps.pick.outputs.{name} }}}}" for name in ("mode", "commit", "task", "item")}
+    assert JOBS["pick"]["outputs"] == {
+        name: f"${{{{ steps.pick.outputs.{name} }}}}" for name in ("mode", "commit", "task", "item", "broken")
+    }
     uploads = uses("pick", "actions/upload-artifact")
     missing = {"step": "error", "task": "ignore"}
     assert len(uploads) == 2
@@ -145,13 +147,19 @@ def test_pick_runs_as_the_workflow_starts_it(github, tmp_path):  # noqa: F811
         ({"pick": "success", "ask": "cancelled", "post": "failure"}, "ask (cancelled), post (failure)"),
     ],
 )
-def test_the_report_names_the_job_that_failed(tmp_path, results, named):
+@pytest.mark.parametrize("broken", [None, "2"])
+def test_the_report_names_what_went_wrong(tmp_path, results, named, broken):
     assert set(JOBS["report"]["needs"]) == set(JOBS) - {"report"}
     step = JOBS["report"]["steps"][-1]
     assert step["env"] == {"JOBS": "${{ toJSON(needs) }}"}
     needs = {name: {"result": result, "outputs": {}} for name, result in results.items()}
+    if broken:
+        needs["pick"]["outputs"]["broken"] = broken
     env = {"PATH": os.environ["PATH"], "JOBS": json.dumps(needs), "GITHUB_STEP_SUMMARY": str(tmp_path / "summary")}
     done = subprocess.run(["bash", "-eo", "pipefail", "-c", step["run"]], env=env, capture_output=True, text=True)
-    assert done.returncode == (1 if named else 0)
+    assert done.returncode == (1 if named or broken else 0)
+    assert ("passed over something broken" in done.stdout) == bool(broken)
+    if broken:
+        assert "Something broken was passed over" in (tmp_path / "summary").read_text()
     if named:
         assert f"didn't finish: {named}\n" in done.stdout and named in (tmp_path / "summary").read_text()

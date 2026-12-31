@@ -329,6 +329,7 @@ def test_a_failure_without_a_readable_reason_is_another_reason(github, files):
         ({"state": "issue-6"}, None),
         ({"item": 6}, None),
         ({"task": "other"}, None),
+        ({"bot": "checks"}, None),
     ],
 )
 @pytest.mark.parametrize("ask", ["success", "failure", "skipped"])
@@ -341,6 +342,28 @@ def test_a_dry_run_counts_but_isnt_a_try(github):
     github.run(step=a_step(mode="dry-run"))
     history = read()
     assert len(history.claude_runs()) == 1 and history.hold(a_step()) is None
+
+
+def test_two_artifacts_with_the_same_name_arent_read(github):
+    github.run(step=a_step())
+    (page,) = json.loads((github.folder / "actions_runs_1_artifacts").read_text())
+    page["artifacts"].append(page["artifacts"][0] | {"id": 11})
+    github.answer("actions_runs_1_artifacts", [page | {"total_count": 2}])
+    (run,) = read().runs
+    assert run.step is None and run.unreadable == ("step.json",)
+
+
+@pytest.mark.parametrize(("reason", "held"), [("sign_in", "all_paused"), ("other", "bot_paused")])
+@pytest.mark.parametrize("hours", [11, 13])
+def test_a_pause_ends(reason, held, hours):
+    runs = [limits.Run(n, NOW - timedelta(hours=hours), True, reason, a_step(cause="command")) for n in range(3)]
+    history = limits.History(NOW, runs)
+    history.limits = history.limits | {"pause_hours": 12}
+    assert history.hold(a_step(item=8)) == (held if hours < 12 else None)
+
+
+def test_a_pause_isnt_longer_than_the_runs_that_are_read():
+    assert timedelta(0) < timedelta(hours=limits.read_settings()["limits"]["pause_hours"]) <= limits.WINDOW
 
 
 def test_every_reason_for_waiting_has_a_sentence():

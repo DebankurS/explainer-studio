@@ -12,8 +12,8 @@ from pathlib import Path
 
 from github_api import Unavailable, read_list
 from inputs import COMMIT
-from limits import WINDOW, read_history, read_time
-from steps import BOTS, REASONS, VERSION, is_number, write_step
+from limits import WINDOW, History, read_history, read_time
+from steps import BOTS, OPTIONAL, REASONS, VERSION, check_new_step, is_number, write_step
 
 STRICTNESS = ("off", "dry-run", "on")
 NUMBER = re.compile(r"[1-9][0-9]{0,14}", re.ASCII)
@@ -37,6 +37,10 @@ PASSED = {
     "bot_paused": "too many of this bot's Claude runs failed in the last 24 hours, so it is paused",
     "tried": "it was already tried in the last 24 hours, and nothing has changed since",
 }
+UNREADABLE = {
+    "step.json": "so what that run tried isn't known. If it called Claude, it counts towards the limits of every bot",
+    "failure.json": "so that run counts as failed for an unknown reason",
+}
 
 
 class Refused(Exception):
@@ -48,6 +52,7 @@ class Context:
     now: datetime
     event: str
     modes: dict
+    history: History
 
 
 @dataclass(frozen=True)
@@ -62,10 +67,13 @@ class Candidate:
     command: dict | None = None
     blocked: str | None = None
     data: Callable[[], dict] = field(default=dict, compare=False)
+    extra: dict = field(default_factory=dict)
 
     def step(self, mode, commit):
+        if set(self.extra) - set(OPTIONAL):
+            raise ValueError("the step has an unknown field")
         names = ("bot", "task", "cause", "claude", "item", "state", "command", "reason")
-        return {"version": VERSION, "mode": mode, "commit": commit} | {name: getattr(self, name) for name in names}
+        return {"version": VERSION, "mode": mode, "commit": commit} | {name: getattr(self, name) for name in names} | self.extra
 
 
 def read_modes(env):
@@ -118,7 +126,15 @@ SOURCES = {"the maintainer's commands": find_commands}
 TASKS = {}
 
 
-def why_not(candidate, context, history):
+def where(error):
+    place = traceback.extract_tb(error.__traceback__)[-1]
+    return f"{type(error).__name__} at {Path(place.filename).name}:{place.lineno}"
+
+
+def why_not(candidate, context):
+    check_new_step(candidate.step("on", "0" * 40))
+    if candidate.blocked is not None and candidate.blocked not in PASSED:
+        raise ValueError("there is no sentence for this")
     mode = context.modes[candidate.bot]
     if candidate.blocked:
         return candidate.blocked
@@ -126,24 +142,51 @@ def why_not(candidate, context, history):
         return "off"
     if mode == "dry-run" and context.event != "workflow_dispatch":
         return "dry_run"
-    return history.hold(candidate.step(mode, None))
+    return context.history.hold(candidate.step(mode, None))
 
 
-def choose(sources, context, history):
-    passed, problems = [], []
+@dataclass
+class Notes:
+    passed: list = field(default_factory=list)
+    broken: list = field(default_factory=list)
+    problems: list = field(default_factory=list)
+
+    def add_broken(self, sentence, error):
+        self.broken.append(sentence)
+        print(f"::warning::Something broken was passed over: {where(error)}")
+
+
+def read_data(candidate):
+    files = candidate.data()
+    if candidate.claude and not files:
+        raise ValueError("a step for Claude has no data files")
+    if not all(DATA_FILE.fullmatch(name) for name in files):
+        raise ValueError("a data file has a wrong name")
+    return {name: json.dumps(content, indent=2, allow_nan=False) + "\n" for name, content in files.items()}
+
+
+def choose(sources, context):
+    notes = Notes()
     for name, find in sources.items():
         try:
             for candidate in find(context):
-                why = why_not(candidate, context, history)
-                if why is None:
-                    try:
-                        return candidate, candidate.data(), passed, problems
-                    except Unavailable:
-                        why = "unreadable"
-                passed.append((candidate, why))
+                try:
+                    why = why_not(candidate, context)
+                    if why is None:
+                        return candidate, read_data(candidate), notes
+                except Unavailable:
+                    why = "unreadable"
+                except (Exception, SystemExit) as error:
+                    item = getattr(candidate, "item", None)
+                    number = f", number {item}" if is_number(item) else ""
+                    notes.add_broken(f"One step from {name}{number}: our code can't handle it, so this run went on without it.", error)
+                    continue
+                notes.passed.append((candidate, why))
         except Unavailable:
-            problems.append(f"GitHub didn't give a usable answer about {name}, so this run went on without them.")
-    return None, {}, passed, problems
+            notes.problems.append(f"GitHub didn't give a usable answer about {name}, so this run went on without them.")
+        except (Exception, SystemExit) as error:
+            notes.add_broken(f"The search for {name} stopped with an error, so this run went on without the rest of them.", error)
+    return None, {}, notes
 
 
 def choose_sources(task, number):
@@ -171,7 +214,7 @@ def describe(candidate):
     return f"{'A `/bot` command' if candidate.task == UNKNOWN else f'`/bot {candidate.task}`'}{where}"
 
 
-def summarize(chosen, mode, passed, problems, history):
+def summarize(chosen, mode, notes, history):
     limit = history.limits["claude_runs_per_day"]
     lines = [f"## Upkeep: {'nothing to do' if chosen is None else 'next step'}", ""]
     if chosen:
@@ -189,10 +232,11 @@ def summarize(chosen, mode, passed, problems, history):
         lines.append("- **Paused:** all bots, because Claude couldn't sign in or the plan was used up")
     elif paused := [bot for bot in BOTS if history.pause(bot)]:
         lines.append(f"- **Paused after failed Claude runs:** {', '.join(paused)}")
-    lines += [f"- **Passed over:** {describe(candidate)}: {PASSED[why]}" for candidate, why in passed]
+    lines += [f"- **Passed over:** {describe(candidate)}: {PASSED[why]}" for candidate, why in notes.passed]
+    lines += [f"- **Broken:** {sentence}" for sentence in notes.broken]
     for run in history.runs:
-        lines += [f"- **Not readable:** `{name}` of run {run.number}, so it was ignored" for name in run.unreadable]
-    return "\n".join([*lines, *(f"- **Problem:** {problem}" for problem in problems), ""])
+        lines += [f"- **Not readable:** `{name}` of run {run.number}, {UNREADABLE[name]}" for name in run.unreadable]
+    return "\n".join([*lines, *(f"- **Problem:** {problem}" for problem in notes.problems), ""])
 
 
 def show(text):
@@ -215,14 +259,6 @@ def read_commit():
     return commit
 
 
-def write_data(folder, files):
-    folder.mkdir(parents=True)
-    for name, content in files.items():
-        if not DATA_FILE.fullmatch(name):
-            raise ValueError("a data file has a wrong name")
-        (folder / name).write_text(json.dumps(content, indent=2) + "\n", encoding="utf-8")
-
-
 def pick(out, data):
     commit = read_commit()
     modes = read_modes(os.environ)
@@ -231,24 +267,25 @@ def pick(out, data):
         hand_over(mode="off", commit=commit)
         return 0
     sources = choose_sources(os.environ.get("TASK", ""), os.environ.get("NUMBER", ""))
-    context = Context(datetime.now(UTC).replace(microsecond=0), os.environ["GITHUB_EVENT_NAME"], modes)
-    history = read_history(context.now)
-    chosen, files, passed, problems = choose(sources, context, history)
+    now = datetime.now(UTC).replace(microsecond=0)
+    context = Context(now, os.environ["GITHUB_EVENT_NAME"], modes, read_history(now))
+    chosen, files, notes = choose(sources, context)
     mode = modes[chosen.bot] if chosen else modes[None]
     if chosen:
-        if chosen.claude and not files:
-            raise ValueError("a step for Claude has no data files")
         out.mkdir(parents=True)
         write_step(out / "step.json", chosen.step(mode, commit))
         if files:
-            write_data(data, files)
-    show(summarize(chosen, mode, passed, problems, history))
+            data.mkdir(parents=True)
+            for name, text in files.items():
+                (data / name).write_text(text, encoding="utf-8")
+    show(summarize(chosen, mode, notes, context.history))
+    broken = len(notes.broken) or None
     if chosen:
-        hand_over(mode=mode, commit=commit, task=chosen.task, item=chosen.item if is_number(chosen.item) else None)
+        hand_over(mode=mode, commit=commit, task=chosen.task, item=chosen.item, broken=broken)
         return 0
-    hand_over(mode=mode, commit=commit)
-    if history.failed or problems:
-        print("::error::GitHub didn't give a usable answer, so this run may have missed something. The summary says more.")
+    hand_over(mode=mode, commit=commit, broken=broken)
+    if context.history.failed or notes.problems or broken:
+        print("::error::This run may have missed something. The summary says what.")
         return 1
     return 0
 
@@ -263,9 +300,9 @@ def main():
     except Refused as reason:
         show(f"## Upkeep: stopped\n\n{reason}\n")
         print(f"::error::{reason}")
-    except Exception as error:
-        place = traceback.extract_tb(error.__traceback__)[-1]
-        print(f"::error::pick stopped with {type(error).__name__} at {Path(place.filename).name}:{place.lineno}")
+    except (Exception, SystemExit) as error:
+        print(f"::error::pick stopped with {where(error)}")
+        show(f"## Upkeep: stopped\n\nThe code that chooses a step stopped with an error: {where(error)}.\n")
     return 1
 
 
