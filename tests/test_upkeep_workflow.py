@@ -2,14 +2,18 @@ import json
 import os
 import re
 import subprocess
+import sys
 from pathlib import Path
 
-import pick
 import pytest
 import yaml
 from test_bots_limits import github  # noqa: F401
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(ROOT / "scripts/bots"), str(ROOT / "scripts/review")]
+
+import pick  # noqa: E402
+
 TEXT = (ROOT / ".github/workflows/upkeep.yml").read_text()
 FLOW = yaml.safe_load(TEXT)
 JOBS = FLOW["jobs"]

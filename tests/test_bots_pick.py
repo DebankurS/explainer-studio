@@ -2,11 +2,14 @@ import json
 import subprocess
 import sys
 
-import pick
 import pytest
-import steps
-from github_api import Unavailable
 from test_bots_limits import OWNER, ROOT, STRANGER, a_step, github, when  # noqa: F401
+
+sys.path[:0] = [str(ROOT / "scripts/bots"), str(ROOT / "scripts/review")]
+
+import pick  # noqa: E402
+import steps  # noqa: E402
+from github_api import Unavailable  # noqa: E402
 
 HEAD = subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True, check=True).stdout.strip()
 NASTY = "$(id) `id`\n::error::SECRET-TITLE\n::set-output name=task::fix"
