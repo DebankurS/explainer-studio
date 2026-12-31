@@ -73,6 +73,9 @@ OPTIONAL = {
     "amount": is_amount,
     "half": is_amount,
     "left_over": lambda value: type(value) is bool,
+    "given": is_amount,
+    "all": is_amount,
+    "names_only": is_amount,
 }
 
 

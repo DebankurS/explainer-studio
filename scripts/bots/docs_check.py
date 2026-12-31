@@ -19,7 +19,7 @@ from status import DOCS, VERSION
 from triage import count_lines, read_paths
 
 TASK = DOCS_CHECK
-NEEDED = ("from", "until", "document", "amount", "half", "left_over")
+NEEDED = ("from", "until", "document", "amount", "half", "left_over", "given", "all", "names_only")
 START_HOUR = 17
 MOST_BYTES = 400_000
 LEAST_BYTES = 25_000
@@ -95,17 +95,18 @@ def find_merges(start, head):
             yield Merge(commit, parent, *zip(*files, strict=True))
 
 
-def read_diff(merge):
-    if sum(len(name) + 1 for name in merge.names) > MOST_BYTES:
+def read_diff(merge, most):
+    if sum(len(name) + 1 for name in merge.names) > most:
         return None
-    data = git(docs_issue.ROOT, *DIFF, merge.parent, merge.commit, "--", *merge.names)
-    return as_text(data) if len(data) <= MOST_BYTES else None
+    text = as_text(git(docs_issue.ROOT, *DIFF, merge.parent, merge.commit, "--", *merge.names))
+    return text if len(text.encode()) <= most else None
 
 
-def take(merges, amount):
+def take(merges, amount, most=None):
+    most = MOST_BYTES if most is None else most
     diffs, size = [], 0
     for merge in merges:
-        diff = read_diff(merge) if amount else None
+        diff = read_diff(merge, most) if amount else None
         more = len(diff.encode()) if diff is not None else sum(len(name) + 1 for name in merge.names[:MOST_NAMES])
         if diffs and size + more > amount:
             break
@@ -129,12 +130,13 @@ def build_files(share, document, documents, lines):
     return {"check.json": check, "open-lines.json": listed} | files
 
 
-def build(start, head, merges, amount, wanted, lines=()):
-    share = take(merges, amount)
+def build(start, head, merges, amount, wanted, lines=(), most=None):
+    share = take(merges, amount, most)
     documents = list_documents(read_paths(docs_issue.ROOT, head))
     document = choose_document(documents, wanted)
     until = head if share.is_all else share.merges[-1].commit
     facts = {"from": start, "until": until, "document": document, "amount": amount, "half": share.half, "left_over": not share.is_all}
+    facts |= {"given": len(share.merges), "all": len(merges), "names_only": share.diffs.count(None)}
     return build_files(share, document, documents, lines), facts
 
 
@@ -170,11 +172,12 @@ def find(context, issue, by_hand=False):
     if issue and (issue.left_alone or marker["result"] == "full"):
         yield step | {"blocked": "no_bots" if issue.left_alone else "docs_full"}
         return
-    amount = min(docs_issue.amount_left(marker), MOST_BYTES) if marker else MOST_BYTES
+    most = context.history.limits["docs_dry_run_bytes"] if context.modes["docs"] == "dry-run" else MOST_BYTES
+    amount = min(docs_issue.amount_left(marker), most) if marker else most
     lines = docs_issue.refresh(issue.lines, context.commit) if issue else []
     wanted = marker["next_document"] if marker else None
     shown = [line for line in lines if line.is_intact and not line.ticked]
-    files, facts = build(start, context.commit, merges, amount, wanted, shown)
+    files, facts = build(start, context.commit, merges, amount, wanted, shown, most)
     yield step | {"state": f"{step['state']}/{amount}", "data": lambda: files, "extra": facts}
 
 
@@ -241,17 +244,19 @@ def preview(items, commit, until):
 
 def record(step, number, items, reason):
     commit = step["commit"]
+    after = document_after(list_documents(read_paths(docs_issue.ROOT, commit)), step["document"])
     if items is not None:
         kept = keep(items, commit)
-        after = document_after(list_documents(read_paths(docs_issue.ROOT, commit)), step["document"])
         fields = {"checked": step["until"], "amount": bigger(step["amount"]), "next_document": after, "left_over": step["left_over"]}
         try:
             done, count = docs_issue.finish(number, commit, right_now(), "done", kept, **fields)
             return done, count + Counter(dropped=len(items) - len(kept)), None
         except docs_issue.Unfit:
             reason = "unusable_answer"
-    amount = step["amount"] if reason in PAUSES_ALL else step["half"]
-    return docs_issue.finish(number, commit, right_now(), "failed", amount=amount)[0], Counter(), reason
+    fields = {"amount": step["amount"] if reason in PAUSES_ALL else step["half"]}
+    if reason not in PAUSES_ALL and not step["amount"]:
+        fields["next_document"] = after
+    return docs_issue.finish(number, commit, right_now(), "failed", **fields)[0], Counter(), reason
 
 
 def full_commit(text):

@@ -87,6 +87,10 @@ class Unfit(ValueError):
     pass
 
 
+class NotCommented(Exception):
+    pass
+
+
 @dataclass(frozen=True)
 class Line:
     document: str
@@ -418,12 +422,16 @@ def remind(number, commit, now):
     issue = read_again(number)
     if issue.left_alone:
         return "left_alone"
-    issue = replace(issue, lines=tuple(refresh(issue.lines, commit)))
-    late = lines_to_remind_of(issue, now)
+    lines = refresh(issue.lines, commit)
+    late = lines_to_remind_of(replace(issue, lines=tuple(lines)), now)
     if not late:
         return "nothing_to_do"
-    save(number, issue.marker | {"reminded": now.strftime("%Y-%m-%dT%H:%M:%SZ")}, list(issue.lines), commit)
-    write("POST", f"{issue_path(number)}/comments", {"body": REMINDER.format(count=len(late))})
+    marker = issue.marker | {"result": result_after(issue, lines), "amount": amount_left(issue.marker)}
+    save(number, marker | {"reminded": now.strftime("%Y-%m-%dT%H:%M:%SZ")}, lines, commit)
+    try:
+        write("POST", f"{issue_path(number)}/comments", {"body": REMINDER.format(count=len(late))})
+    except Unavailable:
+        raise NotCommented from None
     return "reminded"
 
 

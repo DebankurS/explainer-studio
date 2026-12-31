@@ -53,6 +53,10 @@ DOCS_NOT_CONFIRMED = (
     "GitHub gave no usable answer, so the issue about the documents may be out of date, or the comment that it is open again may be missing. "
     "A later run looks at it again, after a day at the latest."
 )
+NOT_REMINDED = (
+    "GitHub didn't confirm the weekly comment, so it may be missing. It isn't tried again, and the next one comes in a week. "
+    "Look at the open lines of issue #{issue} now."
+)
 WENT_WELL = ("started", "not_started", "held_back", "left_alone", "stopped")
 LIMIT_REACHED = "No Claude run is free for this now. The bots can start again on {day} at {time} UTC at the earliest."
 COUNT_FAILED = "The bots couldn't count their Claude runs of the last 24 hours, so none starts. Wait until a run can count them again."
@@ -145,6 +149,8 @@ def update_docs(step):
         if step["task"] == docs_issue.REMIND:
             return docs_issue.remind(step["item"], step["commit"], now), step["item"]
         return docs_issue.update(step["item"], step["commit"]), step["item"]
+    except docs_issue.NotCommented:
+        raise Refused(NOT_REMINDED.format(issue=step["item"])) from None
     except Damaged:
         raise Refused("The first line of the issue about the documents can't be read, so nothing was written.") from None
     except Unavailable:

@@ -124,7 +124,9 @@ gh workflow run upkeep.yml -f task=docs
 
 With `UPKEEP_DOCS` at `dry-run`, the same command shows in the run's summary what the issue would say, and writes nothing.
 
-- **What Claude gets:** the repo at the newest commit of `main`, the merged changes since the last check, oldest first, the open lines of the docs issue, and the name of one document to read in full, a different one after each complete check. Titles and descriptions of pull requests aren't passed on.
+**A dry run gets at most 100000 bytes of changes,** the oldest first, by `docs_dry_run_bytes` in `scripts/bots/settings.json`. The summary says how many changes were left out. The limit is lower because a dry run can't remember a failure, so each one gets the same changes. If one reaches a dollar, turn or time limit all the same, don't just repeat it. Either lower `docs_dry_run_bytes` in a pull request, down to 0 for only the names of the files, or set `UPKEEP_DOCS` to `on`. A check that writes its result remembers the failure, and the next one gets half as much.
+
+- **What Claude gets:** the repo at the newest commit of `main`, the merged changes since the last check, oldest first, the open lines of the docs issue, and the name of one document to read in full, a different one after each complete check. After a failed check that got only the names of files, it moves on too, in case that document is the cause. Titles and descriptions of pull requests aren't passed on.
 - **At most 400000 bytes of changes.** What doesn't fit waits for the next check. After a check that failed or was stopped, the next one gets half as much, down to one pull request, and then only the names of its files. After a complete check the amount doubles again. If Claude couldn't sign in or the plan was used up, the amount stays. If one pull request alone is larger, Claude gets only the names of its files.
 - **What Claude can answer:** up to 20 lines, in the form of `scripts/bots/docs.schema.json`. Code drops a line if the old text isn't in that document, if the place in the code doesn't exist, or if it is in one of the command tables that `scripts/dev.py docs` writes. A wrong line number is corrected.
 - **The last checked commit moves only after a complete check.** So the next check makes up for one that failed.
@@ -138,7 +140,7 @@ With `UPKEEP_DOCS` at `dry-run`, the same command shows in the run's summary wha
 | Very busy days | one or two days more, until the leftovers are read |
 | The check fails, or the plan's limit is used up | up to 10 days, then the weekly reminder is red |
 | The issue is full | until some lines are corrected or ticked. The next weekly reminder is red once merges have waited three days |
-| Claude misses it | until its document is read in full: about 17 complete checks, so two to four weeks at the usual pace |
+| Claude misses it | until its document is read in full: about 17 complete checks, so two to four weeks at the usual pace. A document that was passed over after a failure waits for the next round |
 
 After that it lasts until someone corrects it. Nothing blocks a merge or a release because of it.
 

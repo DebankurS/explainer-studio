@@ -87,6 +87,7 @@ FACTS = [
     ),
     ("scripts/bots/docs_check.py", UPKEEP, "in the first run after {START_HOUR}:00 UTC"),
     ("scripts/bots/docs_check.py", UPKEEP, "At most {MOST_BYTES} bytes of changes"),
+    (BOTS, UPKEEP, "A dry run gets at most {docs_dry_run_bytes} bytes of changes"),
     ("scripts/bots/docs_issue.py", UPKEEP, "After {REMIND_DAYS} days with an open line"),
     ("scripts/bots/reminders.py", UPKEEP, "merged changes have waited more than {DOCS_DAYS} days"),
     ("scripts/bots/docs_issue.py", UPKEEP, "At most {MOST_OPEN} open lines, and {MOST_TEXT} bytes in all"),

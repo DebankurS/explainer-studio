@@ -7,7 +7,7 @@ from pathlib import Path
 import check_report
 import docs_check
 import triage
-from ask import REASONS, check_content
+from ask import REASONS, check_content, read_settings
 from findings import MAX_COMMENT, leaks, read_output
 from github_api import Unavailable, load_json, read, write
 from status import Damaged, has_no_bots, issue_path, read_check_issue, read_status, write_check_issue, write_status
@@ -34,7 +34,18 @@ LEFT_ALONE = "The label `no-bots` was added in the meantime, so nothing was writ
 NOT_WRITTEN = "GitHub gave no usable answer, so the status comment may still say that Claude is working."
 ISSUE_NOT_WRITTEN = "GitHub gave no usable answer, so the issue may still say that Claude is working."
 WRONG_ISSUE = "The issue isn't the one that was opened or changed for this failure, so nothing was written to it."
-DOCS_FAILED = "**The check of the documents wasn't completed.** {why} The next one makes up for it. [See the run]({run})"
+DOCS_FAILED = "**The check of the documents wasn't completed.** {why}{more} [See the run]({run})"
+DOCS_NEXT = " The next one makes up for it."
+DOCS_LIMITS = ("dollar_limit", "turn_limit", "time_limit")
+DOCS_SMALLER = (
+    "**Another dry run would get the same changes,** because a dry run can't remember that this one failed. Either lower "
+    "`docs_dry_run_bytes` in `scripts/bots/settings.json` and try again, or set `UPKEEP_DOCS` to `on`: a check that writes its result "
+    "remembers a failure, and the next one gets half as much."
+)
+DOCS_LEFT_OUT = (
+    "Claude got {given} of {all} changes, because a dry run gets at most {most} bytes of them. Left out: {left}. "
+    "Only the names of the files: {names_only}."
+)
 DOCS_DAMAGED = "The first line of the issue about the documents can't be read any more, so nothing was written."
 DOCS_COUNT = "New lines: {added}. Dropped by our checks: {dropped}. Without room: {left_out}."
 NOT_LABELLED = "The status comment is written. GitHub didn't confirm the label `{label}`, so it may be missing."
@@ -164,6 +175,14 @@ def publish_docs(step, number, items, reason):
     return True, reason, f"Issue #{number} is written.{'' if reason else f' {count_docs(count)}'}"
 
 
+def show_docs_limit(step, reason):
+    if step["given"] < step["all"] or step["names_only"]:
+        most, left = read_settings()["limits"]["docs_dry_run_bytes"], step["all"] - step["given"]
+        show(DOCS_LEFT_OUT.format(given=step["given"], all=step["all"], most=most, left=left, names_only=step["names_only"]))
+    if reason in DOCS_LIMITS:
+        show(DOCS_SMALLER)
+
+
 def post_docs(step, folder, issue, run):
     items, reason = read_lines(folder, step)
     done, note, text = True, "This was a dry run, so nothing was written to GitHub.", None
@@ -175,8 +194,13 @@ def post_docs(step, folder, issue, run):
             note = f"{note} {count_docs(count)}"
         except ValueError:
             reason = "unusable_answer"
-    show(DOCS_FAILED.format(why=WHY[reason], run=run) if reason else "## The documents are checked")
+    if reason:
+        show(DOCS_FAILED.format(why=WHY[reason], more=DOCS_NEXT if step["mode"] == "on" else "", run=run))
+    else:
+        show("## The documents are checked" if done else "## The result of the check wasn't written")
     show(note)
+    if step["mode"] == "dry-run":
+        show_docs_limit(step, reason)
     if text and not reason:
         show(f"**An issue would say this:**\n\n{text}")
     print(f"Claude gave no usable answer: {reason}. {note}" if reason else note)

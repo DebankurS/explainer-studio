@@ -397,6 +397,7 @@ def test_a_failed_check_is_made_up_for(repo, site, work, begins, reason):  # noq
     work(claim, step)
     done = work(post, step, failure=reason, state="closed")
     assert done["code"] == 1 and post.WHY[reason] in done["summary"] and marker(site)["result"] == "failed"
+    assert "The next one makes up for it" in done["summary"] and "dry run" not in done["summary"]
     amount = 400_000 if reason in ("sign_in", "plan_used_up") else step["half"]
     assert (marker(site)["checked"], marker(site)["amount"], marker(site)["next_document"]) == (begins, amount, AGENTS)
     assert "**The last check wasn't completed.**" in site.body
@@ -561,10 +562,11 @@ def test_a_result_that_cant_be_written_is_red(repo, site, work):  # noqa: F811
     site.edit("<!-- upkeep", "<!-- broken")
     done = work(post, step, [GOOD])
     assert done["code"] == 1 and not done["writes"] and post.DOCS_DAMAGED in done["summary"]
+    assert "The documents are checked" not in done["summary"] and "The result of the check wasn't written" in done["summary"]
     site.edit(site.body, good)
     site.github.answer(f"issues_{NUMBER}", b"oops")
     done = work(post, step, [GOOD])
-    assert done["code"] == 1 and post.ISSUE_NOT_WRITTEN in done["summary"]
+    assert done["code"] == 1 and post.ISSUE_NOT_WRITTEN in done["summary"] and "The documents are checked" not in done["summary"]
 
 
 @pytest.mark.parametrize("missing", docs_check.NEEDED)
@@ -588,7 +590,86 @@ def test_a_dry_run_shows_the_lines_and_writes_nothing(repo, site, work):  # noqa
     done = work(post, step, failure="time_limit", issue="")
     assert done["code"] == 1 and post.WHY["time_limit"] in done["summary"]
     done = work(post, step, [GOOD | {"why": TOKEN[:20] + "\u034f" + TOKEN[20:]}], issue="")
-    assert done["code"] == 1 and "sk-ant" not in done["summary"]
+    assert done["code"] == 1 and "sk-ant" not in done["summary"] and post.WHY["unusable_answer"] in done["summary"]
+
+
+DRY_MOST = ask.read_settings()["limits"].get("docs_dry_run_bytes", 0)
+
+
+@pytest.mark.parametrize(("mode", "given", "names_only"), [("on", 4, 0), ("dry-run", 2, 0)])
+def test_a_dry_run_gets_less(repo, site, mode, given, names_only):  # noqa: F811
+    sized(repo, *[40_000] * 4)
+    found = one(repo, by_hand=True, mode=mode)
+    assert (found.extra["given"], found.extra["all"], found.extra["names_only"]) == (given, 4, names_only)
+    size = sum(len("\n".join(content["diff"]).encode()) for name, content in found.data().items() if name.startswith("change-"))
+    assert 0 < size <= (DRY_MOST if mode == "dry-run" else 400_000) and DRY_MOST == 100_000
+
+
+def test_a_dry_run_gets_only_the_names_of_one_large_change(repo, site):  # noqa: F811
+    sized(repo, 150_000)
+    assert one(repo, by_hand=True).extra["names_only"] == 0
+    found = one(repo, by_hand=True, mode="dry-run")
+    assert found.extra["names_only"] == 1 and set(found.data()) == {"check.json", "open-lines.json"}
+
+
+def test_a_dry_run_after_failures_gets_no_more_than_the_check_would(repo, site, begins):  # noqa: F811
+    sized(repo, *[20_000] * 4)
+    put(site, repo, checked=begins, amount=30_000, result="failed")
+    assert one(repo, by_hand=True, mode="dry-run").extra["given"] == 1
+
+
+def test_a_size_is_measured_as_it_is_sent(repo, begins, monkeypatch):  # noqa: F811
+    repo.commit({"a.py": "\x0c" * 1000 + "\n"})
+    monkeypatch.setattr(docs_check, "MOST_BYTES", 2000)
+    assert share(repo, begins, 2000).diffs == (None,)
+
+
+@pytest.mark.parametrize("reason", ask.REASONS)
+def test_the_summary_of_a_dry_run_says_what_was_left_out_and_what_helps(repo, site, work, reason):  # noqa: F811
+    sized(repo, *[40_000] * 4)
+    step = one(repo, by_hand=True, mode="dry-run").step("dry-run", repo.head)
+    good = work(post, step, [], issue="")
+    left_out = f"Claude got 2 of 4 changes, because a dry run gets at most {DRY_MOST} bytes of them. Left out: 2."
+    assert good["code"] == 0 and left_out in good["summary"] and "docs_dry_run_bytes" not in good["summary"]
+    failed = work(post, step, failure=reason, issue="")
+    assert failed["code"] == 1 and left_out in failed["summary"] and "makes up for it" not in failed["summary"]
+    assert ("`docs_dry_run_bytes`" in failed["summary"]) == (reason in ("dollar_limit", "turn_limit", "time_limit"))
+
+
+def test_a_dry_run_that_got_everything_says_nothing_about_it(repo, site, work):  # noqa: F811
+    repo.commit({PACE: "x\n"})
+    step = one(repo, by_hand=True, mode="dry-run").step("dry-run", repo.head)
+    assert "Claude got" not in work(post, step, [], issue="")["summary"]
+
+
+def test_the_summary_says_if_only_names_were_given(repo, site, work):  # noqa: F811
+    sized(repo, 150_000)
+    step = one(repo, by_hand=True, mode="dry-run").step("dry-run", repo.head)
+    assert "Claude got 1 of 1 changes" in work(post, step, [], issue="")["summary"]
+    assert "Only the names of the files: 1." in work(post, step, [], issue="")["summary"]
+
+
+@pytest.mark.parametrize(
+    ("reason", "moves"), [("time_limit", True), ("unusable_answer", True), ("sign_in", False), ("plan_used_up", False)]
+)
+@pytest.mark.parametrize("amount", [0, 400_000])
+def test_a_document_that_may_cause_the_failure_is_passed_over(repo, site, work, begins, reason, moves, amount):  # noqa: F811
+    put(site, repo, checked=begins, amount=amount, next_document=STYLES)
+    repo.commit({PACE: "x\n"})
+    step = docs_step(repo)
+    work(claim, step)
+    assert work(post, step, failure=reason, state="closed")["code"] == 1
+    assert marker(site)["next_document"] == (NOTES if moves and amount == 0 else STYLES) and marker(site)["checked"] == begins
+
+
+def test_a_credential_in_one_document_cant_block_the_check_for_ever(repo, site, work, begins):  # noqa: F811
+    put(site, repo, checked=begins, amount=0, next_document=STYLES)
+    repo.commit({PACE: "x\n" * 5})
+    step = docs_step(repo)
+    work(claim, step)
+    hidden = TOKEN[:20] + "\u034f" + TOKEN[20:]
+    assert work(post, step, [GOOD | {"why": hidden}], state="closed")["code"] == 1
+    assert marker(site)["result"] == "failed" and marker(site)["next_document"] == NOTES
 
 
 def test_pick_starts_a_check_by_hand_and_by_schedule(repo, site, start, evening, monkeypatch):  # noqa: F811
@@ -695,6 +776,34 @@ def test_an_open_line_gets_a_reminder_once_a_week(repo, site, work):  # noqa: F8
     done = work(claim, remind_step(repo))
     assert done["code"] == 0 and not done["writes"]
     assert docs_issue.find().lines[0].is_intact and len(marker(site)["lines"]) == 2
+
+
+@pytest.mark.parametrize("change", ["ticked", "corrected"])
+def test_a_reminder_notices_room_in_a_full_issue(repo, site, work, change):  # noqa: F811
+    old = {"added": "2026-01-01T00:00:00Z"}
+    put(site, repo, a_line(**old), a_line(NOTES, 3, "The cache lives in `.cache`.", "x", **old), result="full")
+    assert len(reminders_due(repo, datetime.now(UTC))) == 1
+    if change == "ticked":
+        site.tick(f"{STYLES}:4")
+    else:
+        repo.swap(STYLES, "size is 20", "size is 24")
+    assert work(claim, remind_step(repo))["code"] == 0 and len(site.comments) == 1
+    assert marker(site)["result"] == "room" and not docs_issue.needs_update(docs_issue.find(), repo.head)
+
+
+def test_a_reminder_after_a_stopped_check_keeps_the_halved_amount(repo, site, work):  # noqa: F811
+    put(site, repo, a_line(added="2026-01-01T00:00:00Z"), result="started", half=7000)
+    assert work(claim, remind_step(repo))["code"] == 0
+    assert (marker(site)["result"], marker(site)["amount"]) == ("failed", 7000)
+
+
+def test_a_reminder_without_a_confirmed_comment_says_so(repo, site, work):  # noqa: F811
+    put(site, repo, a_line(added="2026-01-01T00:00:00Z"))
+    site.github.answer(f"POST_issues_{NUMBER}_comments", b"oops")
+    done = work(claim, remind_step(repo), state="open")
+    assert done["code"] == 1 and f"open lines of issue #{NUMBER}" in done["summary"] and "in a week" in done["summary"]
+    assert "A later run looks at it again" not in done["summary"] and [method for method, _, _ in done["writes"]] == ["PATCH", "POST"]
+    assert reminders_due(repo, datetime.now(UTC)) == []
 
 
 @pytest.mark.parametrize("change", ["ticked", "closed", "corrected", "no-bots"])

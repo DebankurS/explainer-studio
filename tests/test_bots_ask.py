@@ -367,6 +367,7 @@ def test_the_limits_are_the_agreed_ones(ask):
         "runs_kept_for_docs_check": 1,
         "docs_checks_per_day": 1,
         "docs_checks_per_day_with_merges_left": 2,
+        "docs_dry_run_bytes": 100000,
         "fixes_per_pull_request": 1,
         "repairs_per_pull_request": 2,
         "reviews_per_pull_request": 3,
