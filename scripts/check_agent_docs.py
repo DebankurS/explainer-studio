@@ -57,8 +57,8 @@ TRACKED = [
 NOT_CODE = ("tests/", "scripts/review/evals/", "scripts/check_agent_docs.py")
 MADE_BY_CODE = {"csv", "jsonl", "log", "mp4", "srt", "wav"}
 ENDINGS = "|".join(sorted({path.rsplit(".", 1)[1] for path in map(os.path.basename, TRACKED) if "." in path} | MADE_BY_CODE))
+FILE_NAME = re.compile(rf"[\w.-]*[\w-]\.(?:{ENDINGS})")
 NAMES = (
-    re.compile(rf"([\w.-]*[\w-]\.(?:{ENDINGS}))"),
     re.compile(r"([A-Z][A-Z0-9_]+)(?:=\S*)?"),
     re.compile(r"(?:\w+\.)*(\w+)\(\)"),
 )
@@ -92,11 +92,10 @@ def is_known(name):
     return any(os.path.basename(path) == name for path in TRACKED) or appears(name, code())
 
 
-def check_name(span):
-    name = next((match[1] for match in (pattern.fullmatch(span) for pattern in NAMES) if match), None)
-    if name is None or name in EXCEPTIONS or is_known(name):
-        return []
-    return [f"{name} isn't a tracked file, and no code names it"]
+def check_names(span):
+    names = [name for name in (word.strip(".,;:()\"'") for word in span.split()) if FILE_NAME.fullmatch(name)]
+    names += [match[1] for match in (pattern.fullmatch(span) for pattern in NAMES) if match]
+    return [f"{name} isn't a tracked file, and no code names it" for name in names if name not in EXCEPTIONS and not is_known(name)]
 
 
 def check_places(text):
@@ -200,7 +199,7 @@ def check_line(doc, text, in_fence):
             if PATH.match(token.strip(".,;:()")):
                 problems.append(check_path(token.strip(".,;:()"), ROOT))
         if not in_fence:
-            problems += check_name(span)
+            problems += check_names(span)
     if not in_fence:
         problems += check_places(text)
     for rel, heading in LINK.findall(text):

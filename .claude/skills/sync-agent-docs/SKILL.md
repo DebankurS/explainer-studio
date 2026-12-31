@@ -9,7 +9,7 @@ metadata:
 
 The agent docs are `AGENTS.md` (`CLAUDE.md` is a symlink to it), `docs/agents/*.md` and `skills/*/SKILL.md`. `scripts/dev.py check` already catches what code can prove:
 
-- `scripts/check_agent_docs.py`: old `make` commands, dead `explainer` commands and options, paths, scene methods, links to headings, names of files, constants and functions that no longer exist, settings that no document describes, and guides missing from the README.
+- `scripts/check_agent_docs.py`: old `make` commands, dead `explainer` commands and options, paths, scene methods, links to headings, names of files, constants and functions that no longer exist, settings that no document describes, and guides missing from the README. It doesn't notice a path whose first folder isn't in the repo, such as one in a folder that was deleted, or a name inside a code block.
 - `scripts/doc_tables.py`: the command tables in `README.md`. `uv run python scripts/dev.py docs` writes them from the commands.
 - `tests/test_doc_facts.py`: the numbers and defaults in its list.
 

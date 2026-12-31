@@ -67,6 +67,8 @@ def test_type_hints_are_not_evaluated_so_an_older_python3_can_run_the_check(fiel
         "`tts()`, `self.vo()`, `useSafeArea()`",
         "cleanup.sh and OLD_LIMIT without backticks",
         "`requirements.txt`",
+        "`bash compute.sh --all`, `cp timeline.json captions.json`, `<name>.srt`",
+        "`notes/kubernetes-intro.md`, `explainer play my_folder/2_part`",
     ],
 )
 def test_names_that_exist_pass(text):
@@ -77,6 +79,9 @@ def test_names_that_exist_pass(text):
     ("text", "name"),
     [
         ("`cleanup.sh`", "cleanup.sh"),
+        ("`bash cleanup.sh`", "cleanup.sh"),
+        ("`cleanup.sh --all`", "cleanup.sh"),
+        ("`cp timeline.json 'old.json'.`", "old.json"),
         ("`time.json`", "time.json"),
         ("`OLD_LIMIT`", "OLD_LIMIT"),
         ("`EXPLAINER_REMOT=yes`", "EXPLAINER_REMOT"),
@@ -174,8 +179,13 @@ def test_the_whole_check_passes_and_fails_with_the_file_and_line(tmp_path, monke
     monkeypatch.setattr(docs, "DOCS", [page])
     monkeypatch.setattr(docs, "OTHER_DOCS", [])
     monkeypatch.setattr(docs, "undescribed_settings", lambda *_: ["config.example.env: no document describes X"])
-    monkeypatch.setattr(docs, "unlisted_documents", lambda *_: [])
+    monkeypatch.setattr(docs, "unlisted_documents", lambda *_: ["README.md: no row for docs/X.md"])
     with pytest.raises(SystemExit) as done:
         docs.main()
     shown = capsys.readouterr().out
-    assert done.value.code == 1 and "page.md:3: cleanup.sh isn't" in shown and "no document describes X" in shown
+    assert (
+        done.value.code == 1
+        and "page.md:3: cleanup.sh isn't" in shown
+        and "no document describes X" in shown
+        and "no row for docs/X.md" in shown
+    )

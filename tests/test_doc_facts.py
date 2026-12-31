@@ -28,7 +28,7 @@ FACTS = [
     ("explainer/formats.py", STYLES, "| `--vertical` | {SIZES[vertical 1080][0]}×{SIZES[vertical 1080][1]} |"),
     ("explainer/formats.py", STYLES, "| `--vertical --4k` | {SIZES[vertical 4k][0]}×{SIZES[vertical 4k][1]} |"),
     ("explainer/formats.py", STYLES, "Every video is {FPS} fps."),
-    ("explainer/formats.py", MANIM, "text at least {SAFE_AREAS[landscape][left]} units from every edge"),
+    ("explainer/formats.py", MANIM, "text at least {SAFE_AREAS[landscape][every]} units from every edge"),
     (
         "explainer/formats.py",
         MANIM,
@@ -44,7 +44,7 @@ FACTS = [
     (
         "templates/remotion/src/timeline.ts",
         STYLES,
-        "{landscape[left]} px on every side in landscape; {vertical[left]} left, {vertical[right]} right, "
+        "{landscape[every]} px on every side in landscape; {vertical[left]} left, {vertical[right]} right, "
         "{vertical[top]} top and {vertical[bottom]} bottom in vertical",
     ),
     ("explainer/manim_style.py", MANIM, "`font_size` {MIN_FONT_SIZE}+"),
@@ -54,6 +54,11 @@ FACTS = [
     ("explainer/publish.py", SCRIPT, "YouTube needs at least {MIN_CHAPTERS}, each {MIN_CHAPTER_SECONDS} s or longer"),
     (".github/workflows/pr-review.yml", REVIEW, "only {OUTSIDE_LIMIT} runs for other people's changes start by themselves in 24 hours"),
 ]
+
+
+def with_every(sides):
+    same = len(set(sides.values())) == 1
+    return sides | {"every": sides["left"] if same else ", ".join(f"{value} {side}" for side, value in sides.items())}
 
 
 def python_values(text):
@@ -66,6 +71,7 @@ def python_values(text):
                 continue
             if isinstance(value, dict):
                 value = {" ".join(key) if isinstance(key, tuple) else key: item for key, item in value.items()}
+                value = {key: with_every(item) if isinstance(item, dict) and "left" in item else item for key, item in value.items()}
             values[node.targets[0].id] = value
             if isinstance(value, int):
                 values[f"{node.targets[0].id}_times"] = TIMES.get(value, f"{value} times")
@@ -74,7 +80,7 @@ def python_values(text):
 
 def remotion_values(text):
     table = re.search(r"SAFE_AREAS\b[^=]*= \{\n(.*?)\n\};", text, re.S)[1]
-    return {shape: dict(re.findall(r"(\w+): (\d+)", sides)) for shape, sides in re.findall(r"(\w+): \{(.*?)\}", table)}
+    return {shape: with_every(dict(re.findall(r"(\w+): (\d+)", sides))) for shape, sides in re.findall(r"(\w+): \{(.*?)\}", table)}
 
 
 def read_values(path, text):
@@ -117,7 +123,13 @@ def test_the_document_states_the_value_in_the_code(source, document, sentence):
         ("explainer/narrate.py", AGENTS, "RETRIES = 2", "RETRIES = 3", "tries it 3 times more"),
         ("explainer/formats.py", STYLES, "(1080, 1920)", "(1080, 1350)", "1080×1350"),
         ("explainer/formats.py", MANIM, '"right": 1.1', '"right": 1.2', "1.2 from the right"),
+        ("explainer/formats.py", MANIM, '"bottom": 0.5', '"bottom": 0.9', "0.9 bottom"),
+        ("explainer/formats.py", MANIM, '"right": 0.5', '"right": 0.9', "0.9 right"),
+        ("explainer/formats.py", MANIM, '"top": 0.5', '"top": 0.9', "0.9 top"),
         ("templates/remotion/src/timeline.ts", STYLES, "bottom: 400", "bottom: 420", "420 bottom"),
+        ("templates/remotion/src/timeline.ts", STYLES, "right: 100", "right: 120", "120 right"),
+        ("templates/remotion/src/timeline.ts", STYLES, "top: 100", "top: 120", "120 top"),
+        ("templates/remotion/src/timeline.ts", STYLES, "bottom: 100", "bottom: 120", "120 bottom"),
         (".github/workflows/pr-review.yml", REVIEW, "OUTSIDE_LIMIT: 10", "OUTSIDE_LIMIT: 20", "only 20 runs"),
     ],
 )

@@ -193,6 +193,8 @@ Every command has `--help`, which explains its options, and `--json` prints its 
 
 Without a take, `explainer voice record` records the next one. Without `--checkpoints`, `explainer voice eval` lists the checkpoints. [`voice_kit/README.md`](voice_kit/README.md) explains every step.
 
+Some options don't go together, such as `--live` and `--remote`, or `--voices` and a version; the command then says so and does nothing.
+
 **`make` still works, until the end of February 2027.** Each `make` command prints the `explainer` command to use instead. The [notes of v0.30.0](https://github.com/DebankurS/explainer-studio/releases/tag/v0.30.0) list them all.
 
 **Videos from version 0.7 or older,** in `videos/` and `build/`, need `bash scripts/migrate.sh` once, before the end of February 2027. It moves them into `.work/` and `output/` and skips anything that already exists there. Their narration is then made again once. For Remotion videos it installs the packages again, and moves each video's own `node_modules/` to the Trash (macOS) or deletes it (elsewhere).
