@@ -10,11 +10,13 @@ from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+import checks
 from ask import read_settings
 from github_api import Unavailable, read_list
 from inputs import COMMIT
 from issues import find_new, read_issue, triage_facts, triage_files, why_no_triage
 from limits import WINDOW, History, read_history, read_time
+from plain_report import render_without_claude
 from status import ISSUE, find_started, has_no_bots, read_status
 from steps import BOTS, HELD_BACK, OPTIONAL, REASONS, VERSION, check_new_step, is_number, write_step
 
@@ -44,6 +46,9 @@ PASSED = {
     "all_paused": "Claude couldn't sign in or the plan was used up in the last 24 hours, so all bots are paused",
     "bot_paused": "too many of this bot's Claude runs failed in the last 24 hours, so it is paused",
     "stop_tried": "it was tried too often in the last 24 hours and still isn't answered, so add the label `no-bots` by hand",
+    "never_finished": "Claude was stopped before the report was finished, and the same failure isn't looked at again. Read the log yourself",
+    "damaged_issue": "the bots can't read the first line of its open issue. Close that issue, and the next run opens a new one",
+    "first_night": "a failed release is reported only when two nights in a row failed",
     "tried": "it was already tried in the last 24 hours, and nothing has changed since",
 }
 UNREADABLE = {
@@ -62,6 +67,7 @@ class Context:
     event: str
     modes: dict
     history: History
+    commit: str | None = None
 
 
 @dataclass(frozen=True)
@@ -184,6 +190,18 @@ def find_new_issues(context):
         raise Unavailable
 
 
+def find_checks(context):
+    if context.modes["checks"] != "off":
+        for fields in checks.find(context):
+            yield Candidate(bot="checks", cause="automatic", **fields)
+
+
+def start_checks(context, number):
+    if context.modes["checks"] == "off":
+        yield Candidate(task="checks", cause="automatic", reason="failed_again", state="off", bot="checks", blocked="off")
+    yield from find_checks(context)
+
+
 def start_triage(context, number):
     if number is None:
         yield from find_new_issues(context)
@@ -200,8 +218,9 @@ def start_triage(context, number):
     )
 
 
-SOURCES = {"the maintainer's commands": find_commands, "new issues": find_new_issues}
-TASKS = {"triage": start_triage}
+SOURCES = {"the maintainer's commands": find_commands, "failed checks": find_checks, "new issues": find_new_issues}
+TASKS = {"triage": start_triage, "checks": start_checks}
+WITH_NUMBER = ("triage",)
 
 
 def where(error):
@@ -309,6 +328,8 @@ def choose_sources(task, number):
         raise Refused("There is no such task.")
     if number and not NUMBER.fullmatch(number):
         raise Refused("The number isn't a plain number.")
+    if number and task not in WITH_NUMBER:
+        raise Refused("This task takes no number.")
     return {"this task": lambda context: TASKS[task](context, int(number) if number else None)}
 
 
@@ -323,11 +344,12 @@ def describe(candidate):
     if candidate.task == HELD_BACK:
         return f"say that a command{where} is held back"
     if candidate.cause != "command":
-        return f"`{candidate.task}`{where}"
+        check = f" of `{candidate.extra['check']}`" if "check" in candidate.extra else ""
+        return f"`{candidate.task}`{check}{where}"
     return f"{'A `/bot` command' if candidate.task == UNKNOWN else f'`/bot {candidate.task}`'}{where}"
 
 
-def summarize(chosen, mode, notes, history):
+def summarize(chosen, mode, notes, history, commit):
     limit = history.limits["claude_runs_per_day"]
     lines = [f"## Upkeep: {'nothing to do' if chosen is None else 'next step'}", ""]
     if chosen:
@@ -354,7 +376,11 @@ def summarize(chosen, mode, notes, history):
     lines += [f"- **Broken:** {sentence}" for sentence in notes.broken]
     for run in history.runs:
         lines += [f"- **Not readable:** `{name}` of run {run.number}, {UNREADABLE[name]}" for name in run.unreadable]
-    return "\n".join([*lines, *(f"- **Problem:** {problem}" for problem in notes.problems), ""])
+    lines += [f"- **Problem:** {problem}" for problem in notes.problems]
+    if chosen and chosen.task == "report" and mode == "dry-run":
+        step = chosen.step(mode, commit)
+        lines += ["", "**An issue would say this:**", "", render_without_claude(step, os.environ["GITHUB_REPOSITORY"])]
+    return "\n".join([*lines, ""])
 
 
 def show(text):
@@ -386,7 +412,7 @@ def pick(out, data):
         return 0
     sources = choose_sources(os.environ.get("TASK", ""), os.environ.get("NUMBER", ""))
     now = datetime.now(UTC).replace(microsecond=0)
-    context = Context(now, os.environ["GITHUB_EVENT_NAME"], modes, read_history(now))
+    context = Context(now, os.environ["GITHUB_EVENT_NAME"], modes, read_history(now), commit)
     chosen, files, notes = choose(sources, context)
     find_stuck(context, notes, chosen)
     mode = modes[chosen.bot] if chosen else modes[None]
@@ -397,7 +423,7 @@ def pick(out, data):
             data.mkdir(parents=True)
             for name, text in files.items():
                 (data / name).write_text(text, encoding="utf-8")
-    show(summarize(chosen, mode, notes, context.history))
+    show(summarize(chosen, mode, notes, context.history, commit))
     broken = len(notes.broken) or None
     if chosen:
         hand_over(mode=mode, commit=commit, task=chosen.task, item=chosen.item, broken=broken)

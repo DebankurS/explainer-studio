@@ -68,6 +68,16 @@ FACTS = [
         "**One triage** may use at most ${tasks[triage][dollars]:.2f} at list prices, "
         "{tasks[triage][turns]} turns and {tasks[triage][minutes]} minutes",
     ),
+    (
+        BOTS,
+        UPKEEP,
+        "**One report on a failed check** may use at most ${tasks[checks][dollars]:.2f} at list prices, "
+        "{tasks[checks][turns]} turns and {tasks[checks][minutes]} minutes",
+    ),
+    ("scripts/bots/checks.py", UPKEEP, "`ci.yml`, up to {LOOK_BACK_DAYS} days back"),
+    ("scripts/bots/checks.py", UPKEEP, "the last {LOG_LINES} lines of each failed step"),
+    ("scripts/bots/checks.py", "scripts/bots/checks.md", "the last {LOG_LINES} lines of each failed step"),
+    ("scripts/bots/checks.py", UPKEEP, "Once the failure is {LOG_HOURS} hours old"),
     (BOTS, REVIEW, "expect it to stop working around {claude_token_expires:%-d %B %Y}"),
     ("scripts/bots/reminders.py", REVIEW, "fail when it is less than {TOKEN_DAYS} days away"),
     ("scripts/bots/reminders.py", UPKEEP, "the Claude token expires in less than {TOKEN_DAYS} days"),

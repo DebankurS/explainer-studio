@@ -2,19 +2,20 @@
 
 For the maintainer: what the bots do, how to start them, and how to stop them.
 
-**So far there are triage and `/bot stop`.** `.github/workflows/upkeep.yml` finds new issues and your commands, counts Claude runs, chooses the next step and does it.
+**So far there are triage, reports on failed checks, and `/bot stop`.** `.github/workflows/upkeep.yml` finds your commands, failed checks and new issues, counts Claude runs, chooses the next step and does it.
 
 ## How it works
 
 A run starts every three hours, when you write a `/bot` command, or by hand. It chooses one step and stops. Runs wait for each other, so two never work at the same time.
 
 - **`pick`** runs `scripts/bots/pick.py`. It reads GitHub, chooses the step, and writes the run's summary: the step and the reason, the number of Claude runs, and everything it passed over with the reason. New issues that already have comments aren't listed while automatic triage can't start, because their comments aren't read then. It can't write to GitHub.
-- **`claim`** runs `scripts/bots/claim.py`. It does `/bot stop` and records the step in the status comment. It can write to issues and pull requests, but gets only the chosen step and never uses their text. A dry run skips it. Right before it records a start, it looks for the label `no-bots` again. Only its output `started` lets later jobs of the run go on, except in a dry run.
+- **`claim`** runs `scripts/bots/claim.py`. It does `/bot stop` and records the step in the status comment, or in the issue about a failed check, which it opens if there is none. It can write to issues and pull requests, but gets only the chosen step. The only text that it reads there is the hidden marker of the bots and the title of their own issues. A dry run skips it. Right before it records a start, it looks for the label `no-bots` again. Only its output `started` lets later jobs of the run go on, except in a dry run.
 - **`ask`** runs `scripts/bots/ask.py`, which asks Claude. It has the Claude token and can't write to GitHub. Claude can only read files: the repo at the recorded commit, and the data that `pick` saved.
-- **`post`** runs `scripts/bots/post.py`. It checks Claude's answer again, writes the report into the status comment and adds a label. It can write to issues and pull requests, but has no secret. In a dry run it writes only the run's summary. If Claude failed, it writes the reason, and the run is red.
+- **`post`** runs `scripts/bots/post.py`. It checks Claude's answer again and writes the report into the status comment, with a label, or into the issue about the failed check. It can write to issues and pull requests, but has no secret. In a dry run it writes only the run's summary. If Claude failed, it writes the reason, and the run is red.
+- **`rerun`** runs `scripts/bots/rerun.py`, which runs the failed jobs of one run again. It gets only the number of that run, and checks itself that the run may be rerun. It can write to Actions, but not to issues or code.
 - **`report`** makes the run red if another job failed or `pick` passed over something broken, and says so.
 
-`pick` looks at your unanswered commands first, then at new issues, both oldest first. If a step can't be done now, it goes on to the next one, so nothing blocks the rest. A step that was already tried in the last 24 hours isn't tried again until something about it changes, such as a new commit or a new command.
+`pick` looks at your unanswered commands first, then at failed checks, then at new issues. Commands and new issues come oldest first. If a step can't be done now, it goes on to the next one, so nothing blocks the rest. A step that was already tried in the last 24 hours isn't tried again until something about it changes, such as a new commit or a new command.
 
 If our own code can't handle one of the candidates, the summary names it as broken. The run does the next step and is red at the end, so that you notice.
 
@@ -66,6 +67,41 @@ Without a number, it takes the oldest new issue. That counts as automatic triage
 - **Labels:** code adds `bug`, `enhancement`, `documentation` or `question` if the issue has none of them. It removes none and closes nothing.
 - **A possible security problem:** everything but that verdict is removed before the answer is saved. The comment gives no details and links to private reporting.
 
+## Failed checks
+
+`pick` looks at the newest finished run on `main` of `weekly-checks.yml`, `release.yml` and `ci.yml`, up to 14 days back. Only this repo's own runs count: pushes for `ci.yml`, scheduled runs and starts by hand for the other two. While everything passes, Claude isn't called.
+
+| What happened | What the bots do |
+|---|---|
+| A run of `weekly-checks.yml` or `ci.yml` failed for the first time | run its failed jobs once more, without Claude |
+| It failed again, or the rerun didn't start | open an issue, and let Claude explain the failure there |
+| `release.yml` failed | nothing after the first night, because the next night tries again. After two nights in a row, an issue with Claude's report |
+| The job `reminders` failed twice | open an issue with a fixed sentence for each reminder, without Claude |
+| A job ran out of time, so GitHub cancelled it | report it at once, without a rerun |
+| The check passes again | say so in the open issue |
+
+- **One issue for each check,** such as "Weekly check failed: newest packages", with the label `bug`. While it is open, a new failure changes it and no second one is opened. The text before that is in its edit history. You close it. If it has the label `no-bots`, it isn't changed, and that check isn't reported anywhere else.
+- **Each new failed run is reported anew,** also while the issue is open. So while `main` stays broken, each push can cost one report, within the daily limit.
+- **What Claude gets:** the last 200 lines of each failed step, the name of the check, and the code of `main`. For `newest-packages` also the list of changed packages. A log can hold anything that a package prints, so read the report with that in mind.
+- **What Claude can answer:** the fields in `scripts/bots/checks.schema.json`: the cause, places in the code, and whether our code, a new package or an outside service is behind it. A package must be in the list, and code adds its versions. The next step in the issue is a fixed sentence.
+- **If the log can't be read,** the run is red, unless it had something else to do, and the next one tries again. Once the failure is 24 hours old, the issue is written without Claude.
+- **If Claude fails or is stopped,** the same failure isn't looked at again. The issue says why, or keeps saying that Claude is looking into it. The summary of each run then names it as never finished.
+
+To try it without writing to GitHub, let a check fail on purpose:
+
+```bash
+gh workflow run weekly-checks.yml -f fail=make-a-video
+gh variable set UPKEEP_CHECKS --body dry-run
+```
+
+When that run has finished, start a dry run:
+
+```bash
+gh workflow run upkeep.yml -f task=checks
+```
+
+A dry run can't rerun anything, so it reports the first failure. The report is in the run's summary.
+
 ## The status comment
 
 The bots keep one comment on each issue or pull request and change it in place. Its first line is a hidden marker, which `scripts/bots/status.py` reads and writes:
@@ -77,11 +113,13 @@ The bots keep one comment on each issue or pull request and change it in place. 
 | Field | Content |
 |---|---|
 | `version` | 1 |
-| `kind` | `status` |
+| `kind` | `status`, or `check` for an issue about a failed check |
 | `command` | ID and time of the last command handled there, or `null` |
-| `result` | `started`, `done`, `failed`, `held_back` or `stopped` |
+| `result` | `started`, `done`, `failed`, `held_back` or `stopped`. For a check also `passed` |
+| `check`, `run` | only for `check`: the failed job or workflow, and the ID of the last run that the issue tells about |
 
 - **Answered commands:** a command counts as answered if its ID isn't higher than the one in the marker. So the newest answer also covers older commands on the same issue.
+- **An issue about a failed check** has its marker in the first line of its own text. If that line is damaged, the bots change nothing there and open no second issue. Close that issue, and they open a new one.
 - **Only markers by `github-actions[bot]` count,** and only in the first line. A copy in someone else's comment changes nothing.
 - **If you delete the comment,** the bots forget what they answered there. A command from the last 24 hours that was already tried still isn't repeated, as long as its run can be read. Only `/bot stop` is, as said above.
 
@@ -116,12 +154,13 @@ They are in `scripts/bots/settings.json`, so changing one is a reviewed change.
 
 - **What counts:** a run whose job `ask` started or may still start, so also one that failed, was cancelled, is waiting in the queue, or was a dry run.
 - **One triage** may use at most $0.50 at list prices, 30 turns and 10 minutes.
+- **One report on a failed check** may use at most $1.00 at list prices, 40 turns and 15 minutes.
 - **If the count fails,** because an answer from GitHub is missing, unreadable or cut off, the limit counts as reached. The run is red if it then has nothing else to do.
 - **Pauses:** After 3 failed Claude runs of one bot in 24 hours, that bot pauses. If Claude couldn't sign in or the plan was used up, all bots pause for 24 hours. A Claude run that you cancel counts as a failed one. A pause holds back only what starts by itself. Your commands and a task that you start by hand for one issue still work, within the daily limit.
 
 ## Weekly checks
 
-`.github/workflows/weekly-checks.yml` tests the repo every Monday in ways that pull requests aren't tested. It has no secrets and can't write to GitHub, because it runs new versions of other people's packages. Claude isn't called.
+`.github/workflows/weekly-checks.yml` tests the repo every Monday in ways that pull requests aren't tested. It has no secrets and can't write to GitHub, because it runs new versions of other people's packages. Claude isn't called there.
 
 | Job | What it does |
 |---|---|
@@ -140,18 +179,18 @@ They are in `scripts/bots/settings.json`, so changing one is a reviewed change.
 - `release.yml` didn't make a release or version tag that is newer than `releases_from` in the same file. Find out who made it. If it is fine, set `releases_from` to that version in a pull request
 - one of these couldn't be checked
 
-**So far a failed check is only red on the Actions page.** To run the checks now, or to let one job fail on purpose:
+**A failed check gets an issue,** once `UPKEEP_CHECKS` is `on`. [How that works](#failed-checks). To run the checks now, or to let one job fail on purpose:
 
 ```bash
 gh workflow run weekly-checks.yml
 gh workflow run weekly-checks.yml -f fail=make-a-video
 ```
 
-Two jobs save what they found as an artifact for 7 days: `packages.json` has the `name`, `old` and `new` version of each changed package, and `reminders.json` the reminders that failed. Both can be wrong on purpose if a new package is malicious, so code that reads them must check every field.
+Two jobs save what they found as an artifact for 7 days: `packages.json` has the `name`, `old` and `new` version of each changed package, and `reminders.json` the reminders that failed. Both can be wrong on purpose if a new package is malicious, so `scripts/bots/entries.py` checks every field and drops what doesn't fit.
 
 ## Known limits
 
 - A contributor's own workflow can use the same concurrency group, and so cancel a run. The next run finds the commands that no run had chosen yet, and a `/bot stop` without an answer. Write any other command again.
 - Up to 100 runs can wait. GitHub cancels any more, and the next run finds those commands too.
-- Logs, summaries and artifacts are public. Those of the bots hold only fixed sentences, numbers and names made by code. The exceptions are the report on an issue and two artifacts: `task` with the text of the issue, and `answer` with Claude's checked answer. The logs of the weekly checks can hold any text from other people's packages, so never trust what they say. Artifacts are deleted after a day, those of the weekly checks after 7 days.
+- Logs, summaries and artifacts are public. Those of the bots hold only fixed sentences, numbers and names made by code. The exceptions are the reports and two artifacts: `task` with the text of the issue or the log of the failed check, and `answer` with Claude's checked answer. The logs of the weekly checks can hold any text from other people's packages, so never trust what they say. Artifacts are deleted after a day, those of the weekly checks after 7 days.
 - If a run is cancelled while Claude works, by you or through the concurrency group, nothing more is written. The status comment keeps saying that Claude is looking into it, and the issue isn't triaged again by itself, also if it is new. For 7 days, the summary of each run names such open issues under "Never finished". Write `/bot triage` there to start again.

@@ -4,15 +4,17 @@ import sys
 import traceback
 from pathlib import Path
 
+import check_report
 import triage
 from ask import REASONS, check_content
 from findings import MAX_COMMENT, leaks, read_output
 from github_api import Unavailable, load_json, read, write
-from status import has_no_bots, issue_path, read_status, write_status
+from status import has_no_bots, issue_path, read_check_issue, read_status, write_check_issue, write_status
 from steps import check_step
 
 ROOT = Path(__file__).resolve().parents[2]
-NEEDED = ("offered", "comments_left_out", "collapsed")
+WRITERS = {triage.TASK: triage, check_report.TASK: check_report}
+NEEDED = {triage.TASK: ("offered", "comments_left_out", "collapsed"), check_report.TASK: ("check", "packages")}
 FAILED = "**Claude couldn't finish.** {why} [See the run]({run})\n\n**For the maintainer:** `/bot triage` tries again."
 WHY = {
     "sign_in": "It couldn't sign in, so all bots that start by themselves pause for a day. The Claude token may need to be renewed.",
@@ -25,6 +27,8 @@ WHY = {
 }
 LEFT_ALONE = "The label `no-bots` was added in the meantime, so nothing was written to GitHub."
 NOT_WRITTEN = "GitHub gave no usable answer, so the status comment may still say that Claude is working."
+ISSUE_NOT_WRITTEN = "GitHub gave no usable answer, so the issue may still say that Claude is working."
+WRONG_ISSUE = "The issue isn't the one that was opened or changed for this failure, so nothing was written to it."
 NOT_LABELLED = "The status comment is written. GitHub didn't confirm the label `{label}`, so it may be missing."
 
 
@@ -34,16 +38,20 @@ class Refused(Exception):
 
 def read_step(path):
     step = check_step(load_json(path.read_bytes()))
-    if step["task"] != triage.TASK or step["item"] is None or any(name not in step for name in NEEDED):
+    if step["task"] not in WRITERS or step["item"] is None or any(name not in step for name in NEEDED[step["task"]]):
         raise Refused("This step has no report to write.")
     return step
+
+
+def read_offered(step):
+    return step["offered"] if step["task"] == triage.TASK else [package["name"] for package in step["packages"] or ()]
 
 
 def read_answer(path, step):
     written = load_json(read_output(path))
     if type(written) is not dict or set(written) != {"task", "answer"} or written["task"] != step["task"]:
         raise ValueError("not an answer to this step")
-    answer = check_content(step["task"], written["answer"], step["offered"], triage.read_paths(ROOT, step["commit"]))
+    answer = check_content(step["task"], written["answer"], read_offered(step), triage.read_paths(ROOT, step["commit"]))
     if answer != written["answer"]:
         raise ValueError("the answer holds more than it may")
     return answer
@@ -63,7 +71,7 @@ def build_report(folder, step):
         return None, read_reason(folder)
     try:
         answer = read_answer(folder / "answer.json", step)
-        text = triage.render(answer, step, repo, triage.count_all_lines(answer, ROOT, step["commit"]))
+        text = WRITERS[step["task"]].render(answer, step, repo, triage.count_all_lines(answer, ROOT, step["commit"]))
         if len(text.encode()) > MAX_COMMENT:
             raise ValueError("the report is too long for a comment")
         if leaks(text):
@@ -104,18 +112,39 @@ def publish(step, answer, text):
     return True, f"The status comment on #{number} is written{f', and the label `{label}` is added' if label else ''}."
 
 
+def publish_check(step, number, answer, text):
+    try:
+        issue = read_check_issue(number)
+        if issue is None or issue.marker is None or (issue.marker["check"], issue.marker["run"]) != (step["check"], step["item"]):
+            return False, WRONG_ISSUE
+        if issue.left_alone:
+            return True, LEFT_ALONE
+        write_check_issue(issue, step, "done" if answer else "failed", text)
+    except Unavailable:
+        return False, ISSUE_NOT_WRITTEN
+    return True, f"Issue #{number} is written."
+
+
 def show(text):
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as file:
         file.write(text + "\n\n")
 
 
-def post(step_file, folder):
+def post(step_file, folder, issue):
     step = read_step(step_file)
     found, reason = build_report(folder, step)
     run = f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{os.environ['GITHUB_RUN_ID']}"
-    answer, text = found or (None, FAILED.format(why=WHY[reason], run=run))
+    about_check = step["task"] == check_report.TASK
+    if found:
+        answer, text = found
+    elif about_check:
+        answer, text = None, check_report.render_failed(step, os.environ["GITHUB_REPOSITORY"], WHY[reason], run)
+    else:
+        answer, text = None, FAILED.format(why=WHY[reason], run=run)
     show(text)
-    if step["mode"] == "on":
+    if step["mode"] == "on" and about_check:
+        done, note = publish_check(step, issue, answer, text) if issue else (False, WRONG_ISSUE)
+    elif step["mode"] == "on":
         done, note = publish(step, answer, text)
     else:
         done, note = True, "This was a dry run, so nothing was written to GitHub."
@@ -128,12 +157,13 @@ def post(step_file, folder):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Check Claude's answer again and write it into the status comment.")
+    parser = argparse.ArgumentParser(description="Check Claude's answer again and write it into the status comment or the issue.")
     parser.add_argument("--step", required=True, type=Path, help="step.json from pick")
     parser.add_argument("--answer", required=True, type=Path, help="the folder with answer.json or failure.json")
+    parser.add_argument("--issue", type=lambda text: int(text) if text else None, help="the issue that claim opened or changed")
     args = parser.parse_args()
     try:
-        return post(args.step, args.answer)
+        return post(args.step, args.answer, args.issue)
     except Refused as reason:
         text = str(reason)
     except (Exception, SystemExit) as error:

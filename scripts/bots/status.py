@@ -4,11 +4,12 @@ import re
 from dataclasses import dataclass
 
 from github_api import Unavailable, load_json, read, read_list, write
-from steps import is_command
+from steps import NAME, fits, is_command, is_number
 
 VERSION = 1
-KINDS = ("status",)
-RESULTS = ("started", "done", "failed", "held_back", "stopped")
+STATUS, CHECK = "status", "check"
+KINDS = {STATUS: {}, CHECK: {"check": lambda value: fits(NAME, value), "run": is_number}}
+RESULTS = ("started", "done", "failed", "held_back", "stopped", "passed")
 GITHUB_ACTIONS = 41898282
 NO_BOTS = "no-bots"
 START = "<!-- upkeep "
@@ -16,7 +17,7 @@ ISSUE = re.compile(r"/issues/([1-9][0-9]{0,14})", re.ASCII)
 MARKER = re.compile(re.escape(START) + r"(\{[^<>]*\}) -->")
 FIELDS = {
     "version": lambda value: type(value) is int and value == VERSION,
-    "kind": lambda value: value in KINDS,
+    "kind": lambda value: type(value) is str and value in KINDS,
     "command": lambda value: value is None or is_command(value),
     "result": lambda value: value in RESULTS,
 }
@@ -40,8 +41,27 @@ class Status:
         return self.command["id"] if self.command else 0
 
 
+@dataclass(frozen=True)
+class CheckIssue:
+    number: int
+    title: str
+    is_open: bool
+    left_alone: bool
+    marker: dict | None
+
+    def is_about(self, check, title):
+        return self.title == title if self.marker is None else self.marker["check"] == check
+
+    def has_seen(self, run):
+        return self.marker is not None and self.marker["run"] >= run and self.marker["result"] != "passed"
+
+
+def has_fields(marker, fields):
+    return all(name in marker and check(marker[name]) for name, check in fields.items())
+
+
 def check_marker(marker):
-    if type(marker) is not dict or not all(name in marker and check(marker[name]) for name, check in FIELDS.items()):
+    if type(marker) is not dict or not has_fields(marker, FIELDS) or not has_fields(marker, KINDS[marker["kind"]]):
         raise ValueError("not a marker")
     return marker
 
@@ -75,7 +95,7 @@ def as_status(comment):
         marker = read_marker(comment["body"])
     except Damaged:
         return Status(comment["id"])
-    return Status(comment["id"], marker) if marker and marker["kind"] == "status" else None
+    return Status(comment["id"], marker) if marker and marker["kind"] == STATUS else None
 
 
 def read_status(number):
@@ -104,7 +124,7 @@ def find_started(since):
 
 
 def write_status(number, status, text, command, result):
-    marker = (status.marker or {}) | {"version": VERSION, "kind": "status", "command": command, "result": result}
+    marker = (status.marker or {}) | {"version": VERSION, "kind": STATUS, "command": command, "result": result}
     body = {"body": f"{write_marker(marker)}\n{text}\n"}
     if status.comment:
         write("PATCH", f"repos/{os.environ['GITHUB_REPOSITORY']}/issues/comments/{status.comment}", body)
@@ -129,3 +149,49 @@ def is_left_alone(number):
 def leave_alone(number):
     if not has_no_bots(write("POST", f"{issue_path(number)}/labels", {"labels": [NO_BOTS]})):
         raise Unavailable
+
+
+def as_check_issue(issue):
+    try:
+        if issue["user"] is None or issue["user"]["id"] != GITHUB_ACTIONS or "pull_request" in issue:
+            return None
+        try:
+            marker = read_marker(issue["body"])
+            if marker is None or marker["kind"] != CHECK:
+                return None
+        except Damaged:
+            marker = None
+        return CheckIssue(issue["number"], issue["title"], issue["state"] == "open", has_no_bots(issue["labels"]), marker)
+    except (KeyError, TypeError):
+        raise Unavailable from None
+
+
+def list_check_issues(**query):
+    listed = read_list(f"repos/{os.environ['GITHUB_REPOSITORY']}/issues", **query)
+    return [found for issue in listed if (found := as_check_issue(issue))]
+
+
+def read_check_issue(number):
+    try:
+        return as_check_issue(load_json(read(issue_path(number))))
+    except ValueError:
+        raise Unavailable from None
+
+
+def find_open(issues, check, title):
+    found = [issue for issue in issues if issue.is_open and issue.is_about(check, title)]
+    return max(found, key=lambda issue: (issue.left_alone, issue.marker is None, issue.number), default=None)
+
+
+def write_check_issue(issue, step, result, text, title=None):
+    number = issue and issue.number
+    known = {"version": VERSION, "kind": CHECK, "command": None, "result": result, "check": step["check"], "run": step["item"]}
+    marker = ((issue and issue.marker) or {}) | known
+    content = {"body": f"{write_marker(marker)}\n{text}\n"}
+    if number:
+        written = write("PATCH", issue_path(number), content)
+    else:
+        written = write("POST", f"repos/{os.environ['GITHUB_REPOSITORY']}/issues", content | {"title": title, "labels": ["bug"]})
+    if type(written) is not dict or not is_number(written.get("number")) or number not in (None, written["number"]):
+        raise Unavailable
+    return written["number"]

@@ -10,10 +10,10 @@ on:
       task:
         description: Do only this kind of step. Empty means the normal order
         type: choice
-        options: ["", triage]
+        options: ["", triage, checks]
         default: ""
       number:
-        description: The issue or pull request for that task
+        description: The issue for triage. The other tasks take none
         type: string
         default: ""
 
@@ -93,7 +93,7 @@ jobs:
 
   claim:
     needs: [pick]
-    if: needs.pick.outputs.mode == 'on' && needs.pick.outputs.task != ''
+    if: needs.pick.outputs.mode == 'on' && needs.pick.outputs.task != '' && needs.pick.outputs.task != 'rerun'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -102,6 +102,7 @@ jobs:
       pull-requests: write
     outputs:
       started: ${{ steps.claim.outputs.started }}
+      issue: ${{ steps.claim.outputs.issue }}
     steps:
       - name: Refuse a re-run
         if: github.run_attempt != 1
@@ -127,7 +128,7 @@ jobs:
     if: >-
       !cancelled() &&
       needs.pick.result == 'success' &&
-      needs.pick.outputs.task == 'triage' &&
+      (needs.pick.outputs.task == 'triage' || needs.pick.outputs.task == 'checks') &&
       (needs.pick.outputs.mode == 'dry-run' || needs.claim.outputs.started == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -177,7 +178,7 @@ jobs:
     if: >-
       !cancelled() &&
       needs.pick.result == 'success' &&
-      needs.pick.outputs.task == 'triage' &&
+      (needs.pick.outputs.task == 'triage' || needs.pick.outputs.task == 'checks') &&
       (needs.pick.outputs.mode == 'dry-run' || needs.claim.outputs.started == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -207,10 +208,35 @@ jobs:
       - name: Check the answer and write the report
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 scripts/bots/post.py --step "$RUNNER_TEMP/step/step.json" --answer "$RUNNER_TEMP/answer"
+          ISSUE: ${{ needs.claim.outputs.issue }}
+        run: python3 scripts/bots/post.py --step "$RUNNER_TEMP/step/step.json" --answer "$RUNNER_TEMP/answer" --issue "$ISSUE"
+
+  rerun:
+    needs: [pick]
+    if: needs.pick.outputs.mode == 'on' && needs.pick.outputs.task == 'rerun'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - name: Refuse a re-run
+        if: github.run_attempt != 1
+        run: |
+          echo "::error::A re-run would repeat an old decision. Start a new run instead."
+          exit 1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.pick.outputs.commit }}
+          persist-credentials: false
+      - name: Run the failed jobs once more
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ needs.pick.outputs.item }}
+        run: python3 scripts/bots/rerun.py --run "$RUN"
 
   report:
-    needs: [pick, claim, ask, post]
+    needs: [pick, claim, ask, post, rerun]
     if: >-
       always() &&
       (github.event_name != 'issue_comment' ||

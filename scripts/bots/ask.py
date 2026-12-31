@@ -9,6 +9,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "review"))
 
+import check_report  # noqa: E402
 import live  # noqa: E402
 import reviewer  # noqa: E402
 import run  # noqa: E402
@@ -100,11 +101,17 @@ def check_content(task, answer, offered, paths):
     check_shape(answer, read_schema(task))
     if task == triage.TASK:
         triage.check_rules(answer, offered, paths)
+    if task == check_report.TASK:
+        check_report.check_rules(answer, offered, paths)
     return answer
 
 
 def read_offered(task, data):
-    return [issue["number"] for issue in json.loads((data / "issues.json").read_bytes())] if task == triage.TASK else []
+    if task == triage.TASK:
+        return [issue["number"] for issue in json.loads((data / "issues.json").read_bytes())]
+    if task == check_report.TASK and (data / "packages.json").exists():
+        return [package["name"] for package in json.loads((data / "packages.json").read_bytes())]
+    return []
 
 
 def check_answer(task, answer, token, offered=(), paths=()):

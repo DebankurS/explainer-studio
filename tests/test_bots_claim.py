@@ -203,7 +203,17 @@ def test_the_marker_cant_be_ended_early():
 
 @pytest.mark.parametrize(
     "change",
-    [{"version": 2}, {"version": True}, {"kind": "other"}, {"result": "x"}, {"result": []}, {"command": {"id": 1}}, {"command": 5}],
+    [
+        {"version": 2},
+        {"version": True},
+        {"kind": "other"},
+        {"kind": []},
+        {"kind": "check"},
+        {"result": "x"},
+        {"result": []},
+        {"command": {"id": 1}},
+        {"command": 5},
+    ],
 )
 def test_a_wrong_marker_is_neither_written_nor_read(change):
     with pytest.raises(ValueError):
@@ -225,9 +235,8 @@ def test_a_damaged_marker_is_told_apart(body):
         status.read_marker(body.replace("{}", status.write_marker(MARKER)))
 
 
-def test_only_the_kind_status_is_a_status_comment(github, monkeypatch):  # noqa: F811
-    monkeypatch.setattr(status, "KINDS", ("status", "check"))
-    other = bot_comment(40, MARKER | {"kind": "check", "command": {"id": 9, "time": when(1)}})
+def test_only_the_kind_status_is_a_status_comment(github):  # noqa: F811
+    other = bot_comment(40, MARKER | {"kind": "check", "check": "release", "run": 5, "command": {"id": 9, "time": when(1)}})
     github.answer("issues_12_comments", [[other]])
     assert status.read_status(12) == status.Status()
     github.answer("issues_12_comments", [[other, bot_comment(41, MARKER)]])

@@ -8,6 +8,7 @@ from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 from ask import read_settings
+from entries import TAG, WORKFLOWS
 from github_api import Unavailable, read_list
 from limits import counts, read_time
 from status import GITHUB_ACTIONS
@@ -15,12 +16,10 @@ from status import GITHUB_ACTIONS
 ROOT = Path(__file__).resolve().parents[2]
 TOKEN_DAYS = 30
 SCHEDULE_DAYS = 3
-WORKFLOWS = ("release.yml", "upkeep.yml")
 MANIFEST = "gemini-extension.json"
 MAIN = "refs/remotes/origin/main"
 VERSION = re.compile(r"v(\d{1,9})\.(\d{1,9})\.(\d{1,9})", re.ASCII)
 LIKE_A_VERSION = re.compile(r"[vV]?\d")
-TAG = re.compile(r"[\w.+-]{1,100}", re.ASCII)
 SENTENCES = {
     "token_expires": "The Claude token expires on {date}. `docs/PR_REVIEW.md` says how to renew it.",
     "schedule_late": f"`{{workflow}}` hasn't had a scheduled run for {SCHEDULE_DAYS} days. GitHub may have switched its schedule off.",

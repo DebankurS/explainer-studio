@@ -30,9 +30,10 @@ with (here / "calls").open("a") as file:
     file.write(json.dumps([path, query]) + "\\n")
 name = path.removeprefix("repos/owner/repo/").replace("/", "_") + "".join(f"_{query[key]}" for key in ("event", "state") if key in query)
 if method != "GET":
-    assert words[words.index("--input") + 1] == "-"
+    has_content = "--input" in words
+    assert not has_content or words[words.index("--input") + 1] == "-"
     with (here / "writes").open("a") as file:
-        file.write(json.dumps([method, path, json.load(sys.stdin)]) + "\\n")
+        file.write(json.dumps([method, path, json.load(sys.stdin) if has_content else None]) + "\\n")
     name = f"{method}_{name}"
 if not (here / name).exists():
     print("SECRET-ERROR", file=sys.stderr)

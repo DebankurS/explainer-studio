@@ -8,6 +8,7 @@ from test_bots_limits import OWNER, ROOT, STRANGER, a_step, an_issue, github, wh
 
 sys.path[:0] = [str(ROOT / "scripts/bots"), str(ROOT / "scripts/review")]
 
+import checks  # noqa: E402
 import pick  # noqa: E402
 import steps  # noqa: E402
 from github_api import Unavailable  # noqa: E402
@@ -20,6 +21,10 @@ VARIABLES = ("UPKEEP", *(f"UPKEEP_{bot.upper()}" for bot in steps.BOTS))
 
 @pytest.fixture
 def start(github, tmp_path, monkeypatch, capfd):  # noqa: F811
+    for name, events in checks.EVENTS.items():
+        for event in events:
+            github.answer(f"actions_workflows_{name}_runs_{event}", [{"total_count": 0, "workflow_runs": []}])
+
     def start(event="workflow_dispatch", task="", number="", **variables):
         for name in VARIABLES:
             monkeypatch.setenv(name, variables.get(name, ""))
