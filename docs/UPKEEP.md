@@ -2,20 +2,20 @@
 
 For the maintainer: what the bots do, how to start them, and how to stop them.
 
-**So far there are triage, reports on failed checks, and `/bot stop`.** `.github/workflows/upkeep.yml` finds your commands, failed checks and new issues, counts Claude runs, chooses the next step and does it.
+**So far there are triage, reports on failed checks, and `/bot stop`.** `.github/workflows/upkeep.yml` finds your commands, failed checks and new issues, counts Claude runs, chooses the next step and does it. The code for [the docs issue](#the-docs-issue) is there too, but nothing opens that issue yet.
 
 ## How it works
 
 A run starts every three hours, when you write a `/bot` command, or by hand. It chooses one step and stops. Runs wait for each other, so two never work at the same time.
 
 - **`pick`** runs `scripts/bots/pick.py`. It reads GitHub, chooses the step, and writes the run's summary: the step and the reason, the number of Claude runs, and everything it passed over with the reason. New issues that already have comments aren't listed while automatic triage can't start, because their comments aren't read then. It can't write to GitHub.
-- **`claim`** runs `scripts/bots/claim.py`. It does `/bot stop` and records the step in the status comment, or in the issue about a failed check, which it opens if there is none. It can write to issues and pull requests, but gets only the chosen step. The only text that it reads there is the hidden marker of the bots and the title of their own issues. A dry run skips it. Right before it records a start, it looks for the label `no-bots` again. Only its output `started` lets later jobs of the run go on, except in a dry run.
+- **`claim`** runs `scripts/bots/claim.py`. It does `/bot stop` and records the step in the status comment, or in the issue about a failed check, which it opens if there is none. It also keeps the docs issue up to date. It can write to issues and pull requests, but gets only the chosen step. The only text that it reads there is the hidden marker of the bots, the title of their own issues, and the text of the docs issue. A dry run skips it. Right before it records a start, it looks for the label `no-bots` again. Only its output `started` lets later jobs of the run go on, except in a dry run.
 - **`ask`** runs `scripts/bots/ask.py`, which asks Claude. It has the Claude token and can't write to GitHub. Claude can only read files: the repo at the recorded commit, and the data that `pick` saved.
 - **`post`** runs `scripts/bots/post.py`. It checks Claude's answer again and writes the report into the status comment, with a label, or into the issue about the failed check. It can write to issues and pull requests, but has no secret. In a dry run it writes only the run's summary. If Claude failed, it writes the reason, and the run is red.
 - **`rerun`** runs `scripts/bots/rerun.py`, which runs the failed jobs of one run again. It gets only the number of that run, and checks itself that the run may be rerun. It can write to Actions, but not to issues or code.
 - **`report`** makes the run red if another job failed or `pick` passed over something broken, and says so.
 
-`pick` looks at your unanswered commands first, then at failed checks, then at new issues. Commands and new issues come oldest first. If a step can't be done now, it goes on to the next one, so nothing blocks the rest. A step that was already tried in the last 24 hours isn't tried again until something about it changes, such as a new commit or a new command.
+`pick` looks at your unanswered commands first, then at failed checks, then at the docs issue, then at new issues. Commands and new issues come oldest first. If a step can't be done now, it goes on to the next one, so nothing blocks the rest. A step that was already tried in the last 24 hours isn't tried again until something about it changes, such as a new commit or a new command.
 
 If our own code can't handle one of the candidates, the summary names it as broken. The run does the next step and is red at the end, so that you notice.
 
@@ -104,6 +104,26 @@ gh workflow run upkeep.yml -f task=checks
 
 A dry run can't rerun anything, so it reports the first failure. It also doesn't remember what it showed: if several checks failed, each dry run shows the same one until that check passes. The report is in the run's summary.
 
+## The docs issue
+
+**Nothing opens this issue yet.** The daily check that fills it is still missing. The code that writes, reads and closes it is `scripts/bots/docs_issue.py`, and `UPKEEP_DOCS` switches it.
+
+One issue, "Documents that no longer match the code", lists each line of a document that no longer fits, with the reason, the old text and a proposed one. It has two lists: documents that a bot may change (`README.md`, `docs/STYLES.md` and `docs/TECH_NOTES.md`), and all others, which only you change.
+
+| What you do | What the bots do |
+|---|---|
+| Correct a line in the document and merge it | take it off the list, once no line of that document has the old text any more. The proposed text doesn't have to be used |
+| Tick a line that is fine as it is | not list it again until its text changes. The next time they write the issue, its texts go and only a count stays |
+| Close the issue while lines are neither corrected nor ticked | open it again, with a comment |
+| Change the old or new text of a line by hand | leave that line out and say so there. It stays on the list until it is corrected or ticked |
+
+- **None of this needs Claude.** `pick` compares the list with `main` in each run and chooses the step `docs-update` if something has to change. If that step fails, it is tried again when the issue or `main` changes, or after a day.
+- **It closes by itself** when no line is left, and opens again with a comment when there is something new.
+- **At most 30 open lines, and 60000 bytes in all.** A line that doesn't fit isn't added, and the issue says "full, correct some lines first". The last checked commit then doesn't move, so what was left out is found again.
+- **"New link or command: check it first"** stands at a proposal with a link or command that the old text doesn't have, and at every line of a code block. Code looks for typical forms, so it can miss one.
+- **If its first line is damaged or gone,** nothing is changed there and no second issue is opened, also if the issue is closed. The summary of each run names it. Bring the line back from the issue's edit history.
+- **With the label `no-bots`,** it isn't changed.
+
 ## The status comment
 
 The bots keep one comment on each issue or pull request and change it in place. Its first line is a hidden marker, which `scripts/bots/status.py` reads and writes:
@@ -115,10 +135,12 @@ The bots keep one comment on each issue or pull request and change it in place. 
 | Field | Content |
 |---|---|
 | `version` | 1 |
-| `kind` | `status`, or `check` for an issue about a failed check |
+| `kind` | `status`, `check` for an issue about a failed check, or `docs` for the docs issue |
 | `command` | ID and time of the last command handled there, or `null` |
-| `result` | `started`, `done`, `failed`, `held_back` or `stopped`. For a check also `passed` |
+| `result` | `started`, `done`, `failed`, `held_back` or `stopped`. For a check also `passed`, for the docs issue also `full` |
 | `check`, `run` | only for `check`: the failed job or workflow, and the ID of the last run that the issue tells about |
+| `checked`, `started`, `amount`, `next_document` | only for `docs`: the last checked commit, the time of the last start, the size for the next check, and the next document to read in full |
+| `lines` | only for `docs`: for each line its `place`, the time it was `added`, whether it is `ticked`, and a checksum of the `old` and the `new` text. The texts are only in the visible part, and count only if they fit the checksums |
 
 - **Answered commands:** a command counts as answered if its ID isn't higher than the one in the marker. So the newest answer also covers older commands on the same issue.
 - **An issue about a failed check** has its marker in the first line of its own text. If that line is damaged or gone, the bots still know the issue by its title and author. They change nothing there and open no second issue. Close that issue, and they open a new one.

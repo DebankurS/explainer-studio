@@ -976,5 +976,6 @@ def test_failed_checks_come_before_new_issues(start, runs, github):  # noqa: F81
     assert start("schedule", **ON)["step"]["bot"] == "checks" and list(pick.SOURCES) == [
         "the maintainer's commands",
         "failed checks",
+        "the docs issue",
         "new issues",
     ]

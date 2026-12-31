@@ -11,13 +11,14 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import checks
+import docs_issue
 from ask import read_settings
 from github_api import Unavailable, read_list
 from inputs import COMMIT
 from issues import find_new, read_issue, triage_facts, triage_files, why_no_triage
 from limits import WINDOW, History, read_history, read_time
 from plain_report import render_without_claude
-from status import ISSUE, find_started, has_no_bots, read_status
+from status import ISSUE, Damaged, find_started, has_no_bots, read_status
 from steps import BOTS, HELD_BACK, OPTIONAL, REASONS, VERSION, check_new_step, is_number, write_step
 
 STRICTNESS = ("off", "dry-run", "on")
@@ -48,6 +49,8 @@ PASSED = {
     "stop_tried": "it was tried too often in the last 24 hours and still isn't answered, so add the label `no-bots` by hand",
     "never_finished": "Claude was stopped before the report was finished, and the same failure isn't looked at again. Read the log yourself",
     "damaged_issue": "the bots can't read the first line of its open issue. Close that issue, and the next run opens a new one",
+    "damaged_docs_issue": "the bots can't read the first line of the issue about the documents, or there are two such issues. They change nothing "
+    "there and open no other one. Bring the first line back from the issue's edit history, or delete the issue that is too much",
     "first_night": "a failed release is reported only when two nights in a row failed",
     "tried": "it was already tried in the last 24 hours, and nothing has changed since",
 }
@@ -196,6 +199,20 @@ def find_checks(context):
             yield Candidate(bot="checks", cause="automatic", **fields)
 
 
+def find_docs(context):
+    if context.modes["docs"] == "off":
+        return
+    fields = {"task": docs_issue.UPDATE, "cause": "automatic", "reason": "docs_changed", "bot": "docs"}
+    try:
+        issue = docs_issue.find()
+    except Damaged as error:
+        yield Candidate(item=error.args[0], state="damaged", blocked="damaged_docs_issue", **fields)
+        return
+    if issue and docs_issue.needs_update(issue, context.commit):
+        state = f"issue-{issue.number}/{issue.updated}/{context.commit}"
+        yield Candidate(item=issue.number, state=state, blocked="no_bots" if issue.left_alone else None, **fields)
+
+
 def start_checks(context, number):
     if context.modes["checks"] == "off":
         yield Candidate(task="checks", cause="automatic", reason="failed_again", state="off", bot="checks", blocked="off")
@@ -218,7 +235,12 @@ def start_triage(context, number):
     )
 
 
-SOURCES = {"the maintainer's commands": find_commands, "failed checks": find_checks, "new issues": find_new_issues}
+SOURCES = {
+    "the maintainer's commands": find_commands,
+    "failed checks": find_checks,
+    "the docs issue": find_docs,
+    "new issues": find_new_issues,
+}
 TASKS = {"triage": start_triage, "checks": start_checks}
 WITH_NUMBER = ("triage",)
 

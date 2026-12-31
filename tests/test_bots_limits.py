@@ -62,7 +62,7 @@ class GitHub:
         self.folder, self.last = folder, 0
         self.runs = {event: [] for event in limits.EVENTS}
         self.save_runs()
-        for name in ("issues_comments", "issues_open", "issues_closed"):
+        for name in ("issues_comments", "issues_open", "issues_closed", "issues_all"):
             self.answer(name, [[]])
         for number in (9, 12):
             self.answer(f"issues_{number}_comments", [[]])

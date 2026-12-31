@@ -4,10 +4,11 @@ import sys
 import traceback
 from pathlib import Path
 
+import docs_issue
 from check_report import CHECKS
 from github_api import Unavailable, load_json
 from plain_report import render_passed, render_started, render_without_claude
-from status import find_open, is_left_alone, leave_alone, list_check_issues, read_status, write_check_issue, write_status
+from status import Damaged, find_open, is_left_alone, leave_alone, list_check_issues, read_status, write_check_issue, write_status
 from steps import HELD_BACK, check_step
 
 STARTS = ("triage",)
@@ -36,6 +37,17 @@ CHECK_SUMMARIES = {
     "passed": "Issue #{issue} says that the check passes again.",
     "left_alone": "Issue #{issue} has the label `no-bots` by now, so nothing was recorded and Claude doesn't start.",
 }
+DOCS_SUMMARIES = {
+    "changed": "Issue #{issue} is up to date.",
+    "closed": "Issue #{issue} is up to date and closed, because no line is left.",
+    "opened": "Issue #{issue} is open again, because some lines are neither corrected nor ticked.",
+    "nothing_to_do": "Issue #{issue} is up to date already, so nothing was written.",
+    "left_alone": "Issue #{issue} has the label `no-bots` by now, so nothing was written.",
+}
+DOCS_NOT_CONFIRMED = (
+    "GitHub gave no usable answer, so the issue about the documents may be out of date, or the comment that it is open again may be missing. "
+    "A later run looks at it again, after a day at the latest."
+)
 WENT_WELL = ("started", "held_back", "left_alone", "stopped")
 LIMIT_REACHED = "The bots have used up their Claude runs for now. They can start again on {day} at {time} UTC at the earliest."
 COUNT_FAILED = "The bots couldn't count their Claude runs of the last 24 hours, so none starts. Wait until a run can count them again."
@@ -116,6 +128,17 @@ def record_check(step):
     return result, write_check_issue(found, step, result, text, title)
 
 
+def update_docs(step):
+    if step["mode"] != "on" or step["item"] is None:
+        raise Refused("This step can't be done on the issue about the documents.")
+    try:
+        return docs_issue.update(step["item"], step["commit"])
+    except Damaged:
+        raise Refused("The first line of the issue about the documents can't be read, so nothing was written.") from None
+    except Unavailable:
+        raise Refused(DOCS_NOT_CONFIRMED) from None
+
+
 def claim(step):
     number, command = step["item"], step["command"]
     if step["mode"] != "on" or number is None or step["task"] not in ("stop", HELD_BACK, *STARTS):
@@ -142,11 +165,14 @@ def main():
         if step["task"] in CHECK_STEPS:
             result, issue = record_check(step)
             text = CHECK_SUMMARIES[result].format(issue=issue)
+        elif step["task"] == docs_issue.UPDATE:
+            result, issue = update_docs(step), step["item"]
+            text = DOCS_SUMMARIES[result].format(issue=issue)
         else:
             result = claim(step)
             text = SUMMARIES[result].format(item=step["item"])
         if issue or result in WENT_WELL:
-            show("nothing recorded" if result == "left_alone" else "recorded on GitHub", text)
+            show("nothing recorded" if result in ("left_alone", "nothing_to_do") else "recorded on GitHub", text)
             if result == "started":
                 with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as file:
                     file.write("started=true\n")
@@ -157,7 +183,7 @@ def main():
         text = str(reason)
     except Unavailable:
         text = "GitHub gave no usable answer, so Claude doesn't start. The status comment or the issue may already say that it has."
-    except Exception as error:
+    except (Exception, SystemExit) as error:
         place = traceback.extract_tb(error.__traceback__)[-1]
         text = f"The code that records a step stopped with an error: {type(error).__name__} at {Path(place.filename).name}:{place.lineno}."
     print("::error::The step wasn't recorded as planned. The summary says why.")
