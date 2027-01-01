@@ -1,0 +1,169 @@
+import json
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+import yaml
+from test_bots_limits import github  # noqa: F401
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(ROOT / "scripts/bots"), str(ROOT / "scripts/review")]
+
+import pick  # noqa: E402
+
+TEXT = (ROOT / ".github/workflows/upkeep.yml").read_text()
+FLOW = yaml.safe_load(TEXT)
+JOBS = FLOW["jobs"]
+COMMAND = "github.event.comment.user.id == github.repository_owner_id && startsWith(github.event.comment.body, '/bot')"
+OURS = f"github.event_name != 'issue_comment' || ({COMMAND})"
+RIGHTS = {"pick": {"actions": "read", "contents": "read", "issues": "read", "pull-requests": "read"}, "report": {}}
+
+
+def scripts(job):
+    return "\n".join(step.get("run", "") for step in JOBS[job]["steps"])
+
+
+def uses(job, action):
+    return [step for step in JOBS[job]["steps"] if step.get("uses", "").startswith(f"{action}@")]
+
+
+def test_the_triggers():
+    triggers = FLOW[True]
+    assert set(triggers) == {"schedule", "issue_comment", "workflow_dispatch"}
+    ((cron,),) = [[entry["cron"] for entry in triggers["schedule"]]]
+    minute, rest = cron.split(" ", 1)
+    assert 0 < int(minute) < 60 and rest == "*/3 * * *"
+    assert triggers["issue_comment"] == {"types": ["created"]}
+
+
+def test_a_start_by_hand_offers_the_known_tasks():
+    inputs = FLOW[True]["workflow_dispatch"]["inputs"]
+    assert set(inputs) == {"task", "number"} and inputs["task"]["type"] == "choice"
+    assert inputs["task"]["options"] == ["", *pick.TASKS] and inputs["task"]["default"] == ""
+    assert not any(value.get("required") for value in inputs.values())
+
+
+def test_runs_wait_for_each_other_and_ignored_comments_dont():
+    group = f"${{{{ github.event_name == 'issue_comment' && !({COMMAND}) && format('upkeep-ignored-{{0}}', github.run_id) || 'upkeep' }}}}"
+    assert FLOW["concurrency"] == {"group": group, "queue": "max", "cancel-in-progress": False}
+    assert not any("concurrency" in job for job in JOBS.values())
+
+
+def test_each_job_runs_exactly_when_it_should():
+    assert JOBS["pick"]["if"] == OURS and JOBS["report"]["if"] == f"always() && ({OURS})"
+    for name, job in JOBS.items():
+        assert name in ("pick", "report") or "pick" in job["needs"]
+
+
+def test_no_job_can_write_or_has_a_secret():
+    assert FLOW["permissions"] == {}
+    assert {name: job["permissions"] for name, job in JOBS.items()} == RIGHTS
+    assert not any("environment" in job for job in JOBS.values())
+    assert not re.search(r"\bsecrets\b", TEXT)
+
+
+def test_the_token_reaches_only_our_script():
+    holders = [step for job in JOBS.values() for step in job["steps"] if "github.token" in json.dumps(step)]
+    assert len(holders) == 1 and holders[0]["run"].startswith("python3 scripts/bots/pick.py ")
+
+
+def test_outside_text_is_never_filled_in():
+    for name in JOBS:
+        assert "${{" not in scripts(name), name
+        steps = json.dumps(JOBS[name]["steps"])
+        assert "github.event" not in steps and "toJSON(github" not in steps, name
+    assert TEXT.count("github.event.comment.body") == 3
+
+
+def test_every_action_is_pinned():
+    lines = [line.strip().removeprefix("- ") for line in TEXT.splitlines() if re.search(r"\buses:", line)]
+    assert lines and all(re.fullmatch(r"uses: [\w./-]+@[0-9a-f]{40} # v\d+\.\d+\.\d+", line) for line in lines)
+    review = (ROOT / ".github/workflows/pr-review.yml").read_text()
+    assert all(line in review for line in lines)
+
+
+def test_every_job_has_a_time_limit():
+    assert all(job["timeout-minutes"] <= 30 for job in JOBS.values())
+
+
+def test_later_jobs_check_out_the_recorded_commit():
+    for name in JOBS:
+        for step in uses(name, "actions/checkout"):
+            ref = "main" if name == "pick" else "${{ needs.pick.outputs.commit }}"
+            assert step["with"]["ref"] == ref and step["with"]["persist-credentials"] is False
+            assert set(step["with"]) <= {"ref", "persist-credentials", "fetch-depth"}
+        assert not re.search(r"\bgit\b", scripts(name))
+    assert len(uses("pick", "actions/checkout")) == 1
+
+
+@pytest.mark.parametrize("job", JOBS)
+def test_a_rerun_stops_in_every_job(job):
+    first = JOBS[job]["steps"][0]
+    assert first["if"] == "github.run_attempt != 1" and set(first) == {"name", "if", "run"}
+    done = subprocess.run(["bash", "-eo", "pipefail", "-c", first["run"]], capture_output=True, text=True)
+    assert done.returncode == 1 and "Start a new run instead" in done.stdout
+
+
+def test_what_pick_hands_over():
+    assert JOBS["pick"]["outputs"] == {
+        name: f"${{{{ steps.pick.outputs.{name} }}}}" for name in ("mode", "commit", "task", "item", "broken")
+    }
+    uploads = uses("pick", "actions/upload-artifact")
+    missing = {"step": "error", "task": "ignore"}
+    assert len(uploads) == 2
+    for step in uploads:
+        name = step["with"]["name"]
+        assert step["if"] == "steps.pick.outputs.task != ''"
+        path = f"${{{{ runner.temp }}}}/{name}"
+        assert step["with"] == {"name": name, "path": path, "if-no-files-found": missing.pop(name), "retention-days": 1}
+        assert f'"$RUNNER_TEMP/{name}"' in scripts("pick")
+
+
+def test_every_upload_is_kept_for_a_day():
+    assert all(step["with"]["retention-days"] == 1 for job in JOBS for step in uses(job, "actions/upload-artifact"))
+
+
+def test_pick_gets_every_variable():
+    (step,) = [step for step in JOBS["pick"]["steps"] if step.get("id") == "pick"]
+    variables = {"UPKEEP", *(f"UPKEEP_{bot.upper()}" for bot in pick.BOTS)}
+    expected = {name: f"${{{{ vars.{name} }}}}" for name in variables}
+    expected |= {"GH_TOKEN": "${{ github.token }}", "TASK": "${{ inputs.task }}", "NUMBER": "${{ inputs.number }}"}
+    assert step["env"] == expected
+
+
+def test_pick_runs_as_the_workflow_starts_it(github, tmp_path):  # noqa: F811
+    (step,) = [step for step in JOBS["pick"]["steps"] if step.get("id") == "pick"]
+    env = os.environ | {"UPKEEP": "dry-run", "GITHUB_EVENT_NAME": "schedule", "RUNNER_TEMP": str(tmp_path)}
+    env |= {"GITHUB_OUTPUT": str(tmp_path / "out"), "GITHUB_STEP_SUMMARY": str(tmp_path / "summary")}
+    done = subprocess.run(["bash", "-eo", "pipefail", "-c", step["run"]], cwd=ROOT, env=env, capture_output=True, text=True)
+    assert done.returncode == 0, done.stderr
+    assert "nothing to do" in done.stdout and "0 of 10" in (tmp_path / "summary").read_text()
+
+
+@pytest.mark.parametrize(
+    ("results", "named"),
+    [
+        ({"pick": "success", "ask": "skipped"}, None),
+        ({"pick": "failure", "ask": "skipped"}, "pick (failure)"),
+        ({"pick": "success", "ask": "cancelled", "post": "failure"}, "ask (cancelled), post (failure)"),
+    ],
+)
+@pytest.mark.parametrize("broken", [None, "2"])
+def test_the_report_names_what_went_wrong(tmp_path, results, named, broken):
+    assert set(JOBS["report"]["needs"]) == set(JOBS) - {"report"}
+    step = JOBS["report"]["steps"][-1]
+    assert step["env"] == {"JOBS": "${{ toJSON(needs) }}"}
+    needs = {name: {"result": result, "outputs": {}} for name, result in results.items()}
+    if broken:
+        needs["pick"]["outputs"]["broken"] = broken
+    env = {"PATH": os.environ["PATH"], "JOBS": json.dumps(needs), "GITHUB_STEP_SUMMARY": str(tmp_path / "summary")}
+    done = subprocess.run(["bash", "-eo", "pipefail", "-c", step["run"]], env=env, capture_output=True, text=True)
+    assert done.returncode == (1 if named or broken else 0)
+    assert ("passed over something broken" in done.stdout) == bool(broken)
+    if broken:
+        assert "Something broken was passed over" in (tmp_path / "summary").read_text()
+    if named:
+        assert f"didn't finish: {named}\n" in done.stdout and named in (tmp_path / "summary").read_text()

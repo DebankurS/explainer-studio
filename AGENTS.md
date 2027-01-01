@@ -77,5 +77,6 @@ Recording, training, evaluating or deploying a voice: read [`docs/agents/voice-m
 | How styles work, output formats, where files go (`.work/<name>/` while you make a video, `output/` for results), adding a style | `docs/STYLES.md` |
 | Which file does which step from script to video, internals, formats, troubleshooting | `docs/TECH_NOTES.md` |
 | The automatic pull request review and its tests | `docs/PR_REVIEW.md` |
+| The upkeep bots: `/bot` commands, limits, off switches | `docs/UPKEEP.md` |
 | Skills that wrap these playbooks | `skills/make-explainer-video/` (videos), `skills/record-voice-session/` (voice recording) |
 | Machine-specific notes, if present | `AGENTS.local.md` (for Claude Code, make `CLAUDE.local.md` a symlink to it: `ln -s AGENTS.local.md CLAUDE.local.md`) |

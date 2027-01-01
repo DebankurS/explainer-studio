@@ -19,7 +19,15 @@ DOCS = [
 ]
 OTHER_DOCS = [
     ROOT / name
-    for name in ("README.md", "CONTRIBUTING.md", "docs/STYLES.md", "docs/TECH_NOTES.md", "docs/PR_REVIEW.md", "voice_kit/README.md")
+    for name in (
+        "README.md",
+        "CONTRIBUTING.md",
+        "docs/STYLES.md",
+        "docs/TECH_NOTES.md",
+        "docs/PR_REVIEW.md",
+        "docs/UPKEEP.md",
+        "voice_kit/README.md",
+    )
 ]
 TARGETS = set(re.findall(r"^([a-z][\w-]*):", (ROOT / "Makefile").read_text(), re.M))
 TOP_LEVEL = {p.name for p in ROOT.iterdir()}
