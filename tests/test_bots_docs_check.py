@@ -3,7 +3,6 @@ import os
 import subprocess
 import sys
 import time
-from datetime import timedelta
 
 import pytest
 import yaml
@@ -72,29 +71,26 @@ OTHER = item(STYLES)
 
 class Runs:
     def __init__(self, github):  # noqa: F811
-        self.github, self.runs = github, []
+        self.github, self.files, self.listed = github, [], []
         self.save()
 
     def save(self):
-        answer = [{"total_count": len(self.runs), "workflow_runs": self.runs}]
+        self.github.answer("actions_artifacts", {"total_count": 500, "artifacts": self.files[::-1]})
+        answer = {"total_count": 500, "workflow_runs": self.listed[::-1]}
         self.github.answer("actions_workflows_pr-review.yml_runs_pull_request_target", answer)
 
-    def add(self, *jobs, number=None, status="completed", conclusion="success", hours=1):
-        number = number or len(self.runs) + 1
-        self.runs.append({"id": number, "status": status, "conclusion": conclusion, "updated_at": when(hours)})
-        names = ("name", "conclusion", "started_at")
-        listed = [{"id": place} | dict(zip(names, job, strict=True)) for place, job in enumerate(jobs)]
-        self.github.answer(f"actions_runs_{number}_jobs", [{"total_count": len(listed), "jobs": listed}])
+    def add(self, number=None, hours=1, attempt=1, listed=True, event="pull_request_target", path=".github/workflows/pr-review.yml"):
+        number = number or len(self.files) + 1
+        run = {"id": number, "event": event, "path": path, "run_attempt": attempt}
+        self.files.append({"id": 5000 + len(self.files), "created_at": when(hours), "workflow_run": {"id": number}})
+        self.listed += [run] if listed else []
+        self.github.answer(f"actions_runs_{number}", run)
         self.save()
 
 
 @pytest.fixture
 def runs(github):  # noqa: F811
     return Runs(github)
-
-
-def asked(conclusion="success", hours=1):
-    return ("docs_ask", conclusion, when(hours))
 
 
 class Check:
@@ -108,7 +104,7 @@ class Check:
         self.show([])
 
     def show(self, comments):
-        self.github.answer(f"issues_{NUMBER}_comments", [comments])
+        self.github.answer(f"issues_{NUMBER}_comments", comments)
 
     def prepare(self, fits="true"):
         self.tries += 1
@@ -206,7 +202,7 @@ def test_a_change_that_is_too_large_isnt_checked_and_says_so(repo, check, monkey
 def test_at_most_ten_checks_a_day(repo, check, runs, count, state):
     repo.commit({CODE: "x\n"})
     for _ in range(count):
-        runs.add(asked())
+        runs.add()
     assert check.prepare() == state
 
 
@@ -217,46 +213,96 @@ def test_at_the_limit_the_check_says_so_and_isnt_red(repo, check):
 
 
 COUNTED = [
-    ([asked()], {}, 1),
-    ([asked("failure")], {"conclusion": "failure"}, 1),
-    ([asked("cancelled")], {"conclusion": "cancelled"}, 1),
-    ([asked(None)], {"status": "in_progress", "conclusion": None}, 1),
-    ([asked("skipped")], {}, 0),
-    ([asked(hours=25)], {}, 0),
-    ([asked(hours=23)], {"hours": 23}, 1),
-    ([], {"conclusion": "skipped"}, 0),
-    ([asked(hours=3), asked(hours=3), asked(hours=1)], {}, 2),
-    ([("docs_prepare", "success", when(0))], {"status": "in_progress", "conclusion": None}, 1),
-    ([("docs_prepare", None, when(0))], {"status": "in_progress", "conclusion": None}, 1),
-    ([("docs_prepare", "failure", when(0))], {"status": "in_progress", "conclusion": None}, 0),
-    ([("prepare", "success", when(0))], {"status": "waiting", "conclusion": None}, 0),
-    ([asked(None), ("docs_prepare", None, when(0))], {"number": OWN_RUN, "status": "in_progress", "conclusion": None}, 0),
-    ([asked("failure"), ("docs_prepare", None, when(0))], {"number": OWN_RUN, "status": "in_progress", "conclusion": None}, 1),
+    ({}, 1),
+    ({"hours": 23}, 1),
+    ({"hours": 25}, 0),
+    ({"attempt": 3}, 3),
+    ({"listed": False}, 1),
+    ({"listed": False, "event": "pull_request"}, 0),
+    ({"listed": False, "path": ".github/workflows/other.yml"}, 0),
+    ({"number": OWN_RUN}, 0),
+    ({"number": OWN_RUN, "attempt": 2}, 1),
 ]
 
 
-@pytest.mark.parametrize(("jobs", "fields", "count"), COUNTED)
-def test_what_counts_as_a_check(runs, jobs, fields, count):
-    runs.add(*jobs, **fields)
-    assert docs_check.count_checks(NOW) == count
+@pytest.mark.parametrize(("fields", "count"), COUNTED)
+def test_what_counts_as_a_check(runs, fields, count):
+    runs.add(**fields)
+    assert docs_check.count_checks(NOW, 10) == count
 
 
-def test_only_runs_by_the_trigger_of_main_are_counted(runs, github):  # noqa: F811
-    docs_check.count_checks(NOW)
-    ((path, query),) = github.calls()
-    assert path.endswith("/actions/workflows/pr-review.yml/runs") and query["event"] == "pull_request_target"
-    assert query["created"] == f">={(NOW - timedelta(hours=48)).strftime('%Y-%m-%dT%H:%M:%SZ')}"
+def test_a_count_takes_two_requests_however_many_runs_there_are(repo, check, runs, github):  # noqa: F811
+    repo.commit({CODE: "x\n"})
+    assert check.prepare() == "check" and len(github.calls()) == 1
+    for _ in range(90):
+        runs.add()
+    assert check.prepare() == "limit"
+    first, second, third = github.calls()
+    assert first == second == ["repos/owner/repo/actions/artifacts", {"name": "docs-task", "per_page": "100"}]
+    assert third == ["repos/owner/repo/actions/workflows/pr-review.yml/runs", {"event": "pull_request_target", "per_page": "100"}]
 
 
-@pytest.mark.parametrize("name", ["actions_workflows_pr-review.yml_runs_pull_request_target", "actions_runs_1_jobs"])
-@pytest.mark.parametrize("answer", [None, b"oops", [{}]])
+def test_at_most_ten_runs_are_looked_up_and_more_count_as_the_limit(repo, check, runs, github):  # noqa: F811
+    repo.commit({CODE: "x\n"})
+    for _ in range(10):
+        runs.add(listed=False, event="pull_request")
+    assert check.prepare() == "check" and len(github.calls()) == 12
+    for _ in range(40):
+        runs.add(listed=False, event="pull_request")
+    assert check.prepare() == "limit" and len(github.calls()) == 24
+    assert check.post(state="limit") == (0, POSTED) and "too much to count" in check.comment
+
+
+def test_counting_stops_once_the_limit_is_reached(runs, github):  # noqa: F811
+    for _ in range(9):
+        runs.add(listed=False)
+    assert docs_check.count_checks(NOW, 3) == 3 and len(github.calls()) == 5
+
+
+def test_a_full_page_of_new_files_counts_as_the_limit(runs, github):  # noqa: F811
+    for number in range(100):
+        runs.add(hours=25 if number == 0 else 1, number=1, event="pull_request")
+    assert docs_check.count_checks(NOW, 10) == 0
+    runs.files.pop(0)
+    runs.add(number=1, event="pull_request")
+    with pytest.raises(docs_check.TooMany):
+        docs_check.count_checks(NOW, 10)
+
+
+def confirm(check):
+    (check.folder / "output").unlink(missing_ok=True)
+    assert docs_check.main(["confirm"]) == 0
+    return (check.folder / "output").read_text()
+
+
+@pytest.mark.parametrize(("before", "after", "state"), [(9, 0, "check"), (9, 5, "check"), (10, 0, "limit")])
+def test_of_checks_that_start_together_only_the_first_ten_go_on(check, runs, before, after, state):
+    for _ in range(before):
+        runs.add()
+    runs.add(number=OWN_RUN)
+    for number in range(after):
+        runs.add(number=50 + number)
+    assert confirm(check) == f"state={state}\n"
+
+
+def test_a_rerun_counts_newer_checks_of_others_too(repo, check, runs):
+    repo.commit({CODE: "x\n"})
+    runs.add(number=OWN_RUN, attempt=2)
+    for _ in range(9):
+        runs.add()
+    assert check.prepare() == "limit"
+
+
+@pytest.mark.parametrize("name", ["actions_artifacts", "actions_workflows_pr-review.yml_runs_pull_request_target", "actions_runs_1"])
+@pytest.mark.parametrize("answer", [None, b"oops", {}, {"artifacts": [{}], "workflow_runs": [{}]}, {"artifacts": 1, "workflow_runs": 1}])
 def test_a_failed_count_starts_nothing_and_is_red(repo, check, runs, github, name, answer):  # noqa: F811
-    runs.add(asked())
+    runs.add(listed=False)
     (github.folder / name).unlink()
     if answer is not None:
         github.answer(name, answer)
     repo.commit({CODE: "x\n"})
     assert check.prepare() == "count_failed" and not check.data.exists()
+    assert confirm(check) == "state=count_failed\n"
     assert check.post(state="count_failed") == (1, POSTED) and "couldn't be counted" in check.comment
 
 
@@ -564,6 +610,15 @@ def test_only_our_own_comment_is_changed(repo, check):
     assert check.post(item()) == (1, POSTED)
 
 
+def test_our_comment_is_found_on_a_later_page_and_the_search_stops_there(monkeypatch):
+    asked = []
+    ours = {"id": 7, "user": {"id": docs_check.GITHUB_ACTIONS}, "body": "<!-- docs-check -->"}
+    pages = [[{"id": 1, "user": None, "body": "x"}] * 100, [ours] * 100, [ours] * 100]
+    monkeypatch.setattr(docs_check, "read", lambda path, page, per_page: asked.append(page) or json.dumps(pages[page - 1]))
+    monkeypatch.setenv("GITHUB_REPOSITORY", "owner/repo")
+    assert docs_check.find_comment(NUMBER) == 7 and asked == [1, 2]
+
+
 def test_an_older_version_is_never_posted(check):
     assert check.post(item(), newest="b" * 40) == (1, []) and "newer commit" in check.printed
 
@@ -671,7 +726,7 @@ def test_the_steps_run_as_the_workflow_starts_them(github, runs, tmp_path):  # n
     assert done.returncode == 0 and (tmp_path / "output").read_text() == "state=nothing\n", done.stdout + done.stderr
     (tmp_path / "scripts").unlink()
     github.answer(f"pulls_{NUMBER}", {"head": {"sha": head}})
-    github.answer(f"issues_{NUMBER}_comments", [[]])
+    github.answer(f"issues_{NUMBER}_comments", [])
     github.answer(f"POST_issues_{NUMBER}_comments", {"id": 40})
     done = start_step(script("docs", "Check the answer"), Here, tmp_path, STATE="")
     assert done.returncode == 1 and "didn't finish" in (tmp_path / "summary").read_text(), done.stdout + done.stderr

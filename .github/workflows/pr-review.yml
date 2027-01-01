@@ -393,7 +393,7 @@ jobs:
       actions: read
       contents: read
     outputs:
-      state: ${{ steps.docs.outputs.state }}
+      state: ${{ steps.confirm.outputs.state || steps.docs.outputs.state }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -417,11 +417,17 @@ jobs:
           path: ${{ runner.temp }}/docs-task
           if-no-files-found: error
           overwrite: true
-          retention-days: 1
+          retention-days: 2
+      - name: Count again, now that this check is recorded
+        id: confirm
+        if: steps.docs.outputs.state == 'check'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/bots/docs_check.py confirm
 
   docs_ask:
     needs: docs_prepare
-    if: "!cancelled() && needs.docs_prepare.outputs.state == 'check'"
+    if: "!cancelled() && needs.docs_prepare.result == 'success' && needs.docs_prepare.outputs.state == 'check'"
     runs-on: ubuntu-latest
     timeout-minutes: 20
     environment: claude-token

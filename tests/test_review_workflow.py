@@ -33,7 +33,7 @@ CONDITIONS = {
     "approval": "!cancelled() && needs.comment.result == 'success' && needs.comment.outputs.waiting == 'true'",
     "report": "always() && !github.event.pull_request.draft",
     "docs_prepare": CLAUDE_IF.format("").replace(" && needs.prepare.outputs.fits == 'true'", ""),
-    "docs_ask": "!cancelled() && needs.docs_prepare.outputs.state == 'check'",
+    "docs_ask": "!cancelled() && needs.docs_prepare.result == 'success' && needs.docs_prepare.outputs.state == 'check'",
     "docs": "!cancelled() && needs.docs_prepare.result != 'skipped'",
 }
 
@@ -117,7 +117,7 @@ def test_the_result_is_always_posted_and_fails_closed():
 
 
 def test_every_output_that_is_read_is_set():
-    printed = {"claude": {"sign_in_failed"}, "gate": {"state", "reason", "waiting"}, "docs": {"state"}}
+    printed = {"claude": {"sign_in_failed"}, "gate": {"state", "reason", "waiting"}, "docs": {"state"}, "confirm": {"state"}}
     for name, job in JOBS.items():
         for used, output in re.findall(r"needs\.(\w+)\.outputs\.(\w+)", json.dumps(job)):
             assert output in JOBS[used]["outputs"], (name, used, output)
@@ -125,7 +125,10 @@ def test_every_output_that_is_read_is_set():
             (step,) = [step for step in steps(name) if step.get("id") == step_id]
             assert output in printed.get(step_id, ()) or f"{output}=" in step["run"], (name, output)
         for output, value in job.get("outputs", {}).items():
-            assert re.fullmatch(rf"\$\{{\{{ steps\.\w+\.outputs\.{output} \}}\}}", value), (name, output)
+            assert re.fullmatch(rf"\$\{{\{{ steps\.\w+\.outputs\.{output}( \|\| steps\.\w+\.outputs\.{output})? \}}\}}", value), (
+                name,
+                output,
+            )
 
 
 @pytest.mark.parametrize("job", ["comment", "report"])
@@ -355,12 +358,18 @@ def test_the_pull_requests_files_are_only_fetched_and_only_our_scripts_run():
     for job, commands in runs.items():
         assert commands[0] == 'git fetch --quiet --no-tags --no-recurse-submodules origin "$HEAD_SHA"', job
         assert "git " not in " ".join(commands[1:]) and "env" not in steps(job)[1]
-        (script,) = [found for command in commands for found in re.findall(r"python3 (\S+ ?\w*)", command)]
-        assert script == {"docs_prepare": "scripts/bots/docs_check.py prepare", "docs": "scripts/bots/docs_check.py post"}.get(
-            job, "scripts/bots/ask.py "
-        )
+        ours = "scripts/bots/docs_check.py"
+        expected = {"docs_prepare": [f"{ours} prepare", f"{ours} confirm"], "docs_ask": ["scripts/bots/ask.py "], "docs": [f"{ours} post"]}
+        assert [found for command in commands for found in re.findall(r"python3 (\S+ ?\w*)", command)] == expected[job]
     assert JOBS["docs_prepare"]["permissions"] == {"actions": "read", "contents": "read"}
     assert JOBS["docs"]["permissions"] == {"contents": "read", "pull-requests": "write"}
+
+
+def test_a_check_is_recorded_under_the_counted_name_and_counted_again_before_claude_starts():
+    *_, upload, again = steps("docs_prepare")
+    assert upload["with"]["name"] == "docs-task" and 'STARTED = "docs-task"\n' in (ROOT / "scripts/bots/docs_check.py").read_text()
+    assert again["id"] == "confirm" and upload["if"] == again["if"] == "steps.docs.outputs.state == 'check'"
+    assert JOBS["docs_prepare"]["outputs"]["state"] == "${{ steps.confirm.outputs.state || steps.docs.outputs.state }}"
 
 
 def test_claude_has_time_to_reach_its_own_limit_for_the_documents():
@@ -371,7 +380,7 @@ def test_claude_has_time_to_reach_its_own_limit_for_the_documents():
 def test_the_answer_of_an_earlier_try_is_replaced():
     for job in ("docs_prepare", "docs_ask"):
         (upload,) = uses(job, "actions/upload-artifact")
-        assert upload["with"]["overwrite"] is True and upload["with"]["retention-days"] == 1
+        assert upload["with"]["overwrite"] is True and upload["with"]["retention-days"] == (2 if job == "docs_prepare" else 1)
         assert not upload["with"]["name"].startswith("result-")
 
 

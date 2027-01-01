@@ -5,12 +5,12 @@ import re
 import sys
 import traceback
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from pathlib import Path
 
 from ask import REASONS, check_shape, read_schema, read_settings
 from findings import MAX_COMMENT, escape, leaks, link, plain, read_output
-from github_api import Unavailable, load_json, read, read_list, write
+from github_api import Unavailable, load_json, read, write
 from inputs import COMMIT, IMAGE_OR_FONT, MAX_DIFF_BYTES, as_text, changed_files, git, inside
 from issues import LINE_BREAK, clean
 from limits import WINDOW, read_time
@@ -21,8 +21,10 @@ from triage import count_lines, read_paths
 ROOT = Path(__file__).resolve().parents[2]
 TASK = "docs"
 MARKER = "<!-- docs-check -->"
-PREPARE_JOB, ASK_JOB = "docs_prepare", "docs_ask"
-LOOK_BACK = timedelta(hours=48)
+STARTED = "docs-task"
+REVIEW = ("pull_request_target", ".github/workflows/pr-review.yml")
+PAGE = 100
+MOST_LOOKUPS = 10
 NOT_COVERED = ("tests", "scripts/review")
 LOCK_FILE = re.compile(r"(?:.*/)?(?:[^/]*\.lock|package-lock\.json)", re.DOTALL)
 DOCUMENTS = re.compile(r"[^/]+\.md|docs/(?:agents/)?[^/]+\.md|skills/[^/]+/SKILL\.md|voice_kit/README\.md")
@@ -58,7 +60,7 @@ NOTHING = (
     "so Claude wasn't asked."
 )
 LIMIT = (
-    "## The documents weren't checked\n\nAt most {most} checks start in 24 hours, and that many have. That isn't the fault of this "
+    "## The documents weren't checked\n\nAt most {most} checks start in 24 hours. That many have, or there is too much to count. That isn't the fault of this "
     "pull request, so the check isn't red. Compare the documents with the change yourself, or run the job `docs_prepare` again later."
 )
 FAILED = "## The documents weren't checked\n\n{why} [See the run]({run}). To try again, run the job `docs_prepare` again."
@@ -73,6 +75,10 @@ GROUPS = (
 
 
 class Outdated(Exception):
+    pass
+
+
+class TooMany(Exception):
     pass
 
 
@@ -122,25 +128,61 @@ def build_files(start, head):
     }
 
 
-def count_in(run, now):
-    jobs = read_list(f"repos/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{run['id']}/jobs", "jobs", filter="all")
-    asks = [job for job in jobs if job["name"] == ASK_JOB]
-    if run["id"] == int(os.environ["GITHUB_RUN_ID"]):
-        asks = [job for job in asks if job["conclusion"] is not None]
-    elif not asks and run["status"] != "completed":
-        return int(any(job["name"] == PREPARE_JOB and job["conclusion"] in (None, "success") for job in jobs))
-    begun = {job["started_at"] for job in asks if job["conclusion"] != "skipped"}
-    return sum(time is None or read_time(time) >= now - WINDOW for time in begun)
-
-
-def count_checks(now):
-    path = f"repos/{os.environ['GITHUB_REPOSITORY']}/actions/workflows/pr-review.yml/runs"
-    since = (now - LOOK_BACK).strftime("%Y-%m-%dT%H:%M:%SZ")
+def read_page(path, key=None, **query):
     try:
-        runs = read_list(path, "workflow_runs", event="pull_request_target", created=f">={since}")
-        return sum(count_in(run, now) for run in runs if run["conclusion"] != "skipped" and read_time(run["updated_at"]) >= now - WINDOW)
+        found = load_json(read(f"repos/{os.environ['GITHUB_REPOSITORY']}/{path}", per_page=PAGE, **query))
+        found = found[key] if key else found
     except (KeyError, TypeError, ValueError):
         raise Unavailable from None
+    if type(found) is not list:
+        raise Unavailable
+    return found
+
+
+def read_run(number):
+    return load_json(read(f"repos/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{number}"))
+
+
+def count_checks(now, most, only_earlier=False):
+    own, count, lookups = int(os.environ["GITHUB_RUN_ID"]), 0, 0
+    try:
+        started = read_page("actions/artifacts", "artifacts", name=STARTED)
+        recent = [item for item in started if read_time(item["created_at"]) >= now - WINDOW]
+        if len(recent) >= PAGE:
+            raise TooMany
+        if not recent:
+            return 0
+        runs = {run["id"]: run for run in read_page("actions/workflows/pr-review.yml/runs", "workflow_runs", event=REVIEW[0])}
+        mine = [item["id"] for item in recent if item["workflow_run"]["id"] == own]
+        if only_earlier and mine:
+            recent = [item for item in recent if item["id"] <= max(mine)]
+        for item in recent:
+            number = item["workflow_run"]["id"]
+            if number not in runs:
+                lookups += 1
+                if lookups > MOST_LOOKUPS:
+                    raise TooMany
+                runs[number] = read_run(number)
+            if (runs[number]["event"], runs[number]["path"]) == REVIEW:
+                count += runs[number]["run_attempt"] - (number == own)
+            if count >= most:
+                break
+    except (KeyError, TypeError, ValueError):
+        raise Unavailable from None
+    return count
+
+
+def count_state(now, only_earlier=False):
+    most = read_settings()["limits"]["docs_checks_per_day"]
+    try:
+        count = count_checks(now, most, only_earlier)
+    except TooMany:
+        print("There is too much to count, so this check counts as over the limit")
+        return "limit"
+    except Unavailable:
+        return "count_failed"
+    print(f"At least {count} of {most} checks in the last 24 hours, without this one")
+    return "limit" if count >= most else "check"
 
 
 def choose_state(start, head, fits, now):
@@ -152,13 +194,8 @@ def choose_state(start, head, fits, now):
         return "too_large", None
     if files is None:
         return "nothing", None
-    try:
-        count = count_checks(now)
-    except Unavailable:
-        return "count_failed", None
-    most = read_settings()["limits"]["docs_checks_per_day"]
-    print(f"{count} of {most} checks in the last 24 hours, without this one")
-    return ("limit", None) if count >= most else ("check", files)
+    state = count_state(now)
+    return state, files if state == "check" else None
 
 
 def write_files(folder, files):
@@ -171,6 +208,14 @@ def prepare(args):
     state, files = choose_state(args.start, args.head, args.fits == "true", datetime.now(UTC))
     if files:
         write_files(args.out, files)
+    return hand_over(state)
+
+
+def confirm(args):
+    return hand_over(count_state(datetime.now(UTC), only_earlier=True))
+
+
+def hand_over(state):
     print(f"Result: {state}")
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as file:
         file.write(f"state={state}\n")
@@ -302,14 +347,19 @@ def build_result(state, folder, place, run):
 
 
 def find_comment(number):
+    page = 0
     try:
-        for comment in read_list(f"{issue_path(number)}/comments"):
-            by_us = comment["user"] is not None and comment["user"]["id"] == GITHUB_ACTIONS
-            if by_us and comment["body"].startswith(MARKER):
-                return comment["id"]
+        while True:
+            page += 1
+            comments = read_page(f"issues/{number}/comments", page=page)
+            for comment in comments:
+                by_us = comment["user"] is not None and comment["user"]["id"] == GITHUB_ACTIONS
+                if by_us and comment["body"].startswith(MARKER):
+                    return comment["id"]
+            if len(comments) < PAGE:
+                return None
     except (AttributeError, KeyError, TypeError):
         raise Unavailable from None
-    return None
 
 
 def is_newest(number, head):
@@ -368,6 +418,8 @@ def main(argv=None):
     last.add_argument("--number", required=True, type=int, help="the pull request")
     last.add_argument("--answer", required=True, type=Path, help="the folder with answer.json or failure.json")
     last.set_defaults(run=post)
+    again = tasks.add_parser("confirm", help="count again once this check is recorded, in case others started at the same moment")
+    again.set_defaults(run=confirm)
     for task in (first, last):
         task.add_argument("--head", required=True, type=full_commit, help="the newest commit of the pull request")
     args = parser.parse_args(argv)
