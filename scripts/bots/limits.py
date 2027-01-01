@@ -73,7 +73,7 @@ class History:
             return None
         for created in sorted(run.created for run in runs):
             free = (created + WINDOW + timedelta(minutes=1)).replace(second=0)
-            if not self.why_none_free(cause, [run for run in runs if run.created > free - WINDOW]):
+            if not self.why_none_free(cause, [run for run in runs if run.created >= free - WINDOW]):
                 return free
         return None
 

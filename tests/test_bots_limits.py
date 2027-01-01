@@ -237,9 +237,11 @@ def test_a_held_back_command_isnt_a_claude_run(github):
     assert not read().claude_runs()
 
 
-def test_the_next_free_time_comes_from_the_runs_of_the_same_limit():
-    others = [limits.Run(n, NOW - timedelta(hours=20 - n), True, step=a_step()) for n in range(11)]
-    commands = [limits.Run(100 + n, NOW - timedelta(minutes=600 - n), True, step=a_step(cause="command")) for n in range(32)]
+@pytest.mark.parametrize("second", [0, 1, 59])
+def test_the_next_free_time_comes_from_the_runs_of_the_same_limit(second):
+    now = NOW.replace(second=second)
+    others = [limits.Run(n, now - timedelta(hours=20 - n), True, step=a_step()) for n in range(11)]
+    commands = [limits.Run(100 + n, now - timedelta(minutes=600 - n), True, step=a_step(cause="command")) for n in range(32)]
     history = limits.History(NOW, [*commands, *others])
 
     def after(run):
