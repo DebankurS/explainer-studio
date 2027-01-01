@@ -23,12 +23,12 @@ CELLS = {"td", "th"}
 STRUCK = {"del", "s", "strike"}
 VOID = {"br", "col", "hr", "img", "input", "source", "wbr"}
 INLINE = set(
-    "a abbr b bdi bdo big caption cite code dfn em figcaption figure g-emoji i ins kbd mark picture q rp rt ruby samp small span strong sub "
+    "a abbr b bdi bdo big caption cite code dfn em figcaption figure g-emoji i ins kbd mark picture q rt ruby samp small span strong sub "
     "sup tbody tfoot thead tt var markdown-accessiblity-table themed-picture".split()
 )
 KNOWN = {*INLINE, *VOID, *STRUCK, *BLOCKS, *CELLS, *HEADINGS}
 LEFT_OUT = "[embedded content]"
-EMBEDDED = {"math-renderer": "[formula]", "video": "[video]", "svg": ""}
+EMBEDDED = {"math-renderer": "[formula]", "video": "[video]", "svg": "", "rp": ""}
 DRAWN = {"mermaid": "[diagram]", "geojson": "[map]", "topojson": "[map]", "stl": "[3D model]"}
 LINE_BREAK = re.compile("[\u2028\u2029]")
 HIDDEN = {"Cc", "Cf", "Cs", "Co", "Cn"}

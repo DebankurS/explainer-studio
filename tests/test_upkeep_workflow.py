@@ -30,7 +30,8 @@ OURS = (
     f"(github.event_name == 'issue_comment' && {COMMAND}) || (github.event_name == 'issues' && {ISSUE})"
 )
 RIGHTS = {"pick": {"actions": "read", "contents": "read", "issues": "read", "pull-requests": "read"}, "report": {}}
-RIGHTS["claim"] = RIGHTS["post"] = {"contents": "read", "issues": "write", "pull-requests": "write"}
+RIGHTS["claim"] = {"contents": "read", "issues": "write", "pull-requests": "write"}
+RIGHTS["post"] = {"contents": "read", "issues": "write"}
 RIGHTS["ask"] = {"contents": "read"}
 WRITERS = {"claim", "post"}
 REVIEW = yaml.safe_load((ROOT / ".github/workflows/pr-review.yml").read_text())
