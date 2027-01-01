@@ -8,7 +8,7 @@ For the maintainer: what the bots do, how to start them, and how to stop them.
 
 A run starts when someone else opens an issue, when you write a `/bot` command, every three hours, or by hand. It chooses one step and stops. Runs wait for each other, so two never work at the same time.
 
-- **`pick`** runs `scripts/bots/pick.py`. It reads GitHub, chooses the step, and writes the run's summary: the step and the reason, the number of Claude runs, and everything it passed over with the reason. New issues that already have comments aren't listed while automatic triage can't start, because their comments aren't read then. It can't write to GitHub.
+- **`pick`** runs `scripts/bots/pick.py`. It reads GitHub, chooses the step, and writes the run's summary: the step and the reason, how many Claude runs count towards each daily limit, and everything it passed over with the reason. New issues that already have comments aren't listed while automatic triage can't start, because their comments aren't read then. It can't write to GitHub.
 - **`claim`** runs `scripts/bots/claim.py`. It does `/bot stop` and records the step in the status comment, or in the issue about a failed check, which it opens if there is none. It also opens the docs issue, keeps it up to date and writes its weekly reminder. It can write to issues and pull requests, but gets only the chosen step. The only text that it reads there is the hidden marker of the bots, the title of their own issues, and the text of the docs issue. A dry run skips it. Right before it records a start, it looks for the label `no-bots` again, and doesn't start automatic triage if the issue has a status comment by now. Only its output `started` lets later jobs of the run go on, except in a dry run.
 - **`ask`** runs `scripts/bots/ask.py`, which asks Claude. It has the Claude token and can't write to GitHub. Claude can only read files: the repo at the recorded commit, and the data that `pick` saved.
 - **`post`** runs `scripts/bots/post.py`. It checks Claude's answer again and writes the report into the status comment, with a label, or into the issue about the failed check, or adds the lines it found to the docs issue. It can write to issues, but not to pull requests, and has no secret. In a dry run it writes only the run's summary. If Claude failed, it writes the reason, and the run is red.
@@ -41,11 +41,11 @@ Write one at the very start of a comment on an issue or a pull request. Only you
 
 `/bot fix` isn't available yet. The summary names it and does nothing. A command older than 24 hours is ignored, so switching a bot on doesn't start old ones.
 
-**`/bot stop`** works whenever `UPKEEP` is `on`, also at the daily limit, during a pause, and when the count fails. While an issue or pull request has the label, your other commands there are passed over too. To let the bots work there again, remove the label. A command from the last 24 hours that was passed over because of it then runs.
+**`/bot stop`** works whenever `UPKEEP` is `on`, also at a daily limit, during a pause, and when the count fails. While an issue or pull request has the label, your other commands there are passed over too. To let the bots work there again, remove the label. A command from the last 24 hours that was passed over because of it then runs.
 
 **Each command gets one attempt.** If the run fails, look at the issue or pull request, then write the command again.
 
-**At the daily limit,** or if the count of Claude runs fails, the status comment says that the command was held back and when it can work again. That counts as an answer, so write the command again later.
+**At the daily limit for commands,** or if the count of Claude runs fails, the status comment says that the command was held back and when it can work again. That counts as an answer, so write the command again later.
 
 **The exception is `/bot stop`.** If a run fails before the status comment answers it, a later run tries again, at most 3 times in 24 hours for the same command. After that the summary asks you to add the label by hand. If the status comment says that it didn't work, that is an answer, so it isn't tried again.
 
@@ -219,19 +219,21 @@ They are in `scripts/bots/settings.json`, so changing one is a reviewed change.
 
 | In 24 hours | At most |
 |---|---|
-| Claude runs of all bots | 10 |
+| Claude runs that no command started | 10 |
 | of those: automatic triage | 3 |
-| of those: new fixes | 3 |
 | of those: kept free for the daily check of the documents until it has run | 1 |
+| Claude runs started by your commands | 30 |
+| New fixes | 3 |
 | Runs started by new issues that look for work | 10 |
 
-- **What counts:** a run whose job `ask` started or may still start, so also one that failed, was cancelled, or was a dry run. It counts for 24 hours from the time `ask` started, also if the run waited up to 6 hours before. A run that still waits in the queue doesn't count yet: it counts the others when its turn comes. If GitHub lists a run as waiting that is older than the current one, its jobs are read first, because the list may be out of date.
+- **Your `/bot` commands have a limit of their own,** so they still work when the other 10 runs are used up, and use up none of them. A task that you start by hand counts towards the 10. If it isn't known whether a command started a run, the run counts towards both limits.
+- **What counts:** a run whose job `ask` started or may still start, so also one that failed, was cancelled, or was a dry run. It counts for 24 hours from the time `ask` started, also if the run waited up to 19 hours before. A run that still waits in the queue doesn't count yet: it counts the others when its turn comes. If GitHub lists a run as waiting that is older than the current one, its jobs are read first, because the list may be out of date.
 - **One triage** may use at most $0.50 at list prices, 30 turns and 10 minutes.
 - **One report on a failed check** may use at most $1.00 at list prices, 40 turns and 15 minutes.
 - **One check of the documents** may use at most $1.00 at list prices, 40 turns and 15 minutes.
-- **The run that is kept free** counts only while `UPKEEP_DOCS` is `on`. The other bots, and your commands, then get at most 9 runs until the check has run in the last 24 hours.
-- **If the count fails,** because an answer from GitHub is missing, unreadable or cut off, the limit counts as reached. The run is red if it then has nothing else to do.
-- **Pauses:** After 3 failed Claude runs of one bot in 24 hours, that bot pauses. If Claude couldn't sign in or the plan was used up, all bots pause for 24 hours. A Claude run that you cancel counts as a failed one. A pause holds back only what starts by itself. Your commands, a check of the documents that you start by hand, and a task that you start by hand for one issue still work, within the daily limit.
+- **The run that is kept free** counts only while `UPKEEP_DOCS` is `on`. The other bots, and tasks that you start by hand, then get at most 9 of the 10 runs until the check has run in the last 24 hours. Your commands don't need it, because they have a limit of their own.
+- **If the count fails,** because an answer from GitHub is missing, unreadable or cut off, both limits count as reached. The run is red if it then has nothing else to do.
+- **Pauses:** After 3 failed Claude runs of one bot in 24 hours, that bot pauses. If Claude couldn't sign in or the plan was used up, all bots pause for 24 hours. A Claude run that you cancel counts as a failed one. A pause holds back only what starts by itself. Your commands, a check of the documents that you start by hand, and a task that you start by hand for one issue still work, within their daily limits.
 
 ## Weekly checks
 
@@ -268,7 +270,7 @@ Two jobs save what they found as an artifact for 7 days: `packages.json` has the
 
 - A contributor's own workflow can use the same concurrency group, and so cancel a run. The next run that no new issue started finds the commands that no run had chosen yet, and a `/bot stop` without an answer. Write any other command again.
 - Up to 100 runs can wait. GitHub cancels any more, and the next run that no new issue started finds those commands too.
-- **Many issues at once** can't start more Claude runs than the limits allow, but they can hold up your commands. A command waits behind the runs that are already in the queue, which can take an hour or more. They can also use up the 1,000 requests an hour that GitHub allows all workflows of this repo together. To count the Claude runs, each scheduled run and each command needs about one request for every issue opened by others in the last 30 hours, so roughly 250 issues are enough if three such runs fall into one hour. Until the hour is over, no Claude run starts, `/bot stop` doesn't work, and the review of pull requests can fail too. To end it, set `UPKEEP_TRIAGE` to `off`, so that new issues start nothing, cancel the waiting runs, and limit who can open issues under "Interaction limits" in the repo's settings.
+- **Many issues at once** can't start more Claude runs than the limits allow, but they can hold up your commands. A command waits behind the runs that are already in the queue, which can take an hour or more. They can also use up the 1,000 requests an hour that GitHub allows all workflows of this repo together. To count the Claude runs, each scheduled run and each command needs about one request for every issue opened by others in the last 43 hours, so roughly 250 issues are enough if three such runs fall into one hour. Until the hour is over, no Claude run starts, `/bot stop` doesn't work, and the review of pull requests can fail too. To end it, set `UPKEEP_TRIAGE` to `off`, so that new issues start nothing, cancel the waiting runs, and limit who can open issues under "Interaction limits" in the repo's settings.
 - **Finding new issues** costs more the longer old ones stay open. To see which issues by others have a status comment already, a run lists the comments of the whole repo, pull requests included, that were written or changed since the oldest of these issues was opened. That is one request for every 100 comments. It counts only open issues from `triage_from` on that have comments, so closing old ones makes it cheaper. A run does this only while automatic triage can start. Before it chooses an issue that has comments, it also reads that issue's own comments.
 - **If that list can't be read completely,** no issue that has comments is triaged automatically in that run, so none gets a second report. They stay open and the next run tries again, so none is forgotten. The summary names them, and the run is red if it has nothing else to do. New issues without comments are still triaged.
 - **Cancelled runs can pause a bot.** GitHub may list `ask` as cancelled although Claude never started. Such a run counts as a failed Claude run, and three of them of one bot in 24 hours pause that bot. A contributor's workflow in the same concurrency group could cause that. Your commands still work.

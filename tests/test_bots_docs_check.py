@@ -717,27 +717,41 @@ def ran(site, count, task="checks", hours=2):  # noqa: F811
 
 def test_the_last_free_run_is_kept_for_the_check(repo, site, start, evening, monkeypatch):  # noqa: F811
     monkeypatch.setattr(pick, "read_commit", lambda: repo.head)
-    site.github.answer("issues_comments", [[comment(6, "/bot triage")]])
+    by_hand = {"task": "triage", "number": "12"}
     ran(site, 8)
-    assert start("schedule", **ON)["step"]["task"] == "triage"
+    assert start(**by_hand, **ON)["step"]["task"] == "triage"
     ran(site, 1, hours=5)
-    done = start("schedule", **ON)
-    assert done["step"]["task"] == "held-back" and pick.PASSED["kept_for_docs"] in done["summary"]
-    free = datetime.fromisoformat(done["step"]["retry_at"])
-    assert timedelta(0) < free - (NOW + timedelta(hours=19)) <= timedelta(minutes=1)
-    said = claim.say_when(done["step"]["retry_at"])
-    assert "couldn't count" not in said and f"at {free:%H:%M} UTC" in said
-    assert start("schedule", **DRY)["step"]["task"] == "triage"
-    site.github.answer("issues_comments", [[]])
+    done = start(**by_hand, **ON)
+    assert done["step"] is None and pick.PASSED["kept_for_docs"] in done["summary"]
+    assert "without those by command:** 9 of 10, and one of the rest is kept" in done["summary"]
+    assert start(**by_hand, **ON | {"UPKEEP_DOCS": "dry-run"})["step"]["task"] == "triage"
     repo.commit({PACE: "x\n"})
     assert start("schedule", **ON)["step"]["task"] == "docs"
 
 
 def test_once_the_check_has_run_the_others_get_every_run_that_is_left(repo, site, start, monkeypatch):  # noqa: F811
-    site.github.answer("issues_comments", [[comment(6, "/bot triage")]])
     ran(site, 8)
     ran(site, 1, task="docs", hours=1)
-    assert start("schedule", **ON)["step"]["task"] == "triage"
+    assert start(task="triage", number="12", **ON)["step"]["task"] == "triage"
+
+
+def test_commands_neither_wait_for_the_kept_run_nor_use_it_up(repo, site, start, evening, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(pick, "read_commit", lambda: repo.head)
+    site.github.answer("issues_comments", [[comment(6, "/bot triage")]])
+    ran(site, 9)
+    assert start("schedule", **ON)["step"]["cause"] == "command"
+    for number in range(29):
+        site.github.run(step=a_step(cause="command", state=f"command-{number + 100}", item=70), hours=3)
+    done = start("schedule", **ON)
+    assert done["step"]["cause"] == "command" and done["step"]["task"] == "triage"
+    site.github.run(step=a_step(cause="command", state="command-200", item=70), hours=3)
+    done = start("schedule", **ON)
+    assert done["step"]["task"] == "held-back" and pick.PASSED["command_limit"] in done["summary"]
+    free = datetime.fromisoformat(done["step"]["retry_at"])
+    assert timedelta(0) < free - (NOW + timedelta(hours=21)) <= timedelta(minutes=1)
+    site.github.answer("issues_comments", [[]])
+    repo.commit({PACE: "x\n"})
+    assert start("schedule", **ON)["step"]["task"] == "docs"
 
 
 def spread(*runs):
@@ -746,7 +760,7 @@ def spread(*runs):
 
 
 def free_in(history):
-    free = history.next_free()
+    free = history.next_free("automatic")
     return free and round((free - NOW).total_seconds() / 3600)
 
 
@@ -759,7 +773,11 @@ def test_when_the_next_run_is_free_with_one_kept():
     assert free_in(spread(*others, (10, "checks"))) == 15
     history = spread(*others)
     history.docs_on = False
-    assert history.next_free() is None and spread(*others).hold(a_step(bot="docs", task="docs")) is None
+    assert (
+        history.next_free("manual") is None
+        and spread(*others).next_free("command") is None
+        and spread(*others).hold(a_step(bot="docs", task="docs")) is None
+    )
 
 
 def test_a_run_that_cant_be_read_isnt_taken_for_the_check():

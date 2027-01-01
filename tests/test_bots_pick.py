@@ -215,6 +215,7 @@ def test_a_newer_command_doesnt_swallow_one_that_couldnt_be_read(start, github, 
 
 def at_the_limit(github):  # noqa: F811
     fill_up(github)
+    fill_up(github, 30, "command")
 
 
 def in_a_pause(github):  # noqa: F811
@@ -278,9 +279,38 @@ def test_an_unavailable_fix_doesnt_hold_up_other_work(start, github, monkeypatch
     assert done["step"]["item"] == 5 and "`/bot fix`" in done["summary"] and pick.PASSED["not_available"] in done["summary"]
 
 
-def fill_up(github):  # noqa: F811
-    for number in range(10):
-        github.run(step=a_step(bot="docs", task="docs", cause="manual", state=f"x-{number}"))
+def fill_up(github, runs=10, cause="manual"):  # noqa: F811
+    for number in range(runs):
+        github.run(step=a_step(bot="docs", task="docs", cause=cause, state=f"x-{number}"))
+
+
+def test_a_command_works_when_the_other_runs_are_used_up(start, github):  # noqa: F811
+    fill_up(github)
+    github.answer("issues_comments", [[comment(1, "/bot triage")]])
+    done = start("issue_comment", **ON)
+    assert done["step"]["task"] == "triage" and done["step"]["cause"] == "command" and done["step"]["claude"] is True
+    assert "- **Claude runs in the last 24 hours, without those by command:** 10 of 10\n" in done["summary"]
+    assert "- **Claude runs by command in the last 24 hours:** 0 of 30\n" in done["summary"]
+    assert "In both counts" not in done["summary"]
+
+
+def test_other_steps_work_when_the_commands_are_used_up(start, github, offer):  # noqa: F811
+    fill_up(github, 30, "command")
+    offer(candidate(cause="command", state="command-9", command={"id": 9, "time": when(1)}))
+    done = start("schedule", **ON)
+    assert done["step"]["task"] == "held-back" and pick.PASSED["command_limit"] in done["summary"]
+    offer(candidate())
+    done = start("schedule", **ON)
+    assert done["step"]["task"] == "triage" and "0 of 10" in done["summary"] and "30 of 30" in done["summary"]
+
+
+def test_a_run_that_counts_towards_both_limits_is_explained(start, github, offer):  # noqa: F811
+    github.run("missing", status="in_progress", jobs=[])
+    fill_up(github, 2, "command")
+    offer(candidate())
+    done = start("schedule", **ON)
+    assert "1 of 10" in done["summary"] and "3 of 30" in done["summary"]
+    assert "- **In both counts:** 1, because it isn't known whether a command started it\n" in done["summary"]
 
 
 @pytest.mark.parametrize(
@@ -318,6 +348,7 @@ def test_an_unreadable_file_is_named(start, github, offer):  # noqa: F811
         done["step"]["item"] == 5
         and f"`step.json` of run {number}, {pick.UNREADABLE['step.json']}" in done["summary"]
         and "1 of 10" in done["summary"]
+        and "1 of 30" in done["summary"]
     )
 
 
@@ -325,7 +356,8 @@ def test_a_failed_count_is_red_and_starts_nothing(start, github, offer):  # noqa
     (github.folder / "actions_workflows_upkeep.yml_runs_schedule").unlink()
     offer(candidate())
     done = start("schedule", **ON)
-    assert done["code"] == 1 and done["step"] is None and "the count failed" in done["summary"] and "0 of 10" not in done["summary"]
+    assert done["code"] == 1 and done["step"] is None and "the count failed" in done["summary"]
+    assert "the limits of 10, and of 30 by command, count as reached" in done["summary"] and "0 of " not in done["summary"]
     assert "SECRET-ERROR" not in done["log"]
 
 

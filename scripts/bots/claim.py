@@ -59,7 +59,7 @@ NOT_REMINDED = (
     "Look at the open lines of issue #{issue} now."
 )
 WENT_WELL = ("started", "not_started", "held_back", "left_alone", "has_status", "stopped")
-LIMIT_REACHED = "No Claude run is free for this now. The bots can start again on {day} at {time} UTC at the earliest."
+LIMIT_REACHED = "The Claude runs for commands are used up for now. They can start again on {day} at {time} UTC at the earliest."
 COUNT_FAILED = "The bots couldn't count their Claude runs of the last 24 hours, so none starts. Wait until a run can count them again."
 
 

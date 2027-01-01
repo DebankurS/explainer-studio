@@ -12,6 +12,7 @@
   "docs_from": "bc89f015dbf1bf2300708191c5c8963ec618d04f",
   "limits": {
     "claude_runs_per_day": 10,
+    "claude_runs_by_command_per_day": 30,
     "triage_of_others_issues_per_day": 3,
     "runs_started_by_new_issues_per_day": 10,
     "new_fixes_per_day": 3,

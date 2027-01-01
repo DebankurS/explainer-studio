@@ -9,7 +9,7 @@ from github_api import Unavailable, load_json, read, read_list
 from steps import check_step
 
 WINDOW = timedelta(hours=24)
-LONGEST_WAIT = timedelta(hours=6)
+LONGEST_WAIT = timedelta(hours=19)
 EVENTS = ("schedule", "workflow_dispatch", "issue_comment", "issues")
 MOST_LISTED = 1000
 MOST_BYTES = 1_000_000
@@ -49,24 +49,31 @@ class History:
     def claude_runs(self, **fields):
         return [run for run in self.runs if run.claude and (not fields or run.step is None or matches(run.step, fields))]
 
+    def runs_towards(self, cause):
+        by_command = cause == "command"
+        return [run for run in self.claude_runs() if run.step is None or (run.step["cause"] == "command") == by_command]
+
+    def daily_limit(self, cause):
+        return self.limits["claude_runs_by_command_per_day" if cause == "command" else "claude_runs_per_day"]
+
     def kept_runs(self, runs=None):
-        runs = self.claude_runs() if runs is None else runs
+        runs = self.runs_towards("automatic") if runs is None else runs
         done = any(run.step is not None and run.step["task"] == DOCS_CHECK for run in runs)
         return self.limits["runs_kept_for_docs_check"] if self.docs_on and not done else 0
 
-    def why_none_free(self, runs):
-        limit = self.limits["claude_runs_per_day"]
+    def why_none_free(self, cause, runs):
+        by_command, limit = cause == "command", self.daily_limit(cause)
         if len(runs) >= limit:
-            return "daily_limit"
-        return "kept_for_docs" if len(runs) >= limit - self.kept_runs(runs) else None
+            return "command_limit" if by_command else "daily_limit"
+        return "kept_for_docs" if not by_command and len(runs) >= limit - self.kept_runs(runs) else None
 
-    def next_free(self):
-        runs = self.claude_runs()
-        if self.failed or not self.why_none_free(runs):
+    def next_free(self, cause):
+        runs = self.runs_towards(cause)
+        if self.failed or not self.why_none_free(cause, runs):
             return None
         for created in sorted(run.created for run in runs):
             free = (created + WINDOW + timedelta(minutes=1)).replace(second=0)
-            if not self.why_none_free([run for run in runs if run.created > free - WINDOW]):
+            if not self.why_none_free(cause, [run for run in runs if run.created > free - WINDOW]):
                 return free
         return None
 
@@ -86,8 +93,8 @@ class History:
         if step["claude"]:
             if self.failed:
                 return "count_failed"
-            why = self.why_none_free(self.claude_runs())
-            if why == "daily_limit" or (why and step["task"] != DOCS_CHECK):
+            why = self.why_none_free(step["cause"], self.runs_towards(step["cause"]))
+            if why and (why != "kept_for_docs" or step["task"] != DOCS_CHECK):
                 return why
             for name, fields in BOT_LIMITS:
                 if matches(step, fields) and len(self.claude_runs(**fields)) >= self.limits[name]:
