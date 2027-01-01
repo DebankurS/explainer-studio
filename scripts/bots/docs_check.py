@@ -5,7 +5,7 @@ import re
 import sys
 import traceback
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from pathlib import Path
 
 from ask import REASONS, check_shape, read_schema, read_settings
@@ -23,8 +23,7 @@ TASK = "docs"
 MARKER = "<!-- docs-check -->"
 STARTED = "docs-task"
 PAGE = 100
-MOST_PAGES = 3
-LOOK_BACK = timedelta(hours=48)
+REVIEW = ("pull_request_target", ".github/workflows/pr-review.yml")
 MOST_LOOKUPS = 30
 NOT_COVERED = ("tests", "scripts/review")
 LOCK_FILE = re.compile(r"(?:.*/)?(?:[^/]*\.lock|package-lock\.json)", re.DOTALL)
@@ -63,6 +62,10 @@ NOTHING = (
 LIMIT = (
     "## The documents weren't checked\n\nAt most {most} checks start in 24 hours. That many have, or there is too much to count. That isn't the fault of this "
     "pull request, so the check isn't red. Compare the documents with the change yourself, or run the job `docs_prepare` again later."
+)
+UNREAD = (
+    "## The result isn't shown\n\nGitHub gave no usable answer about the pull request, so it isn't known whether the label `no-bots` is there. "
+    "To try again, run the job `docs` again."
 )
 LEFT_ALONE = (
     "## The documents weren't checked\n\nThe label `no-bots` keeps the bots away, so Claude wasn't asked or its answer isn't shown."
@@ -143,41 +146,42 @@ def read_started(now, path="actions/artifacts"):
     return [item for item in read_page(path, "artifacts", name=STARTED) if read_time(item["created_at"]) >= now - WINDOW]
 
 
-def list_runs(now):
-    runs = {}
-    for page in range(1, MOST_PAGES + 1):
-        found = read_page("actions/workflows/pr-review.yml/runs", "workflow_runs", event="pull_request_target", page=page)
-        runs |= {run["id"]: run for run in found}
-        if len(found) < PAGE or read_time(found[-1]["created_at"]) < now - LOOK_BACK:
-            return runs
-    raise TooMany
+def read_run(number):
+    return load_json(read(f"repos/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{number}"))
 
 
 def ask_each_run(now, runs):
-    active = [run for run in runs.values() if run["conclusion"] != "skipped" and read_time(run["updated_at"]) >= now - WINDOW]
+    if len(runs) >= PAGE and min(read_time(run["created_at"]) for run in runs) >= now - WINDOW:
+        raise TooMany
+    active = [run for run in runs if run["conclusion"] != "skipped" and read_time(run["updated_at"]) >= now - WINDOW]
     if len(active) > MOST_LOOKUPS:
         raise TooMany
     return [item for run in active for item in read_started(now, f"actions/runs/{run['id']}/artifacts")]
 
 
-def count_checks(now, only_earlier=False):
-    own, count = int(os.environ["GITHUB_RUN_ID"]), 0
+def count_checks(now, most, only_earlier=False):
+    own, count, lookups = int(os.environ["GITHUB_RUN_ID"]), 0, 0
     try:
         started = read_started(now)
         if not started:
             return 0
-        runs = list_runs(now)
+        newest = read_page("actions/workflows/pr-review.yml/runs", "workflow_runs", event=REVIEW[0])
         if len(started) >= PAGE:
-            started = ask_each_run(now, runs)
+            started = ask_each_run(now, newest)
         mine = [item["id"] for item in started if item["workflow_run"]["id"] == own]
-        for item in started:
-            run = item["workflow_run"]
-            if only_earlier and mine and item["id"] > max(mine):
-                continue
-            if run["id"] in runs:
-                count += runs[run["id"]]["run_attempt"] - (run["id"] == own)
-            elif run["head_repository_id"] == run["repository_id"]:
-                count += 1
+        if only_earlier and mine:
+            started = [item for item in started if item["id"] <= max(mine)]
+        runs = {run["id"]: run for run in newest}
+        for number in sorted({item["workflow_run"]["id"] for item in started}, key=lambda number: number not in runs):
+            if count >= most:
+                break
+            if number not in runs:
+                lookups += 1
+                if lookups > MOST_LOOKUPS:
+                    raise TooMany
+                runs[number] = read_run(number)
+            if (runs[number]["event"], runs[number]["path"]) == REVIEW:
+                count += runs[number]["run_attempt"] - (number == own)
     except (KeyError, TypeError, ValueError):
         raise Unavailable from None
     return count
@@ -186,13 +190,13 @@ def count_checks(now, only_earlier=False):
 def count_state(now, only_earlier=False):
     most = read_settings()["limits"]["docs_checks_per_day"]
     try:
-        count = count_checks(now, only_earlier)
+        count = count_checks(now, most, only_earlier)
     except TooMany:
         print("There is too much to count, so this check counts as over the limit")
         return "limit"
     except Unavailable:
         return "count_failed"
-    print(f"{count} of {most} checks in the last 24 hours, without this one")
+    print(f"At least {count} of {most} checks in the last 24 hours, without this one")
     return "limit" if count >= most else "check"
 
 
@@ -399,7 +403,12 @@ def show(text):
 def post(args):
     repo = os.environ["GITHUB_REPOSITORY"]
     run = f"https://github.com/{repo}/actions/runs/{os.environ['GITHUB_RUN_ID']}"
-    newest, left_alone = read_pull(args.number)
+    try:
+        newest, left_alone = read_pull(args.number)
+    except Unavailable:
+        show(f"{UNREAD}\n")
+        print("::error::GitHub gave no usable answer about the pull request, so the result isn't shown. The summary says more.")
+        return 1
     if left_alone or args.state == "no_bots":
         show(f"{LEFT_ALONE}\n")
         return 0
