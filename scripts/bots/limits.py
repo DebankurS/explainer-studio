@@ -50,7 +50,7 @@ class History:
 
     def tried(self, step):
         same = {name: step[name] for name in ("bot", "task", "item", "state")}
-        return any(run.step and run.step["mode"] == "on" and matches(run.step, same) for run in self.runs)
+        return sum(run.step is not None and run.step["mode"] == "on" and matches(run.step, same) for run in self.runs)
 
     def hold(self, step):
         automatic = step["cause"] == "automatic"
@@ -66,6 +66,8 @@ class History:
                 return paused
         elif automatic and self.failed:
             return "history_unknown"
+        if step["task"] == "stop":
+            return "stop_tried" if self.tried(step) >= self.limits["attempts_per_stop_command"] else None
         return "tried" if step["cause"] != "manual" and self.tried(step) else None
 
 

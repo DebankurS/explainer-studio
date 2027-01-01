@@ -373,6 +373,7 @@ def test_the_limits_are_the_agreed_ones(ask):
         "extra_repairs_and_reviews_per_fix_command": 1,
         "open_pull_requests": 2,
         "attempts_per_command_or_triage": 1,
+        "attempts_per_stop_command": 3,
         "failed_runs_before_pause": 3,
         "pause_hours": 24,
     }

@@ -1,4 +1,5 @@
 import json
+import shutil
 import subprocess
 import sys
 
@@ -10,6 +11,7 @@ sys.path[:0] = [str(ROOT / "scripts/bots"), str(ROOT / "scripts/review")]
 import pick  # noqa: E402
 import steps  # noqa: E402
 from github_api import Unavailable  # noqa: E402
+from status import GITHUB_ACTIONS, write_marker  # noqa: E402
 
 HEAD = subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True, check=True).stdout.strip()
 NASTY = "$(id) `id`\n::error::SECRET-TITLE\n::set-output name=task::fix"
@@ -28,6 +30,8 @@ def start(github, tmp_path, monkeypatch, capfd):  # noqa: F811
         for name, value in {"GITHUB_EVENT_NAME": event, "TASK": task, "NUMBER": number}.items():
             monkeypatch.setenv(name, value)
         monkeypatch.setattr(sys, "argv", ["pick.py", "--out", str(tmp_path / "step"), "--data", str(tmp_path / "task")])
+        for name in ("step", "task"):
+            shutil.rmtree(tmp_path / name, ignore_errors=True)
         code = pick.main()
         step = tmp_path / "step/step.json"
         done = {"code": code, "summary": files["GITHUB_STEP_SUMMARY"].read_text(), "log": "".join(capfd.readouterr())}
@@ -81,14 +85,14 @@ def test_the_stricter_variable_counts(every, own, mode):
 def test_a_dry_run_names_every_command_and_the_count(start, github):  # noqa: F811
     comments = [comment(3, "/bot stop"), comment(1, "/bot fix please\r\nmore", 5), comment(2, "/bot triage", 3), comment(4, "/bot dance")]
     github.answer("issues_comments", [comments[:2], comments[2:]])
-    done = start(UPKEEP="dry-run")
+    done = start("schedule", UPKEEP="dry-run")
     assert done["code"] == 0 and done["step"] is None and done["output"] == {"mode": "dry-run", "commit": HEAD}
     assert "nothing to do" in done["summary"] and "0 of 10" in done["summary"]
     link = "[#12](https://github.com/owner/repo/issues/12#issuecomment-{})"
     assert [line for line in done["summary"].splitlines() if "Passed over" in line] == [
         f"- **Passed over:** `/bot fix` on {link.format(1)}: it isn't available yet",
         f"- **Passed over:** `/bot triage` on {link.format(2)}: it isn't available yet",
-        f"- **Passed over:** `/bot stop` on {link.format(3)}: it isn't available yet",
+        f"- **Passed over:** `/bot stop` on {link.format(3)}: a dry run works only when it is started by hand",
         f"- **Passed over:** A `/bot` command on {link.format(4)}: there is no such command",
     ]
 
@@ -121,6 +125,131 @@ def test_an_available_command_is_chosen_oldest_first(start, github, monkeypatch)
     }
     assert "`/bot triage`" in done["summary"] and "its bot is off" in done["summary"]
     assert done["output"] == {"mode": "on", "commit": HEAD, "task": "stop", "item": "9"}
+
+
+def status_comment(number, last, user=GITHUB_ACTIONS, before="", result="stopped"):
+    marker = write_marker({"version": 1, "kind": "status", "command": last and {"id": last, "time": when(2)}, "result": result})
+    return {"id": number, "user": {"id": user}, "body": f"{before}{marker}\nText"}
+
+
+@pytest.mark.parametrize("result", ["stopped", "failed", "held_back", "done", "started"])
+def test_an_answered_command_isnt_handled_again(start, github, result):  # noqa: F811
+    github.answer("issues_comments", [[comment(5, "/bot stop", 2), comment(6, "/bot fix", 1), comment(4, "/bot stop", 2, issue=9)]])
+    github.answer("issues_12_comments", [[status_comment(7, 6, result=result)]])
+    done = start(UPKEEP="on")
+    assert done["step"]["item"] == 9 and "#12" not in done["summary"]
+    github.answer("issues_comments", [[comment(5, "/bot stop", 3), comment(6, "/bot dance", 2)]])
+    done = start(UPKEEP="on")
+    assert done["code"] == 0 and done["step"] is None and "Passed over" not in done["summary"]
+    github.answer("issues_comments", [[comment(5, "/bot stop", 2), comment(8, "/bot stop", 1)]])
+    assert start(UPKEEP="on")["step"]["command"]["id"] == 8
+
+
+@pytest.mark.parametrize(
+    "copied",
+    [
+        status_comment(7, 6, user=STRANGER),
+        status_comment(7, 6, user=OWNER),
+        status_comment(7, 6, before="Hello\n"),
+        status_comment(7, 6, before=" "),
+        status_comment(7, 6) | {"user": None},
+        status_comment(7, 6) | {"body": None},
+    ],
+)
+def test_a_copied_marker_changes_nothing(start, github, copied):  # noqa: F811
+    github.answer("issues_comments", [[comment(6, "/bot stop")]])
+    github.answer("issues_12_comments", [[copied]])
+    assert start(UPKEEP="on")["step"]["command"]["id"] == 6
+
+
+@pytest.mark.parametrize("labels", [[{"name": "bug"}, {"name": "no-bots"}], [{"name": "No-Bots"}]])
+def test_the_label_keeps_every_command_but_stop_away(start, github, monkeypatch, labels):  # noqa: F811
+    monkeypatch.setattr(pick, "AVAILABLE", ("stop", "triage"))
+    github.answer("issues_12", {"labels": labels})
+    github.answer("issues_comments", [[comment(5, "/bot triage", 3), comment(6, "/bot fix", 2)]])
+    done = start(**ON)
+    assert done["code"] == 0 and done["step"] is None and done["summary"].count(pick.PASSED["no_bots"]) == 2
+    github.answer("issues_comments", [[comment(7, "/bot stop", 1)]])
+    assert start(**ON)["step"]["task"] == "stop"
+    github.answer("issues_12", {"labels": [{"name": "no-bots-please"}]})
+    github.answer("issues_comments", [[comment(5, "/bot triage", 3)]])
+    assert start(**ON)["step"]["task"] == "triage"
+
+
+@pytest.mark.parametrize("conclusion", ["failure", "cancelled"])
+@pytest.mark.parametrize(("earlier", "chosen"), [(1, True), (2, True), (3, False)])
+def test_an_unanswered_stop_is_tried_again_but_not_forever(start, github, conclusion, earlier, chosen):  # noqa: F811
+    old = a_step(bot=None, task="stop", cause="command", claude=False, item=12, state="command-1")
+    for _ in range(earlier):
+        github.run("skipped", old, conclusion=conclusion)
+    github.run("skipped", old | {"state": "command-0"})
+    github.answer("issues_comments", [[comment(1, "/bot stop", 3), comment(2, "/bot stop", 2, issue=9)]])
+    done = start("schedule", UPKEEP="on")
+    assert done["code"] == 0 and done["step"]["command"]["id"] == (1 if chosen else 2)
+    assert (pick.PASSED["stop_tried"] in done["summary"]) != chosen
+
+
+@pytest.mark.parametrize("name", ["issues_12_comments", "issues_12"])
+def test_a_newer_command_doesnt_swallow_one_that_couldnt_be_read(start, github, monkeypatch, name):  # noqa: F811
+    monkeypatch.setattr(pick, "AVAILABLE", ("stop", "triage"))
+    reader = {"issues_12_comments": "read_status", "issues_12": "is_left_alone"}[name]
+    real, calls = getattr(pick, reader), []
+
+    def once(number):
+        calls.append(number)
+        if len(calls) == 1:
+            raise Unavailable
+        return real(number)
+
+    monkeypatch.setattr(pick, reader, once)
+    first = "/bot stop" if reader == "read_status" else "/bot triage"
+    github.answer("issues_comments", [[comment(5, first, 3), comment(6, "/bot triage", 2)]])
+    done = start(**ON)
+    assert done["code"] == 1 and done["step"] is None and done["summary"].count(pick.PASSED["unreadable"]) == 2
+    calls.clear()
+    github.answer("issues_comments", [[comment(5, first, 3), comment(6, "/bot triage", 2), comment(7, "/bot stop", 1)]])
+    assert start(**ON)["step"]["command"]["id"] == 7
+
+
+def at_the_limit(github):  # noqa: F811
+    fill_up(github)
+
+
+def in_a_pause(github):  # noqa: F811
+    github.run("failure", a_step(), "sign_in")
+
+
+def without_a_history(github):  # noqa: F811
+    for path in github.folder.glob("actions_workflows_*"):
+        path.unlink()
+
+
+@pytest.mark.parametrize("trouble", [at_the_limit, in_a_pause, without_a_history])
+def test_stop_works_whenever_the_bots_are_on(start, github, trouble):  # noqa: F811
+    trouble(github)
+    github.answer("issues_comments", [[comment(1, "/bot stop")]])
+    done = start("issue_comment", UPKEEP="on")
+    assert done["code"] == 0 and done["step"]["task"] == "stop" and done["step"]["claude"] is False
+
+
+@pytest.mark.parametrize("answer", [b"oops", b"[[{}]]", b'[[{"id": 1, "user": 5}]]', b""])
+def test_a_status_that_cant_be_read_holds_up_only_its_own_command(start, github, answer):  # noqa: F811
+    github.answer("issues_comments", [[comment(1, "/bot stop", 3), comment(2, "/bot stop", 2, issue=9)]])
+    github.answer("issues_12_comments", answer)
+    done = start(**ON)
+    assert done["code"] == 0 and done["step"]["item"] == 9 and pick.PASSED["unreadable"] in done["summary"]
+    github.answer("issues_comments", [[comment(1, "/bot stop", 3)]])
+    done = start(**ON)
+    assert done["code"] == 1 and done["step"] is None and "the maintainer's commands" in done["summary"]
+
+
+@pytest.mark.parametrize("answer", [b"oops", b"[]", b"{}", b'{"labels": null}', b'{"labels": ["no-bots"]}'])
+def test_labels_that_cant_be_read_start_nothing(start, github, monkeypatch, answer):  # noqa: F811
+    monkeypatch.setattr(pick, "AVAILABLE", ("triage",))
+    github.answer("issues_comments", [[comment(1, "/bot triage")]])
+    github.answer("issues_12", answer)
+    done = start(**ON)
+    assert done["code"] == 1 and done["step"] is None and pick.PASSED["unreadable"] in done["summary"]
 
 
 def test_the_next_step_is_named(start, offer):

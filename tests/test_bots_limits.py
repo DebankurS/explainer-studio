@@ -25,9 +25,15 @@ here = Path(os.environ["HERE"])
 words = sys.argv[1:]
 query = dict(word.split("=", 1) for flag, word in zip(words, words[1:]) if flag == "-f")
 (path,) = [word for word in words if word.startswith("repos/")]
+method = words[words.index("--method") + 1]
 with (here / "calls").open("a") as file:
     file.write(json.dumps([path, query]) + "\\n")
 name = path.removeprefix("repos/owner/repo/").replace("/", "_") + ("_" + query["event"] if "event" in query else "")
+if method != "GET":
+    assert words[words.index("--input") + 1] == "-"
+    with (here / "writes").open("a") as file:
+        file.write(json.dumps([method, path, json.load(sys.stdin)]) + "\\n")
+    name = f"{method}_{name}"
 if not (here / name).exists():
     print("SECRET-ERROR", file=sys.stderr)
     sys.exit(1)
@@ -50,6 +56,9 @@ class GitHub:
         self.runs = {event: [] for event in limits.EVENTS}
         self.save_runs()
         self.answer("issues_comments", [[]])
+        for number in (9, 12):
+            self.answer(f"issues_{number}_comments", [[]])
+            self.answer(f"issues_{number}", {"labels": []})
 
     def answer(self, name, content):
         (self.folder / name).write_bytes(content if type(content) is bytes else json.dumps(content).encode())
@@ -83,7 +92,13 @@ class GitHub:
         return number
 
     def calls(self):
-        path = self.folder / "calls"
+        return self.lines("calls")
+
+    def writes(self):
+        return self.lines("writes")
+
+    def lines(self, name):
+        path = self.folder / name
         return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
 
 
