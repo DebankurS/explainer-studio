@@ -206,6 +206,23 @@ def test_a_first_failure_is_rerun_once(start, runs, github, workflow, job):  # n
     assert done["step"]["task"] == ("report" if job == "reminders" else "checks") and done["step"]["check"] == job
 
 
+def test_a_rerun_is_remembered_although_claim_and_ask_were_skipped(start, runs, github):  # noqa: F811
+    runs.add(50, workflow=WEEKLY, jobs=["newest-packages"])
+    step = start("schedule", **ON)["step"]
+    assert step["task"] == "rerun"
+    jobs = [("pick", "success"), ("claim", "skipped"), ("ask", "skipped"), ("post", "skipped"), ("rerun", "success"), ("report", "success")]
+    github.run("skipped", step, jobs=[(*job, None) for job in jobs])
+    assert start("schedule", **ON)["step"]["task"] == "checks"
+
+
+def test_a_run_that_a_new_issue_started_leaves_failed_checks_alone(start, runs, github):  # noqa: F811
+    runs.add(50, workflow=WEEKLY, jobs=["newest-packages"])
+    before = len(github.calls())
+    done = start("issues", **ON)
+    assert done["code"] == 0 and done["step"] is None
+    assert not [path for path, _ in github.calls()[before:] if "weekly-checks" in path]
+
+
 def test_a_check_that_stays_broken_is_reported_although_each_run_is_new(start, runs, github):  # noqa: F811
     runs.add(50, workflow=CI, jobs=["check"], hours=9)
     step = start("schedule", **ON)["step"]

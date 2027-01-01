@@ -9,7 +9,6 @@ from findings import MAX_LINE, escape, link, plain  # noqa: E402
 from inputs import git  # noqa: E402
 
 TASK = "triage"
-SECURITY = {"verdict": "security"}
 SUBCOMMANDS = {
     "draft": ("--vertical", "--landscape", "--remote"),
     "sheet": (),
@@ -34,7 +33,6 @@ NEXT = {
     "design_choice": "a choice that the maintainer makes",
     "maintainer": "the maintainer takes a look",
 }
-PRIVATE = "https://github.com/{repo}/security/advisories/new"
 
 
 def read_paths(repo, commit):
@@ -55,10 +53,6 @@ def link_place(place, item, lengths):
     if item["line"] <= lengths[item["path"]]:
         return link(place, item["path"], item["line"])
     return f"[{escape(item['path'], 100)}](https://github.com/{place['repo']}/blob/{place['head']}/{quote(item['path'])})"
-
-
-def is_security(answer):
-    return type(answer) is dict and answer.get("verdict") == "security"
 
 
 def check_command(command):
@@ -95,24 +89,7 @@ def build_command(command):
     return " ".join(["uv run explainer", command["subcommand"], *name, *command["options"]])
 
 
-def render_security(repo):
-    return "\n".join(
-        [
-            "## Please continue in private",
-            "",
-            "**This may be about security, so please don't add any details here.** Everyone can read this page. "
-            f"[Report it privately]({PRIVATE.format(repo=repo)}) instead: only you and the maintainer see that report.",
-            "",
-            "Claude read this issue and wrote no report. The maintainer decides what happens next.",
-            "",
-            "**For the maintainer:** once this is settled, `/bot stop` keeps the bots away from here.",
-        ]
-    )
-
-
 def render(answer, step, repo, lengths):
-    if is_security(answer):
-        return render_security(repo)
     place = {"repo": repo, "head": step["commit"]}
     lines = [
         f"## {VERDICTS[answer['verdict']]}",

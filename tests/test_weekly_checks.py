@@ -372,6 +372,13 @@ def test_a_schedule_is_late(check, github, runs, found):  # noqa: F811
     assert len(asked) == 2 and all(query["event"] == "schedule" and query["created"].startswith(">=") for query in asked.values())
 
 
+def test_a_scheduled_run_that_still_waits_shows_that_the_schedule_works(check, github, monkeypatch):  # noqa: F811
+    monkeypatch.setenv("GITHUB_RUN_NUMBER", "3")
+    for workflow in reminders.WORKFLOWS:
+        scheduled(github, workflow, {"status": "pending", "conclusion": None, "run_attempt": 1, "run_number": 900})
+    assert check() == []
+
+
 def test_a_schedule_that_cant_be_read_fails_and_the_other_is_still_checked(check, github):  # noqa: F811
     unreadable = {"name": "unreadable", "about": "schedule_late"}
     for broken in (b"SECRET", {"total_count": 1}, [{"total_count": 1, "workflow_runs": [{"id": 1}]}]):

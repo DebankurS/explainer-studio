@@ -243,7 +243,6 @@ phonemizer and eSpeak NG turn words into sounds: Kokoro uses them to speak, and 
 | [`docs/PR_REVIEW.md`](docs/PR_REVIEW.md) | how the automatic pull request review works, how to test it, and how to renew its token |
 | [`docs/UPKEEP.md`](docs/UPKEEP.md) | for the maintainer: how the upkeep bots work, their commands and limits, and how to stop them |
 | [`CONTRIBUTING.md`](CONTRIBUTING.md) | working on this repo |
-| [`SECURITY.md`](SECURITY.md) | reporting a security problem privately |
 | [Releases](https://github.com/DebankurS/explainer-studio/releases) | what changed in each version |
 
 Issues and pull requests are welcome.

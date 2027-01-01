@@ -3,6 +3,8 @@ name: Upkeep
 on:
   schedule:
     - cron: "23 */3 * * *"
+  issues:
+    types: [opened]
   issue_comment:
     types: [created]
   workflow_dispatch:
@@ -19,9 +21,10 @@ on:
 
 concurrency:
   group: >-
-    ${{ github.event_name == 'issue_comment' &&
-    !(github.event.comment.user.id == github.repository_owner_id && startsWith(github.event.comment.body, '/bot')) &&
-    format('upkeep-ignored-{0}', github.run_id) || 'upkeep' }}
+    ${{ ((github.event_name != 'issue_comment' && github.event_name != 'issues') ||
+    (github.event_name == 'issue_comment' && github.event.comment.user.id == github.repository_owner_id && startsWith(github.event.comment.body, '/bot')) ||
+    (github.event_name == 'issues' && vars.UPKEEP == 'on' && vars.UPKEEP_TRIAGE == 'on' && github.event.issue.user.id != github.repository_owner_id && github.event.issue.user.type != 'Bot')) &&
+    'upkeep' || format('upkeep-ignored-{0}', github.run_id) }}
   queue: max
   cancel-in-progress: false
 
@@ -38,8 +41,9 @@ defaults:
 jobs:
   pick:
     if: >-
-      github.event_name != 'issue_comment' ||
-      (github.event.comment.user.id == github.repository_owner_id && startsWith(github.event.comment.body, '/bot'))
+      (github.event_name != 'issue_comment' && github.event_name != 'issues') ||
+      (github.event_name == 'issue_comment' && github.event.comment.user.id == github.repository_owner_id && startsWith(github.event.comment.body, '/bot')) ||
+      (github.event_name == 'issues' && vars.UPKEEP == 'on' && vars.UPKEEP_TRIAGE == 'on' && github.event.issue.user.id != github.repository_owner_id && github.event.issue.user.type != 'Bot')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -239,8 +243,9 @@ jobs:
     needs: [pick, claim, ask, post, rerun]
     if: >-
       always() &&
-      (github.event_name != 'issue_comment' ||
-      (github.event.comment.user.id == github.repository_owner_id && startsWith(github.event.comment.body, '/bot')))
+      ((github.event_name != 'issue_comment' && github.event_name != 'issues') ||
+      (github.event_name == 'issue_comment' && github.event.comment.user.id == github.repository_owner_id && startsWith(github.event.comment.body, '/bot')) ||
+      (github.event_name == 'issues' && vars.UPKEEP == 'on' && vars.UPKEEP_TRIAGE == 'on' && github.event.issue.user.id != github.repository_owner_id && github.event.issue.user.type != 'Bot'))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}
