@@ -279,6 +279,18 @@ def test_a_run_without_a_readable_step_counts_for_every_bot(github, files):
     assert history.hold(a_step(item=8, bot="docs", task="docs")) is None
 
 
+@pytest.mark.parametrize("place", [0, 1])
+def test_a_download_that_fails_makes_the_count_fail(github, place):
+    github.run("failure", a_step(), "sign_in")
+    assert read().hold(a_step(item=8)) == "all_paused"
+    (github.folder / f"actions_artifacts_{10 + place}_zip").unlink()
+    history = read()
+    assert history.failed
+    assert history.hold(a_step(item=8)) == "count_failed"
+    assert history.hold(a_step(cause="command")) == "count_failed"
+    assert history.hold(a_step(claude=False)) == "history_unknown"
+
+
 @pytest.mark.parametrize("change", [{"expired": True}, {"size_in_bytes": 2_000_000}, {"size_in_bytes": None}])
 def test_an_expired_or_huge_file_isnt_read(github, change):
     github.run(step=a_step())
