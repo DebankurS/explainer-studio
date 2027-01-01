@@ -12,6 +12,7 @@ RESULTS = ("started", "done", "failed", "held_back", "stopped")
 GITHUB_ACTIONS = 41898282
 NO_BOTS = "no-bots"
 START = "<!-- upkeep "
+ISSUE = re.compile(r"/issues/([1-9][0-9]{0,14})", re.ASCII)
 MARKER = re.compile(re.escape(START) + r"(\{[^<>]*\}) -->")
 FIELDS = {
     "version": lambda value: type(value) is int and value == VERSION,
@@ -87,6 +88,19 @@ def read_status(number):
     except (KeyError, TypeError):
         raise Unavailable from None
     return max(found, key=lambda status: (status.last_command, -status.comment), default=Status())
+
+
+def find_started(since):
+    numbers = set()
+    try:
+        for comment in read_list(f"repos/{os.environ['GITHUB_REPOSITORY']}/issues/comments", since=since):
+            user = comment["user"]
+            if user is not None and user["id"] == GITHUB_ACTIONS and (status := as_status(comment)):
+                if status.marker and status.marker["result"] == "started":
+                    numbers.add(int(ISSUE.search(comment["issue_url"])[1]))
+    except (KeyError, TypeError):
+        raise Unavailable from None
+    return sorted(numbers)
 
 
 def write_status(number, status, text, command, result):

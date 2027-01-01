@@ -4,7 +4,7 @@ import subprocess
 import sys
 
 import pytest
-from test_bots_limits import OWNER, ROOT, STRANGER, a_step, github, when  # noqa: F401
+from test_bots_limits import OWNER, ROOT, STRANGER, a_step, an_issue, github, when  # noqa: F401
 
 sys.path[:0] = [str(ROOT / "scripts/bots"), str(ROOT / "scripts/review")]
 
@@ -91,7 +91,7 @@ def test_a_dry_run_names_every_command_and_the_count(start, github):  # noqa: F8
     link = "[#12](https://github.com/owner/repo/issues/12#issuecomment-{})"
     assert [line for line in done["summary"].splitlines() if "Passed over" in line] == [
         f"- **Passed over:** `/bot fix` on {link.format(1)}: it isn't available yet",
-        f"- **Passed over:** `/bot triage` on {link.format(2)}: it isn't available yet",
+        f"- **Passed over:** `/bot triage` on {link.format(2)}: its bot is off",
         f"- **Passed over:** `/bot stop` on {link.format(3)}: a dry run works only when it is started by hand",
         f"- **Passed over:** A `/bot` command on {link.format(4)}: there is no such command",
     ]
@@ -116,7 +116,6 @@ def test_other_comments_arent_commands(start, github, ignored):  # noqa: F811
 
 
 def test_an_available_command_is_chosen_oldest_first(start, github, monkeypatch):  # noqa: F811
-    monkeypatch.setattr(pick, "AVAILABLE", ("stop", "triage"))
     github.answer("issues_comments", [[comment(7, "/bot stop", 1), comment(6, "/bot stop", 2, issue=9), comment(5, "/bot triage", 3)]])
     done = start("issue_comment", UPKEEP="on")
     assert done["step"] == {
@@ -164,14 +163,13 @@ def test_a_copied_marker_changes_nothing(start, github, copied):  # noqa: F811
 
 @pytest.mark.parametrize("labels", [[{"name": "bug"}, {"name": "no-bots"}], [{"name": "No-Bots"}]])
 def test_the_label_keeps_every_command_but_stop_away(start, github, monkeypatch, labels):  # noqa: F811
-    monkeypatch.setattr(pick, "AVAILABLE", ("stop", "triage"))
-    github.answer("issues_12", {"labels": labels})
+    github.answer("issues_12", an_issue(12, labels=labels))
     github.answer("issues_comments", [[comment(5, "/bot triage", 3), comment(6, "/bot fix", 2)]])
     done = start(**ON)
     assert done["code"] == 0 and done["step"] is None and done["summary"].count(pick.PASSED["no_bots"]) == 2
     github.answer("issues_comments", [[comment(7, "/bot stop", 1)]])
     assert start(**ON)["step"]["task"] == "stop"
-    github.answer("issues_12", {"labels": [{"name": "no-bots-please"}]})
+    github.answer("issues_12", an_issue(12, labels=[{"name": "no-bots-please"}]))
     github.answer("issues_comments", [[comment(5, "/bot triage", 3)]])
     assert start(**ON)["step"]["task"] == "triage"
 
@@ -191,8 +189,7 @@ def test_an_unanswered_stop_is_tried_again_but_not_forever(start, github, conclu
 
 @pytest.mark.parametrize("name", ["issues_12_comments", "issues_12"])
 def test_a_newer_command_doesnt_swallow_one_that_couldnt_be_read(start, github, monkeypatch, name):  # noqa: F811
-    monkeypatch.setattr(pick, "AVAILABLE", ("stop", "triage"))
-    reader = {"issues_12_comments": "read_status", "issues_12": "is_left_alone"}[name]
+    reader = {"issues_12_comments": "read_status", "issues_12": "read_issue"}[name]
     real, calls = getattr(pick, reader), []
 
     def once(number):
@@ -243,9 +240,11 @@ def test_a_status_that_cant_be_read_holds_up_only_its_own_command(start, github,
     assert done["code"] == 1 and done["step"] is None and "the maintainer's commands" in done["summary"]
 
 
-@pytest.mark.parametrize("answer", [b"oops", b"[]", b"{}", b'{"labels": null}', b'{"labels": ["no-bots"]}'])
+@pytest.mark.parametrize(
+    "answer",
+    [b"oops", b"[]", b"{}", b'{"number": 12, "labels": null}', b'{"number": 12, "labels": ["no-bots"]}', b'{"number": 13, "labels": []}'],
+)
 def test_labels_that_cant_be_read_start_nothing(start, github, monkeypatch, answer):  # noqa: F811
-    monkeypatch.setattr(pick, "AVAILABLE", ("triage",))
     github.answer("issues_comments", [[comment(1, "/bot triage")]])
     github.answer("issues_12", answer)
     done = start(**ON)
@@ -347,7 +346,7 @@ def test_a_manual_task_looks_only_at_that_kind(start, github, offer, monkeypatch
     assert done["step"]["item"] == 7 and done["step"]["cause"] == "manual"
 
 
-@pytest.mark.parametrize(("task", "number"), [("triage", ""), ("", "7"), ("known", "$(id)"), ("known", "-1"), ("known", "٣")])
+@pytest.mark.parametrize(("task", "number"), [("made-up", ""), ("", "7"), ("known", "$(id)"), ("known", "-1"), ("known", "٣")])
 def test_a_wrong_start_by_hand_is_refused(start, github, monkeypatch, task, number):  # noqa: F811
     monkeypatch.setattr(pick, "TASKS", {"known": lambda context, number: []})
     done = start(task=task, number=number, UPKEEP="dry-run")

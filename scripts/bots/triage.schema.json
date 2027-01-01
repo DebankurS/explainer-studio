@@ -1,0 +1,86 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["kind", "verdict", "summary", "cause", "evidence", "missing", "duplicates", "next", "commands"],
+  "properties": {
+    "kind": { "type": "string", "enum": ["bug", "feature", "question", "docs", "other"] },
+    "verdict": {
+      "type": "string",
+      "enum": ["likely_bug", "already_fixed", "works_as_documented", "needs_info", "needs_worker", "unclear"]
+    },
+    "summary": { "type": "string", "minLength": 1, "maxLength": 600, "description": "What the issue is about, in one or two plain sentences." },
+    "cause": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1000,
+      "description": "The likely cause in the code, in plain sentences. If you found none, say so and what you looked at."
+    },
+    "evidence": {
+      "type": "array",
+      "maxItems": 5,
+      "description": "The places in the repo that support the cause.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["path", "line", "text"],
+        "properties": {
+          "path": { "type": "string", "minLength": 1, "maxLength": 300, "description": "A file that you opened, from the top of the repo, such as explainer/voice.py. Never a file in task/." },
+          "line": { "type": "integer", "minimum": 1 },
+          "text": { "type": "string", "minLength": 1, "maxLength": 300, "description": "What is there." }
+        }
+      }
+    },
+    "missing": {
+      "type": "array",
+      "maxItems": 5,
+      "description": "What to ask for, or the open questions of a feature.",
+      "items": { "type": "string", "minLength": 1, "maxLength": 300 }
+    },
+    "duplicates": {
+      "type": "array",
+      "maxItems": 3,
+      "description": "Numbers from task/issues.json, each at most once.",
+      "items": { "type": "integer", "minimum": 1 }
+    },
+    "next": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "options"],
+      "properties": {
+        "kind": { "type": "string", "enum": ["small_fix", "design_choice", "maintainer"] },
+        "options": {
+          "type": "array",
+          "maxItems": 3,
+          "description": "Ways to go on. Exactly one is recommended, unless the list is empty.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["text", "recommended"],
+            "properties": {
+              "text": { "type": "string", "minLength": 1, "maxLength": 300 },
+              "recommended": { "type": "boolean" }
+            }
+          }
+        }
+      }
+    },
+    "commands": {
+      "type": "array",
+      "maxItems": 3,
+      "description": "Only with the verdict needs_worker, otherwise empty.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["subcommand", "options"],
+        "properties": {
+          "subcommand": { "type": "string", "enum": ["draft", "sheet", "narrate", "setup"] },
+          "options": {
+            "type": "array",
+            "maxItems": 3,
+            "items": { "type": "string", "enum": ["--vertical", "--landscape", "--remote", "--names-only", "--check"] }
+          }
+        }
+      }
+    }
+  }
+}

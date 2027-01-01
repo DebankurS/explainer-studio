@@ -11,12 +11,15 @@ VERSION = 1
 BOTS = ("triage", "checks", "docs", "fix", "merge")
 MODES = ("dry-run", "on")
 CAUSES = ("command", "manual", "automatic")
+HELD_BACK = "held-back"
 NAME = re.compile(r"[a-z][a-z0-9_-]{0,49}")
 STATE = re.compile(r"[\w.:/-]{1,300}", re.ASCII)
 TIME = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", re.ASCII)
 REASONS = {
     "command": "The maintainer asked for it in a comment.",
     "manual": "The maintainer started this task by hand.",
+    "new_issue": "Someone else opened this issue, and the bots haven't looked at it yet.",
+    "held_back": "A command needs Claude, which can't start now, so the maintainer gets an answer.",
 }
 
 
@@ -45,7 +48,12 @@ FIELDS = {
     "command": lambda value: value is None or is_command(value),
     "reason": lambda value: fits(NAME, value),
 }
-OPTIONAL = {}
+OPTIONAL = {
+    "offered": lambda value: type(value) is list and all(map(is_number, value)),
+    "comments_left_out": lambda value: type(value) is int and value >= 0,
+    "collapsed": lambda value: type(value) is bool,
+    "retry_at": lambda value: value is None or fits(TIME, value),
+}
 
 
 def check_step(value):

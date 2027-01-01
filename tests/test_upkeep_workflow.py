@@ -9,6 +9,7 @@ import pytest
 import yaml
 from test_bots_claim import MOST_CALLS
 from test_bots_limits import github  # noqa: F401
+from test_bots_triage import MOST_CALLS as MOST_CALLS_IN_POST
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "scripts/bots"), str(ROOT / "scripts/review")]
@@ -20,10 +21,20 @@ TEXT = (ROOT / ".github/workflows/upkeep.yml").read_text()
 FLOW = yaml.safe_load(TEXT)
 JOBS = FLOW["jobs"]
 COMMAND = "github.event.comment.user.id == github.repository_owner_id && startsWith(github.event.comment.body, '/bot')"
-OURS = f"github.event_name != 'issue_comment' || ({COMMAND})"
+ISSUE = (
+    "vars.UPKEEP == 'on' && vars.UPKEEP_TRIAGE == 'on' && "
+    + "github.event.issue.user.id != github.repository_owner_id && github.event.issue.user.type != 'Bot'"
+)
+OURS = (
+    "(github.event_name != 'issue_comment' && github.event_name != 'issues') || "
+    f"(github.event_name == 'issue_comment' && {COMMAND}) || (github.event_name == 'issues' && {ISSUE})"
+)
 RIGHTS = {"pick": {"actions": "read", "contents": "read", "issues": "read", "pull-requests": "read"}, "report": {}}
 RIGHTS["claim"] = {"contents": "read", "issues": "write", "pull-requests": "write"}
-WRITERS = {"claim"}
+RIGHTS["post"] = {"contents": "read", "issues": "write"}
+RIGHTS["ask"] = {"contents": "read"}
+WRITERS = {"claim", "post"}
+REVIEW = yaml.safe_load((ROOT / ".github/workflows/pr-review.yml").read_text())
 
 
 def scripts(job):
@@ -36,11 +47,11 @@ def uses(job, action):
 
 def test_the_triggers():
     triggers = FLOW[True]
-    assert set(triggers) == {"schedule", "issue_comment", "workflow_dispatch"}
+    assert set(triggers) == {"schedule", "issues", "issue_comment", "workflow_dispatch"}
     ((cron,),) = [[entry["cron"] for entry in triggers["schedule"]]]
     minute, rest = cron.split(" ", 1)
     assert 0 < int(minute) < 60 and rest == "*/3 * * *"
-    assert triggers["issue_comment"] == {"types": ["created"]}
+    assert triggers["issue_comment"] == {"types": ["created"]} and triggers["issues"] == {"types": ["opened"]}
 
 
 def test_a_start_by_hand_offers_the_known_tasks():
@@ -50,8 +61,35 @@ def test_a_start_by_hand_offers_the_known_tasks():
     assert not any(value.get("required") for value in inputs.values())
 
 
-def test_runs_wait_for_each_other_and_ignored_comments_dont():
-    group = f"${{{{ github.event_name == 'issue_comment' && !({COMMAND}) && format('upkeep-ignored-{{0}}', github.run_id) || 'upkeep' }}}}"
+STARTS = [
+    ("schedule", {}, True),
+    ("workflow_dispatch", {}, True),
+    ("issues", {"issue.user.id": 2}, True),
+    ("issues", {"issue.user.id": 1}, False),
+    ("issues", {"issue.user.id": 3, "issue.user.type": "Bot"}, False),
+    ("issues", {"issue.user.id": 2, "UPKEEP": "off"}, False),
+    ("issues", {"issue.user.id": 2, "UPKEEP_TRIAGE": "dry-run"}, False),
+    ("issues", {"issue.user.id": 2, "UPKEEP_TRIAGE": ""}, False),
+    ("issue_comment", {"comment.user.id": 1, "comment.body": "/bot stop", "UPKEEP_TRIAGE": ""}, True),
+    ("issue_comment", {"comment.user.id": 1, "comment.body": "Thanks"}, False),
+    ("issue_comment", {"comment.user.id": 2, "comment.body": "/bot triage"}, False),
+    ("issue_comment", {"comment.user.id": 2, "comment.body": "/bot triage", "issue.user.id": 2}, False),
+]
+
+
+@pytest.mark.parametrize(("event", "facts", "starts"), STARTS)
+def test_who_can_start_a_run(event, facts, starts):
+    known = {"comment.user.id": None, "comment.body": "", "issue.user.id": None, "issue.user.type": "User"}
+    known |= {"UPKEEP": "on", "UPKEEP_TRIAGE": "on"} | facts
+    values = {f"vars.{name}" if name.isupper() else f"github.event.{name}": value for name, value in known.items()}
+    values |= {"github.repository_owner_id": 1, "github.event_name": event}
+    condition = re.sub(r"(?:github|vars)\.[\w.]+", lambda name: repr(values[name[0]]), JOBS["pick"]["if"])
+    condition = re.sub(r"startsWith\(([^()]*), ([^()]*)\)", r"(\1).startswith(\2)", condition)
+    assert eval(condition.replace("&&", "and").replace("||", "or")) is starts
+
+
+def test_runs_wait_for_each_other_and_ignored_ones_dont():
+    group = f"${{{{ ({OURS}) && 'upkeep' || format('upkeep-ignored-{{0}}', github.run_id) }}}}"
     assert FLOW["concurrency"] == {"group": group, "queue": "max", "cancel-in-progress": False}
     assert not any("concurrency" in job for job in JOBS.values())
 
@@ -61,24 +99,81 @@ def test_each_job_runs_exactly_when_it_should():
     assert JOBS["claim"]["if"] == "needs.pick.outputs.mode == 'on' && needs.pick.outputs.task != ''"
     for name, job in JOBS.items():
         assert name in ("pick", "report") or "pick" in job["needs"]
+        if name in ("ask", "post"):
+            assert job["if"] == (
+                "!cancelled() && needs.pick.result == 'success' && needs.pick.outputs.task == 'triage' && "
+                "(needs.pick.outputs.mode == 'dry-run' || needs.claim.outputs.started == 'true')"
+            )
         if name not in ("pick", "claim", "report"):
             assert "claim" in job["needs"] and "needs.claim.outputs.started == 'true'" in job["if"], name
 
 
-def test_only_claim_can_write_and_no_job_has_a_secret():
+def test_no_job_has_both_a_secret_and_write_access():
     assert FLOW["permissions"] == {}
     assert {name: job["permissions"] for name, job in JOBS.items()} == RIGHTS
     assert {name for name, job in JOBS.items() if "write" in job["permissions"].values()} == WRITERS
-    assert not any("environment" in job for job in JOBS.values())
-    assert not re.search(r"\bsecrets\b", TEXT)
+    with_secrets = {name for name, job in JOBS.items() if "environment" in job or re.search(r"\bsecrets\b", json.dumps(job))}
+    assert with_secrets == {"ask"} and not with_secrets & WRITERS
+    assert JOBS["ask"]["environment"] == "claude-token" and len(re.findall(r"\bsecrets\b", TEXT)) == 1
+
+
+def test_ask_has_no_github_token_and_runs_only_claude_and_our_script():
+    text = json.dumps(JOBS["ask"])
+    assert "github.token" not in text and "GH_TOKEN" not in text and "GITHUB_TOKEN" not in text
+    _, install, ask = [step for step in JOBS["ask"]["steps"] if "run" in step]
+    assert ask["env"] == {
+        "CLAUDE_CODE_OAUTH_TOKEN": "${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}",
+        "TASK": "${{ needs.pick.outputs.task }}",
+        "COMMIT": "${{ needs.pick.outputs.commit }}",
+    }
+    assert ask["run"] == (
+        'PATH="$RUNNER_TEMP/bin:$PATH" python3 scripts/bots/ask.py --task "$TASK" --commit "$COMMIT" \\\n'
+        '  --data "$RUNNER_TEMP/task" --out "$RUNNER_TEMP/answer"\n'
+    )
+    (reviewers,) = [step for step in REVIEW["jobs"]["review"]["steps"] if step.get("name") == "Install Claude Code"]
+    assert install == reviewers
+    (checkout,) = uses("ask", "actions/checkout")
+    assert checkout["with"]["fetch-depth"] == 0
+
+
+def test_the_bots_use_the_reviewers_claude_code():
+    names = ("CLAUDE_VERSION", "CLAUDE_SHA256")
+    assert FLOW["env"] == {name: REVIEW["env"][name] for name in names}
+    text = (ROOT / "docs/PR_REVIEW.md").read_text()
+    (line,) = [line for line in text.splitlines() if "**Updating Claude Code:**" in line]
+    assert all(name in line for name in (*names, "pr-review.yml", "upkeep.yml"))
+
+
+def test_ask_gets_the_data_and_post_doesnt():
+    def downloads(job):
+        return {step["with"]["name"]: step for step in uses(job, "actions/download-artifact")}
+
+    assert set(downloads("ask")) == {"task"} and set(downloads("post")) == {"step", "answer"}
+    assert downloads("post")["answer"]["continue-on-error"] is True and "continue-on-error" not in downloads("post")["step"]
+    (upload,) = uses("ask", "actions/upload-artifact")
+    path = "${{ runner.temp }}/answer"
+    assert upload["if"] == "always()"
+    assert upload["with"] == {"name": "answer", "path": path, "if-no-files-found": "ignore", "retention-days": 1}
+
+
+def test_post_runs_our_script_and_has_time_for_every_call():
+    last = JOBS["post"]["steps"][-1]
+    assert last["env"] == {"GH_TOKEN": "${{ github.token }}"}
+    assert last["run"] == 'python3 scripts/bots/post.py --step "$RUNNER_TEMP/step/step.json" --answer "$RUNNER_TEMP/answer"'
+    assert (MOST_CALLS_IN_POST * SECONDS + 120) / 60 <= JOBS["post"]["timeout-minutes"]
+
+
+def test_claude_has_time_to_reach_its_own_limit():
+    tasks = json.loads((ROOT / "scripts/bots/settings.json").read_text())["tasks"]
+    assert tasks["triage"]["minutes"] + 5 <= JOBS["ask"]["timeout-minutes"]
 
 
 def test_the_token_reaches_only_our_scripts():
     holders = {name: [step["run"] for step in job["steps"] if "github.token" in json.dumps(step)] for name, job in JOBS.items()}
     assert holders.pop("report") == []
     assert {name: [run.split(" --")[0] for run in runs] for name, runs in holders.items()} == {
-        name: [f"python3 scripts/bots/{name}.py"] for name in ("pick", "claim")
-    }
+        name: [f"python3 scripts/bots/{name}.py"] for name in ("pick", "claim", "post")
+    } | {"ask": []}
 
 
 def test_claim_has_time_for_every_call_and_says_if_it_started():

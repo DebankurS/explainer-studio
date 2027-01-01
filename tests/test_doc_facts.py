@@ -58,9 +58,20 @@ FACTS = [
     (BOTS, UPKEEP, "| Claude runs of all bots | {claude_runs_per_day} |"),
     (BOTS, UPKEEP, "| of those: automatic triage | {triage_of_others_issues_per_day} |"),
     (BOTS, UPKEEP, "| of those: new fixes | {new_fixes_per_day} |"),
+    (BOTS, UPKEEP, "| Runs started by new issues that look for work | {runs_started_by_new_issues_per_day} |"),
+    (BOTS, UPKEEP, "After {runs_started_by_new_issues_per_day} such runs in 24 hours"),
     (BOTS, UPKEEP, "After {failed_runs_before_pause} failed Claude runs of one bot in 24 hours"),
     (BOTS, UPKEEP, "all bots pause for {pause_hours} hours"),
     (BOTS, UPKEEP, "a later run tries again, at most {attempts_per_stop_command} times in 24 hours for the same command"),
+    (
+        BOTS,
+        UPKEEP,
+        "**One triage** may use at most ${tasks[triage][dollars]:.2f} at list prices, "
+        "{tasks[triage][turns]} turns and {tasks[triage][minutes]} minutes",
+    ),
+    ("scripts/bots/pick.py", UPKEEP, "For {STUCK_DAYS} days, the summary of each run names such open issues"),
+    ("scripts/bots/issues.py", UPKEEP, "of those closed in the last {CLOSED_DAYS} days"),
+    ("scripts/bots/issues.py", "scripts/bots/triage.md", "of those closed in the last {CLOSED_DAYS} days"),
 ]
 
 
@@ -95,7 +106,8 @@ def read_values(path, text):
     if path.endswith(".yml"):
         return yaml.safe_load(text)["env"]
     if path.endswith(".json"):
-        return json.loads(text)["limits"]
+        values = json.loads(text)
+        return values["limits"] | {"tasks": values["tasks"]}
     return remotion_values(text) if path.endswith(".ts") else python_values(text)
 
 

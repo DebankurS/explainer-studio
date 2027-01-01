@@ -8,7 +8,7 @@ For the maintainer: how the automatic review works, how to test it, and how to r
 
 - **Jobs:** `mark` sets the status to pending. `prepare` turns the pull request into data files. `review`, `scan` and `security` do the checking, the last two only for protected files. `comment` posts the brief, `approval` waits for the maintainer when someone else opened the pull request or pushed the commit, or when it changes `.github/`, `scripts/review/`, `scripts/bots/` or `scripts/dev.py`, and `report` sets the result.
 - **Claude** is started by `scripts/review/live.py`, with the same code, settings and Claude Code version as the [tests](#testing-the-reviewer). It sees the repo as it was before the change, with `AGENTS.md` and `CONTRIBUTING.md` from `main`. The job has no write access, and Claude gets no GitHub token.
-- **Updating Claude Code:** change `CLAUDE_VERSION` and `CLAUDE_SHA256` together. The checksum is under `linux-x64` in `https://downloads.claude.ai/claude-code-releases/<version>/manifest.json`.
+- **Updating Claude Code:** change `CLAUDE_VERSION` and `CLAUDE_SHA256` together, in both `pr-review.yml` and `upkeep.yml`. A test compares the two files. The checksum is under `linux-x64` in `https://downloads.claude.ai/claude-code-releases/<version>/manifest.json`.
 - **Unfinished means blocked.** Re-run the workflow from its run page. Editing the title or description doesn't start a new review, but a re-run of all jobs reads the new text.
 
 **Someone else's pull request** shows the whole table once the review has finished: who it's from, its size with a link to every change, what it does, the risk, the worst case and what to check. The maintainer approves only after that.
@@ -28,11 +28,11 @@ For the maintainer: how the automatic review works, how to test it, and how to r
 
 ### The token's environment and new workflows
 
-`pr-review.yml` takes the token from the `claude-token` environment, which only `main` can use, so a workflow pushed to another branch can't read it. GitHub documents that it blocks `pull_request_target` in public repos by default, so a policy (Settings → Actions → Policies) allows every trigger in every workflow file. What protects this is that the trigger runs only files already on `main`, and a change to a workflow gets there only after the review, the scanner and the maintainer's approval. The scanner reports `pull_request_target`, `issue_comment` and `workflow_run` as High, except for the exact file and trigger pairs in `ALLOWED_FINDINGS` in `scripts/review/gate.py`. So add a new workflow's trigger there first, in an earlier pull request.
+`pr-review.yml` and `upkeep.yml` take the token from the `claude-token` environment, which only `main` can use, so a workflow pushed to another branch can't read it. GitHub documents that it blocks `pull_request_target` in public repos by default, so a policy (Settings → Actions → Policies) allows every trigger in every workflow file. What protects this is that the trigger runs only files already on `main`, and a change to a workflow gets there only after the review, the scanner and the maintainer's approval. The scanner reports `pull_request_target`, `issue_comment` and `workflow_run` as High, except for the exact file and trigger pairs in `ALLOWED_FINDINGS` in `scripts/review/gate.py`. So add a new workflow's trigger there first, in an earlier pull request.
 
 ### Renewing the Claude token
 
-The token from `claude setup-token` lasts one year. The current one was saved on 28 December 2026, so expect it to stop working around 28 December 2027. Reviews then can't run and merges stay blocked, and the comment says that Claude couldn't sign in. To renew it:
+The token from `claude setup-token` lasts one year. The current one was saved on 28 December 2026, so expect it to stop working around 28 December 2027. Reviews then can't run and merges stay blocked, and the comment says that Claude couldn't sign in. The upkeep bots stop too. To renew it:
 
 1. Run `claude setup-token`.
 2. Save the result with `gh secret set CLAUDE_CODE_OAUTH_TOKEN --env claude-token`. It asks for the value, so the token doesn't end up in your shell history.
