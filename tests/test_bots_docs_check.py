@@ -245,7 +245,7 @@ COUNTED = [
 @pytest.mark.parametrize(("fields", "count"), COUNTED)
 def test_what_counts_as_a_check(runs, fields, count):
     runs.add(**fields)
-    assert docs_check.count_checks(NOW, 10) == count
+    assert docs_check.count_checks(NOW) == count
 
 
 def test_a_count_usually_takes_two_requests(repo, check, runs, github):  # noqa: F811
@@ -280,45 +280,30 @@ def test_only_its_own_file_after_many_runs_lets_the_check_go_on(check, runs):
     assert confirm(check) == "state=check\n"
 
 
-@pytest.mark.parametrize(("foreign", "state", "requests"), [(30, "check", 30), (31, "limit", 30)])
-def test_at_most_thirty_runs_are_looked_up(repo, check, runs, github, foreign, state, requests):  # noqa: F811
-    repo.commit({CODE: "x\n"})
-    runs.add()
+@pytest.mark.parametrize(("foreign", "requests"), [(30, 30), (31, 3), (97, 3), (98, 3)])
+def test_runs_of_forks_are_looked_up_or_if_there_are_too_many_our_own_are_asked(runs, github, foreign, requests):  # noqa: F811
+    for _ in range(3):
+        runs.add()
     for _ in range(foreign):
         runs.add(**FOREIGN)
-    assert check.prepare() == state and len(github.calls()) == 1 + 2 + requests
-    assert check.post(state="limit") == (0, POSTED) and "too much to count" in check.comment
+    assert docs_check.count_checks(NOW) == 3 and len(github.calls()) == 2 + requests
 
 
 def test_many_files_of_one_run_take_one_lookup(runs, github):  # noqa: F811
     for _ in range(90):
         runs.add(number=2000, **FOREIGN)
-    assert docs_check.count_checks(NOW, 10) == 0 and len(github.calls()) == 3
-
-
-def test_counting_stops_once_the_limit_is_reached(runs, github):  # noqa: F811
-    for _ in range(40):
-        runs.add(listed=False)
-    assert docs_check.count_checks(NOW, 3) == 3 and len(github.calls()) == 5
+    assert docs_check.count_checks(NOW) == 0 and len(github.calls()) == 3
 
 
 def test_a_run_counts_once_for_each_try_and_not_for_each_file(runs):
     runs.add(number=7, attempt=2, listed=False)
     runs.add(number=7, attempt=2)
-    assert docs_check.count_checks(NOW, 10) == 2
+    assert docs_check.count_checks(NOW) == 2
 
 
-def test_known_runs_are_counted_before_any_is_looked_up(runs, github):  # noqa: F811
-    for _ in range(31):
-        runs.add(**FOREIGN)
-    for _ in range(3):
-        runs.add()
-    assert docs_check.count_checks(NOW, 3) == 3 and len(github.calls()) == 2
-
-
-def flood(runs):
-    for _ in range(100):
-        runs.add(number=2000, **FOREIGN)
+def flood(runs, apart=False):
+    for number in range(31 if apart else 100):
+        runs.add(number=2000 + number * apart, **FOREIGN)
 
 
 def test_if_files_fill_the_list_each_run_of_the_day_is_asked(runs, github):  # noqa: F811
@@ -328,19 +313,21 @@ def test_if_files_fill_the_list_each_run_of_the_day_is_asked(runs, github):  # n
     runs.add(has_file=False, conclusion="skipped")
     runs.add(has_file=False, updated_at=when(30))
     flood(runs)
-    assert docs_check.count_checks(NOW, 10) == 2 and len(github.calls()) == 2 + 3
+    assert docs_check.count_checks(NOW) == 2 and len(github.calls()) == 2 + 3
 
 
+@pytest.mark.parametrize("apart", [True, False])
 @pytest.mark.parametrize(
     ("active", "skipped", "oldest", "state"),
     [(30, 0, 1, "check"), (31, 0, 1, "limit"), (5, 94, 1, "check"), (5, 95, 1, "limit"), (5, 95, 25, "check")],
 )
-def test_if_files_fill_the_list_too_many_runs_count_as_the_limit(repo, check, runs, active, skipped, oldest, state):
+def test_too_many_files_and_too_many_runs_count_as_the_limit(repo, check, runs, active, skipped, oldest, state, apart):
     repo.commit({CODE: "x\n"})
     for number in range(active + skipped):
         runs.add(has_file=False, conclusion="skipped" if number < skipped else "success", hours=oldest if number == 0 else 1)
-    flood(runs)
+    flood(runs, apart)
     assert check.prepare() == state
+    assert check.post(state="limit") == (0, POSTED) and "too much to count" in check.comment
 
 
 def confirm(check):

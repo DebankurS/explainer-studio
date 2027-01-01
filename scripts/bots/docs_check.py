@@ -159,44 +159,37 @@ def ask_each_run(now, runs):
     return [item for run in active for item in read_started(now, f"actions/runs/{run['id']}/artifacts")]
 
 
-def count_checks(now, most, only_earlier=False):
-    own, count, lookups = int(os.environ["GITHUB_RUN_ID"]), 0, 0
+def count_checks(now, only_earlier=False):
+    own = int(os.environ["GITHUB_RUN_ID"])
     try:
         started = read_started(now)
         if not started:
             return 0
         newest = read_page("actions/workflows/pr-review.yml/runs", "workflow_runs", event=REVIEW[0])
-        if len(started) >= PAGE:
-            started = ask_each_run(now, newest)
+        runs = {run["id"]: run for run in newest}
+        unknown = {item["workflow_run"]["id"] for item in started} - set(runs)
+        if len(started) >= PAGE or len(unknown) > MOST_LOOKUPS:
+            started, unknown = ask_each_run(now, newest), set()
+        runs |= {number: read_run(number) for number in unknown}
         mine = [item["id"] for item in started if item["workflow_run"]["id"] == own]
         if only_earlier and mine:
             started = [item for item in started if item["id"] <= max(mine)]
-        runs = {run["id"]: run for run in newest}
-        for number in sorted({item["workflow_run"]["id"] for item in started}, key=lambda number: number not in runs):
-            if count >= most:
-                break
-            if number not in runs:
-                lookups += 1
-                if lookups > MOST_LOOKUPS:
-                    raise TooMany
-                runs[number] = read_run(number)
-            if (runs[number]["event"], runs[number]["path"]) == REVIEW:
-                count += runs[number]["run_attempt"] - (number == own)
+        found = [runs[number] for number in {item["workflow_run"]["id"] for item in started}]
+        return sum(run["run_attempt"] - (run["id"] == own) for run in found if (run["event"], run["path"]) == REVIEW)
     except (KeyError, TypeError, ValueError):
         raise Unavailable from None
-    return count
 
 
 def count_state(now, only_earlier=False):
     most = read_settings()["limits"]["docs_checks_per_day"]
     try:
-        count = count_checks(now, most, only_earlier)
+        count = count_checks(now, only_earlier)
     except TooMany:
         print("There is too much to count, so this check counts as over the limit")
         return "limit"
     except Unavailable:
         return "count_failed"
-    print(f"At least {count} of {most} checks in the last 24 hours, without this one")
+    print(f"{count} of {most} checks in the last 24 hours, without this one")
     return "limit" if count >= most else "check"
 
 
