@@ -25,8 +25,7 @@ REMINDER_FIELDS = {
     "token_expires": ("date", is_date),
     "schedule_late": ("workflow", lambda value: value in WORKFLOWS),
     "unknown_version": ("tag", lambda value: fits(TAG, value)),
-    "docs_waiting": ("date", is_date),
-    "unreadable": ("about", lambda value: value in ("token_expires", "schedule_late", "unknown_version", "docs_waiting")),
+    "unreadable": ("about", lambda value: value in ("token_expires", "schedule_late", "unknown_version")),
 }
 
 

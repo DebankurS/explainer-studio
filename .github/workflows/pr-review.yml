@@ -379,3 +379,113 @@ jobs:
         run: |
           gh api "repos/$GITHUB_REPOSITORY/statuses/$HEAD_SHA" --silent -f context=merge-gate -f state="$STATE" \
             -f description="$REASON" -f target_url="${COMMENT_URL:-$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID}"
+
+  docs_prepare:
+    needs: [prepare, wait]
+    if: >-
+      !cancelled() &&
+      needs.prepare.result == 'success' &&
+      github.event.pull_request.user.type != 'Bot' &&
+      (needs.prepare.outputs.held == 'false' || needs.wait.result == 'success')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      state: ${{ steps.docs.outputs.state }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Fetch the pull request's files as data, without checking them out
+        run: git fetch --quiet --no-tags --no-recurse-submodules origin "$HEAD_SHA"
+      - name: Decide whether Claude is asked, and write its data files
+        id: docs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          START: ${{ needs.prepare.outputs.start }}
+          FITS: ${{ needs.prepare.outputs.fits }}
+        run: |
+          python3 scripts/bots/docs_check.py prepare --start "$START" --head "$HEAD_SHA" --fits "$FITS" --out "$RUNNER_TEMP/docs-task"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.docs.outputs.state == 'check'
+        with:
+          name: docs-task
+          path: ${{ runner.temp }}/docs-task
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 1
+
+  docs_ask:
+    needs: docs_prepare
+    if: "!cancelled() && needs.docs_prepare.outputs.state == 'check'"
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: claude-token
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Fetch the pull request's files as data, without checking them out
+        run: git fetch --quiet --no-tags --no-recurse-submodules origin "$HEAD_SHA"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: docs-task
+          path: ${{ runner.temp }}/docs-task
+      - name: Install Claude Code
+        run: |
+          mkdir "$RUNNER_TEMP/bin"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/bin/claude" \
+            "https://downloads.claude.ai/claude-code-releases/$CLAUDE_VERSION/linux-x64/claude"
+          echo "$CLAUDE_SHA256  $RUNNER_TEMP/bin/claude" | sha256sum --check --strict
+          chmod +x "$RUNNER_TEMP/bin/claude"
+      - name: Ask Claude
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+        run: |
+          PATH="$RUNNER_TEMP/bin:$PATH" python3 scripts/bots/ask.py --task docs --commit "$HEAD_SHA" \
+            --data "$RUNNER_TEMP/docs-task" --out "$RUNNER_TEMP/docs-answer"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: docs-answer
+          path: ${{ runner.temp }}/docs-answer
+          if-no-files-found: ignore
+          overwrite: true
+          retention-days: 1
+
+  docs:
+    needs: [docs_prepare, docs_ask]
+    if: "!cancelled() && needs.docs_prepare.result != 'skipped'"
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Fetch the pull request's files as data, without checking them out
+        run: git fetch --quiet --no-tags --no-recurse-submodules origin "$HEAD_SHA"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: needs.docs_ask.result != 'skipped'
+        continue-on-error: true
+        with:
+          name: docs-answer
+          path: ${{ runner.temp }}/docs-answer
+      - name: Check the answer again and write the comment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STATE: ${{ needs.docs_prepare.outputs.state }}
+        run: |
+          python3 scripts/bots/docs_check.py post --state "$STATE" --head "$HEAD_SHA" --number "$NUMBER" --answer "$RUNNER_TEMP/docs-answer"

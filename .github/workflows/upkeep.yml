@@ -12,7 +12,7 @@ on:
       task:
         description: Do only this kind of step. Empty means the normal order
         type: choice
-        options: ["", triage, checks, docs]
+        options: ["", triage, checks]
         default: ""
       number:
         description: The issue for triage. The other tasks take none
@@ -67,7 +67,6 @@ jobs:
         with:
           ref: main
           persist-credentials: false
-          fetch-depth: 0
       - name: Choose the next step
         id: pick
         env:
@@ -75,7 +74,6 @@ jobs:
           UPKEEP: ${{ vars.UPKEEP }}
           UPKEEP_TRIAGE: ${{ vars.UPKEEP_TRIAGE }}
           UPKEEP_CHECKS: ${{ vars.UPKEEP_CHECKS }}
-          UPKEEP_DOCS: ${{ vars.UPKEEP_DOCS }}
           UPKEEP_FIX: ${{ vars.UPKEEP_FIX }}
           UPKEEP_MERGE: ${{ vars.UPKEEP_MERGE }}
           TASK: ${{ inputs.task }}
@@ -133,7 +131,7 @@ jobs:
     if: >-
       !cancelled() &&
       needs.pick.result == 'success' &&
-      (needs.pick.outputs.task == 'triage' || needs.pick.outputs.task == 'checks' || needs.pick.outputs.task == 'docs') &&
+      (needs.pick.outputs.task == 'triage' || needs.pick.outputs.task == 'checks') &&
       (needs.pick.outputs.mode == 'dry-run' || needs.claim.outputs.started == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -183,7 +181,7 @@ jobs:
     if: >-
       !cancelled() &&
       needs.pick.result == 'success' &&
-      (needs.pick.outputs.task == 'triage' || needs.pick.outputs.task == 'checks' || needs.pick.outputs.task == 'docs') &&
+      (needs.pick.outputs.task == 'triage' || needs.pick.outputs.task == 'checks') &&
       (needs.pick.outputs.mode == 'dry-run' || needs.claim.outputs.started == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 15
