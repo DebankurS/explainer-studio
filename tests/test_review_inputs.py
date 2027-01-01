@@ -99,6 +99,9 @@ def fails(repo, head, **options):
         (".github/CODEOWNERS", True, True),
         ("scripts/review/gate.py", True, True),
         ("scripts/dev.py", True, True),
+        ("scripts/bots/x.py", True, True),
+        ("Scripts/Bots/x.py", True, True),
+        ("scripts/bots", True, True),
         ("Scripts/Dev.py", True, True),
         (".claude/skills/a/SKILL.md", True, False),
         ("AGENTS.md", True, False),
@@ -115,6 +118,9 @@ def fails(repo, head, **options):
         ("docs/AGENTS.md.txt", False, False),
         ("docs/agents/script.md", False, False),
         ("scripts/reviewer.py", False, False),
+        ("scripts/bots2/x.py", False, False),
+        ("scripts/bots.py", False, False),
+        ("tests/test_bots_ask.py", False, False),
         ("scripts/dev.pyi", False, False),
         ("scripts/dev", False, False),
         ("scripts/bump.py", False, False),
@@ -200,6 +206,14 @@ def test_changing_the_checks_needs_the_owner(repo):
     assert facts["protected"] and facts["needs_owner"]
     patch = (out / "protected.patch").read_text()
     assert "+no checks" in patch and "bump.py" not in patch
+
+
+def test_changing_the_bots_needs_the_owner(repo):
+    repo.write("scripts/bots/x.py", "bot\n")
+    repo.write("scripts/bots2/x.py", "other\n")
+    facts, _ = build(repo, repo.commit())
+    assert facts["protected_files"] == ["scripts/bots/x.py"]
+    assert facts["protected"] and facts["needs_owner"]
 
 
 def test_deleting_a_protected_file_counts(repo):

@@ -87,7 +87,7 @@ Leave out the first run after a reboot or an `explainer setup --gpu`, because it
 Claude reviews every pull request that isn't a draft and posts one comment, which it updates on each push.
 
 - **Serious problems block the merge.** Critical and High findings stop it for everyone, the maintainer included. Medium and Low ones are only reported. A review that failed or didn't finish blocks too, until it is run again.
-- **Some files get an extra security check:** `.github/`, `scripts/review/`, `scripts/dev.py` (the list of checks), `.claude/`, `AGENTS.md`, `CLAUDE.md` and `CONTRIBUTING.md`. Changes to the first three also need the maintainer's approval.
+- **Some files get an extra security check:** `.github/`, `scripts/review/`, `scripts/bots/`, `scripts/dev.py` (the list of checks), `.claude/`, `AGENTS.md`, `CLAUDE.md` and `CONTRIBUTING.md`. Changes to the first four also need the maintainer's approval.
 - **If you're not the maintainer,** work from a fork. The review starts by itself, unless there have been many that day. If it passes, the maintainer reads it and decides whether to approve your change.
 - **Pull requests from bots aren't reviewed,** so they stay blocked. A person has to make the change in their own pull request.
 - **If you think a finding is wrong,** say so in the pull request. There is no label or comment that skips the review.

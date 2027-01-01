@@ -23,7 +23,7 @@ BAD = ["skipped", "cancelled", "failure", "", "Success", "success ", None, True,
 
 
 def facts(*protected, **changes):
-    owner = any(path.startswith((".github", "scripts/review", "scripts/dev.py")) for path in protected)
+    owner = any(path.startswith((".github", "scripts/review", "scripts/bots/", "scripts/dev.py")) for path in protected)
     return {
         "head": HEAD,
         "protected_files": list(protected),
@@ -68,7 +68,7 @@ def test_every_needed_job_must_succeed(job, result):
 
 @pytest.mark.parametrize("result", BAD)
 def test_the_maintainer_must_approve_their_files(result):
-    for path in (".github/workflows/ci.yml", "scripts/review/gate.py", "scripts/dev.py"):
+    for path in (".github/workflows/ci.yml", "scripts/review/gate.py", "scripts/bots/x.py", "scripts/dev.py"):
         for jobs in (JOBS | {"approval": result}, without(JOBS, "approval")):
             assert gate.judge(jobs, facts(path), [])[0] == findings.DECIDE
             assert gate.decide(jobs, facts(path), [])[0] == "failure"
@@ -153,14 +153,33 @@ def test_scanner_severities(theirs, ours):
     assert [found["severity"] for found in scanned([item])] == [ours]
 
 
-def trigger(path):
+def trigger(path, event="pull_request_target"):
     item = copy.deepcopy(next(item for item in SCAN if "other.yml" in json.dumps(item)))
     for place in item["locations"]:
         place["symbolic"]["key"]["Local"]["verbatim_path"] = path
+        if place["symbolic"]["kind"] == "Primary":
+            place["symbolic"]["annotation"] = f"{event} is almost always used insecurely"
     return item
 
 
-def test_the_only_exception():
+def test_each_exception_is_one_trigger_in_one_file():
+    files = [f".github/workflows/{name}.yml" for name in ("pr-review", "upkeep", "ci", "release", "upkeep2")]
+    events = ("pull_request_target", "issue_comment", "workflow_run")
+    accepted = {(path, event) for path in files for event in events if not scanned([trigger(f"./{path}", event)])}
+    assert accepted == {(files[0], "pull_request_target"), (files[1], "issue_comment")}
+    assert len(gate.ALLOWED_FINDINGS) == 2
+
+
+def test_an_accepted_trigger_doesnt_hide_another_in_the_same_file():
+    path = "./.github/workflows/upkeep.yml"
+    found = scanned([trigger(path, event) for event in ("issue_comment", "pull_request_target", "workflow_run")])
+    assert [(item["severity"], item["problem"].split(": ")[1].split()[0]) for item in found] == [
+        ("high", "pull_request_target"),
+        ("high", "workflow_run"),
+    ]
+
+
+def test_the_only_exception_for_the_review():
     assert scanned([trigger("./.github/workflows/pr-review.yml")]) == []
     assert scanned([trigger(".github/workflows/pr-review.yml")]) == []
 
@@ -180,10 +199,12 @@ def test_the_only_exception():
 )
 def test_no_other_file_is_excepted(path):
     assert [item["severity"] for item in scanned([trigger(path)])] == ["high"]
+    assert [item["severity"] for item in scanned([trigger(path.replace("review", "upkeep"), "issue_comment")])] == ["high"]
 
 
-def test_other_rules_in_the_excepted_files_still_count():
-    item = trigger("./.github/workflows/pr-review.yml")
+@pytest.mark.parametrize(("name", "event"), [("pr-review", "pull_request_target"), ("upkeep", "issue_comment")])
+def test_other_rules_in_the_excepted_files_still_count(name, event):
+    item = trigger(f"./.github/workflows/{name}.yml", event)
     item["ident"] = "template-injection"
     assert len(scanned([item])) == 1
 

@@ -20,8 +20,8 @@ def read_prompt(name):
     return "\n".join(path.read_text() for path in prompt_paths(name))
 
 
-def claude_args(choice, tools, step):
-    schema = json.dumps(json.loads((HERE / f"{step}.schema.json").read_text()), separators=(",", ":"))
+def claude_args(choice, tools, step, folder=None):
+    schema = json.dumps(json.loads(((folder or HERE) / f"{step}.schema.json").read_text()), separators=(",", ":"))
     return [
         *("--model", choice["model"]),
         *("--effort", choice["effort"]),
