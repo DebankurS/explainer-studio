@@ -28,8 +28,10 @@ DOCUMENTS = re.compile(r"[^/]+\.md|docs/(?:agents/)?[^/]+\.md|skills/[^/]+/SKILL
 NO_DOCUMENTS = ("CHANGELOG.md", "CLAUDE.md")
 FOR_AGENTS = ("agents.md", "docs/agents", "skills")
 DIFF = ["diff-tree", "-r", "-p", "-M", "--ignore-submodules=none", "--submodule=short", "--no-ext-diff", "--no-textconv", "--no-color"]
-TABLE_START = re.compile(r"<!-- commands: (.+) \(written by scripts/dev\.py docs\) -->")
-TABLE_END = "<!-- end of commands: {} -->"
+WITH_TABLES = "README.md"
+TABLES = tuple(
+    (f"<!-- commands: {name} (written by scripts/dev.py docs) -->", f"<!-- end of commands: {name} -->") for name in ("videos", "voice")
+)
 MOST_WHY = 300
 NOT_CHECKED = {
     "count_failed": "The checks of the last 24 hours couldn't be counted, so none started.",
@@ -44,6 +46,11 @@ NOT_CHECKED = {
     "other": "Something else went wrong.",
 }
 FITS = "## The documents fit this change\n\nClaude found no line that this pull request makes wrong."
+ALL_DROPPED = (
+    "## No line that can be shown\n\nClaude named lines that no longer fit, but none of them passed our checks, for example because the "
+    "old text isn't in the document. So this doesn't say that the documents fit this change. Look at them yourself."
+)
+DROPPED = "**Lines that Claude named but that didn't pass our checks:** {count}. They aren't shown."
 NOTHING = (
     "## No document has to be checked\n\nThis pull request changes only tests, lock files, images, fonts or `scripts/review/`, "
     "so Claude wasn't asked."
@@ -175,16 +182,11 @@ def holds_credential(text):
     return any(map(leaks, {text, visible(text), plain(text)}))
 
 
-def generated_lines(lines):
-    found, end = set(), None
-    for number, line in enumerate(lines, 1):
-        start = TABLE_START.fullmatch(line.strip())
-        if start and end is None:
-            end = TABLE_END.format(start[1])
-        if end is not None:
-            found.add(number)
-        if line.strip() == end:
-            end = None
+def generated_lines(name, lines):
+    found = set()
+    for start, end in TABLES if name == WITH_TABLES else ():
+        if lines.count(start) == lines.count(end) == 1:
+            found |= set(range(lines.index(start) + 1, lines.index(end) + 2))
     return found
 
 
@@ -201,7 +203,7 @@ def check_line(item, documents, paths, commit):
     text = read_document(item["document"], commit)
     numbers = [number for number, line in enumerate(text, 1) if line == old]
     nearest = min(numbers, key=lambda number: (abs(number - item["line"]), number), default=None)
-    if nearest is None or nearest in generated_lines(text):
+    if nearest is None or nearest in generated_lines(item["document"], text):
         return None
     return Line(item["document"], nearest, old, new, item["why"], place["path"], place["line"])
 
@@ -210,11 +212,11 @@ def check_lines(answer, commit):
     check_shape(answer, read_schema(TASK))
     paths = read_paths(ROOT, commit)
     documents = list_documents(paths)
+    checked = [check_line(item, documents, paths, commit) for item in answer["lines"]]
     found = {}
-    for item in answer["lines"]:
-        if line := check_line(item, documents, paths, commit):
-            found.setdefault((line.document, line.number), line)
-    return sorted(found.values(), key=lambda line: not line.is_for_agents)
+    for line in filter(None, checked):
+        found.setdefault((line.document, line.number), line)
+    return sorted(found.values(), key=lambda line: not line.is_for_agents), checked.count(None)
 
 
 def show_block(label, text):
@@ -256,14 +258,14 @@ def read_reason(folder):
 
 def read_lines(folder, commit):
     if not (folder / "answer.json").exists():
-        return None, read_reason(folder)
+        return [], 0, read_reason(folder)
     try:
         written = load_json(read_output(folder / "answer.json"))
         if type(written) is not dict or set(written) != {"task", "answer"} or written["task"] != TASK:
             raise ValueError("not an answer to this task")
-        return check_lines(written["answer"], commit), None
+        return *check_lines(written["answer"], commit), None
     except (OSError, ValueError, RecursionError):
-        return None, "unusable_answer"
+        return [], 0, "unusable_answer"
 
 
 @dataclass(frozen=True)
@@ -279,12 +281,14 @@ def build_result(state, folder, place, run):
     if state == "limit":
         return Result(LIMIT.format(most=read_settings()["limits"]["docs_checks_per_day"]))
     if state == "check":
-        lines, reason = read_lines(folder, place["head"])
+        lines, dropped, reason = read_lines(folder, place["head"])
     else:
-        lines, reason = None, state if state in NOT_CHECKED else "stopped"
-    if lines == []:
+        lines, dropped, reason = [], 0, state if state in NOT_CHECKED else "stopped"
+    if not (lines or dropped or reason):
         return Result(FITS, is_news=False)
-    text = render_lines(lines, place) if lines else ""
+    text = render_lines(lines, place) if lines else ALL_DROPPED
+    if dropped:
+        text = f"{text}\n\n{DROPPED.format(count=dropped)}"
     if holds_credential(text):
         reason = "unusable_answer"
     if reason:

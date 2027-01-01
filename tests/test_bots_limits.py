@@ -263,6 +263,9 @@ def test_the_next_free_time_comes_from_the_runs_of_the_same_limit(second):
     unknown = limits.Run(200, NOW - timedelta(hours=23), True)
     assert limits.History(NOW, [*commands[:29], unknown]).next_free("command") == after(unknown)
     assert limits.History(NOW, commands, failed=True).next_free("command") is None
+    none_allowed = limits.History(NOW, commands)
+    none_allowed.limits = none_allowed.limits | {"claude_runs_per_day": 0, "claude_runs_by_command_per_day": 0}
+    assert none_allowed.next_free("automatic") is None and none_allowed.next_free("command") is None
 
 
 @pytest.mark.parametrize(

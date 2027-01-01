@@ -118,14 +118,15 @@ CI already stops what code can prove about the documents. In each pull request, 
 | A line in `AGENTS.md`, `docs/agents/` or `skills/` no longer fits | red |
 | Only lines in other documents no longer fit | green, and the comment names them |
 | No line is left | green, and a comment from before says so |
+| Claude named only lines that our code dropped | green, and the comment says so and how many |
 | The daily limit is reached | green, and the comment says that nothing was checked |
 | The check failed, the count failed, or the change is too large for the review | red, and the comment says why |
 
 - **It doesn't block the merge** and never changes a file. Merge when a line is fine as it is.
-- **What Claude gets,** as files: the change, and the repo as it is after it. Never the title or the description. Claude reads the documents for agents in full each time, and searches the others. Files that could steer Claude Code, such as `.claude/` and `CLAUDE.md`, are left out, and links become plain files. Nothing from the pull request is run.
-- **What Claude can answer:** up to 20 lines, in the form of `scripts/bots/docs.schema.json`. Code drops a line if the old text isn't in that document, if the place in the code doesn't exist, or if it is in one of the command tables that `scripts/dev.py docs` writes. A wrong line number is corrected. An answer with something that looks like a credential isn't used at all.
+- **What Claude gets,** as files: the change, and the repo as it is after it. Never the title or the description. Claude reads the documents for agents in full each time, and searches the others. Files that could steer Claude Code or hide something from its search, such as `.claude/`, `CLAUDE.md` and `.gitignore`, are left out, and links become plain files. Nothing from the pull request is run.
+- **What Claude can answer:** up to 20 lines, in the form of `scripts/bots/docs.schema.json`. Code drops a line if the old text isn't in that document, if the place in the code doesn't exist, or if it is in one of the command tables in `README.md` that `scripts/dev.py docs` writes. The comment says how many it dropped. A wrong line number is corrected. An answer with something that looks like a credential isn't used at all.
 - **At most 10 checks start in 24 hours,** by `docs_checks_per_day` in `scripts/bots/settings.json`. They have their own count, so they use up none of the bots' runs or of your commands. A check that failed or that a newer push stopped counts too. Checks that start at the same moment are counted for each other, so at the limit one too many can be held back.
-- **To try again,** run the job `docs_prepare` again from the run's page. The review doesn't start again then.
+- **To try again,** run the job `docs_prepare` again from the run's page. The review doesn't start again then. GitHub may offer that only once the whole run has finished, so not while it waits for an approval.
 - **What it doesn't find:** lines that were wrong before, and two pull requests that are right alone but not together. Have an agent read a document in full now and then.
 
 ## The status comment

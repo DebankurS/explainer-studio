@@ -58,7 +58,7 @@ class History:
     def next_free(self, cause):
         created = sorted(run.created for run in self.runs_towards(cause))
         place = len(created) - self.daily_limit(cause)
-        if self.failed or place < 0:
+        if self.failed or not 0 <= place < len(created):
             return None
         return (created[place] + WINDOW + timedelta(minutes=1)).replace(second=0)
 

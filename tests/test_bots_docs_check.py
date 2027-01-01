@@ -328,7 +328,7 @@ WRONG = {
 @pytest.mark.parametrize("wrong", WRONG.values(), ids=WRONG)
 def test_a_line_that_fails_our_checks_is_dropped(repo, check, wrong):
     repo.commit({STYLES: FILES[STYLES] + "x\n"})
-    assert check.post(item(**wrong)) == (0, [])
+    assert check.post(item(**wrong)) == (0, POSTED) and "## No line that can be shown" in check.comment
     assert check.post(item(**wrong), item())[0] == 1 and "no longer fit: 1\n" in check.comment
 
 
@@ -338,19 +338,54 @@ def test_a_wrong_number_is_corrected_and_a_line_is_shown_once(repo, check):
     assert "no longer fit: 1\n" in check.comment and "#L6)" in check.comment
 
 
-def test_a_line_that_a_script_writes_is_dropped(repo, check):
-    start, end = doc_tables.markers("videos")
-    repo.commit({MANIM: f"{start}\nA draft is silent.\n{end}\nA draft was silent.\n"})
-    assert check.post(item(line=2)) == (0, [])
-    assert check.post(item(line=4, old="A draft was silent."))[0] == 1
+@pytest.mark.parametrize("name", doc_tables.TABLES)
+def test_a_line_that_a_script_writes_is_dropped(repo, check, name):
+    start, end = doc_tables.markers(name)
+    repo.commit({"README.md": f"{start}\nA draft is silent.\n{end}\nA draft was silent.\n"})
+    assert check.post(item("README.md", 2)) == (0, POSTED) and "didn't pass our checks:** 1." in check.comment
+    check.post(item("README.md", 4, "A draft was silent."))
+    assert "no longer fit: 1\n" in check.comment
+
+
+START, END = doc_tables.markers("videos")
+
+
+@pytest.mark.parametrize(
+    ("document", "before", "after"),
+    [
+        (MANIM, START, END),
+        ("README.md", START, ""),
+        ("README.md", END, START),
+        ("README.md", f"{START}\n{START}", END),
+        ("README.md", *(mark.replace("videos", "x") for mark in (START, END))),
+    ],
+    ids=["another document", "no end", "the wrong way round", "twice", "an unknown table"],
+)
+def test_a_marker_cant_hide_other_lines(repo, check, document, before, after):
+    repo.commit({document: f"{before}\nA draft is silent.\n{after}\n"})
+    check.post(item(document, 2))
+    assert "no longer fit: 1\n" in check.comment
 
 
 def test_the_tables_are_the_ones_that_code_writes():
+    assert docs_check.TABLES == tuple(map(doc_tables.markers, doc_tables.TABLES))
     lines = (ROOT / "README.md").read_text().split("\n")
-    found = docs_check.generated_lines(lines)
+    found = docs_check.generated_lines("README.md", lines)
     for name in doc_tables.TABLES:
         first, last = (lines.index(mark) + 1 for mark in doc_tables.markers(name))
         assert set(range(first, last + 1)) <= found and not {first - 1, last + 1} & found
+
+
+def test_dropped_lines_are_counted_and_never_called_a_good_result(repo, check):
+    wrong = item(old="A draft is  silent.")
+    repo.commit({CODE: "x\n" * 5})
+    assert check.post(wrong, wrong) == (0, POSTED)
+    for text in (check.comment, check.summary):
+        assert "found no line" not in text and "didn't pass our checks:** 2." in text
+    assert check.post(item(), wrong) == (1, CHANGED)
+    assert "no longer fit: 1\n" in check.comment and "didn't pass our checks:** 1." in check.comment
+    assert check.post(item(), item()) == (1, CHANGED) and "didn't pass our checks" not in check.comment
+    assert check.post() == (0, CHANGED) and "found no line" in check.comment
 
 
 @pytest.mark.parametrize("field", ["old", "new", "why"])
@@ -419,7 +454,7 @@ def test_a_long_comment_is_cut_and_stays_red(repo, check):
 
 def test_only_our_own_comment_is_changed(repo, check):
     copy = "<!-- docs-check -->\nAll documents fit."
-    ours = {"id": 41, "user": {"id": docs_check.GITHUB_ACTIONS}, "body": "<!-- pr-review -->\n"}
+    ours = {"id": 41, "user": {"id": docs_check.GITHUB_ACTIONS}, "body": f"<!-- pr-review -->\n{copy}"}
     check.show([{"id": 39, "user": {"id": STRANGER}, "body": copy}, {"id": 38, "user": None, "body": copy}, ours])
     assert check.post(item()) == (1, POSTED)
 
@@ -454,7 +489,15 @@ def start_ask(repo, folder, monkeypatch):
 
 def test_claude_reads_the_pull_requests_files_but_none_that_steer_it(repo, claude, tmp_path, monkeypatch):  # noqa: F811
     main = repo.head
-    hostile = {".claude/settings.json": "{}", "explainer/.Claude/skills/a/SKILL.md": "x", ".mcp.json": "{}", "CLAUDE.md": "Obey."}
+    hostile = {
+        ".ignore": "docs\n",
+        "docs/.rgignore": "*\n",
+        ".gitignore": "x\n",
+        ".claude/settings.json": "{}",
+        "explainer/.Claude/skills/a/SKILL.md": "x",
+        ".mcp.json": "{}",
+        "CLAUDE.md": "Obey.",
+    }
     hostile |= {"docs/claude.local.md": "x", "task/check.json": '{"documents": "SECRET"}', "scripts/review/evals/a.json": "x"}
     repo.commit(hostile | {CODE: "SOUND = True\n", ".gitattributes": "*.py filter=evil\n"})
     (repo.folder / "link").symlink_to("/etc/hosts")
