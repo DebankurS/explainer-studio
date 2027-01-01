@@ -363,6 +363,7 @@ def test_the_limits_are_the_agreed_ones(ask):
     assert settings["limits"] == {
         "claude_runs_per_day": 10,
         "triage_of_others_issues_per_day": 3,
+        "runs_started_by_new_issues_per_day": 10,
         "new_fixes_per_day": 3,
         "runs_kept_for_docs_check": 1,
         "docs_checks_per_day": 1,

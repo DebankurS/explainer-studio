@@ -16,7 +16,7 @@ from ask import read_settings
 from github_api import Unavailable, read_list
 from inputs import COMMIT
 from issues import find_new, read_issue, triage_facts, triage_files, why_no_triage
-from limits import WINDOW, History, read_history, read_time
+from limits import WINDOW, History, read_history, read_time, too_many_new_issues
 from plain_report import render_without_claude
 from status import ISSUE, Damaged, find_started, has_no_bots, read_status
 from steps import BOTS, HELD_BACK, OPTIONAL, REASONS, VERSION, check_new_step, is_number, write_step
@@ -28,6 +28,7 @@ COMMANDS = {"triage": "triage", "fix": "fix", "stop": None}
 AVAILABLE = ("stop", "triage")
 HOLDS_BACK = ("daily_limit", "count_failed")
 STUCK_DAYS = 7
+FLOODED = "New issues have started too many runs in the last 24 hours, so this one did nothing. The next scheduled run looks at them."
 UNKNOWN = "unknown"
 PASSED = {
     "not_available": "it isn't available yet",
@@ -425,6 +426,13 @@ def read_commit():
     return commit
 
 
+def is_flooded(now):
+    try:
+        return too_many_new_issues(now)
+    except Unavailable:
+        return False
+
+
 def pick(out, data):
     commit = read_commit()
     modes = read_modes(os.environ)
@@ -432,9 +440,14 @@ def pick(out, data):
         show("## Upkeep: off\n\nThe variable `UPKEEP` isn't `on` or `dry-run`, so this run did nothing.\n")
         hand_over(mode="off", commit=commit)
         return 0
-    sources = choose_sources(os.environ.get("TASK", ""), os.environ.get("NUMBER", ""))
+    event = os.environ["GITHUB_EVENT_NAME"]
+    sources = choose_sources("triage" if event == "issues" else os.environ.get("TASK", ""), os.environ.get("NUMBER", ""))
     now = datetime.now(UTC).replace(microsecond=0)
-    context = Context(now, os.environ["GITHUB_EVENT_NAME"], modes, read_history(now), commit)
+    if event == "issues" and is_flooded(now):
+        show(f"## Upkeep: nothing to do\n\n{FLOODED}\n")
+        hand_over(mode=modes[None], commit=commit)
+        return 0
+    context = Context(now, event, modes, read_history(now), commit)
     chosen, files, notes = choose(sources, context)
     find_stuck(context, notes, chosen)
     mode = modes[chosen.bot] if chosen else modes[None]
