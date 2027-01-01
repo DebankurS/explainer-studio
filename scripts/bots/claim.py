@@ -195,7 +195,9 @@ def main():
             result = claim(step)
             text = SUMMARIES[result].format(item=step["item"])
         if issue or result in WENT_WELL:
-            show("nothing recorded" if result in ("left_alone", "has_status", "not_started", "nothing_to_do") else "recorded on GitHub", text)
+            show(
+                "nothing recorded" if result in ("left_alone", "has_status", "not_started", "nothing_to_do") else "recorded on GitHub", text
+            )
             if result == "started":
                 with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as file:
                     file.write("started=true\n")
