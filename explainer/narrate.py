@@ -40,6 +40,7 @@ from explainer.worker import KIT, ProgressBars, chosen_worker, compute, last_lin
 
 ON_WINDOWS = os.name == "nt"
 ENGINE_CHANGED = 75
+RETRIES = 2
 
 
 def add_words(voice_dir, there=""):
@@ -255,7 +256,7 @@ class Narration:
         return sorted(found, key=lambda problem: problem["line"])
 
     def narrate_all(self, lines, items):
-        retries = int(os.environ.get("NARRATE_RETRIES") or 2)
+        retries = int(os.environ.get("NARRATE_RETRIES") or RETRIES)
         only_doubtful = False
         while items:
             try:

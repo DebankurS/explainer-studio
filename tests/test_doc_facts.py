@@ -1,0 +1,157 @@
+import ast
+import re
+from functools import cache
+from pathlib import Path
+
+import pytest
+import yaml
+
+ROOT = Path(__file__).resolve().parents[1]
+TIMES = {1: "once", 2: "twice"}
+AGENTS, README, CONTRIBUTING = "AGENTS.md", "README.md", "CONTRIBUTING.md"
+STYLES, NOTES, REVIEW = "docs/STYLES.md", "docs/TECH_NOTES.md", "docs/PR_REVIEW.md"
+MANIM, REMOTION, SCRIPT, VOICE = "docs/agents/manim.md", "docs/agents/remotion.md", "docs/agents/script.md", "voice_kit/README.md"
+
+FACTS = [
+    ("explainer/voice.py", README, "| `{STARTER_VOICE}` (the default) |"),
+    ("explainer/voice.py", NOTES, "gets an estimated length: {WORDS_PER_SECOND} words per second"),
+    ("explainer/voice.py", MANIM, "shorter than the line (about {WORDS_PER_SECOND} words per second)"),
+    ("explainer/narrate.py", NOTES, "up to `NARRATE_RETRIES` times (default {RETRIES})"),
+    ("explainer/narrate.py", AGENTS, "`explainer narrate` tries it {RETRIES_times} more by itself"),
+    ("explainer/narrate.py", README, "which is then tried again up to {RETRIES_times}"),
+    ("explainer/delivery.py", NOTES, "| pause inside a sentence | over {PAUSE_IN_SENTENCE} s |"),
+    ("explainer/delivery.py", NOTES, "| over {PAUSE_BETWEEN_SENTENCES} s | up to 2.00 s |"),
+    ("explainer/delivery.py", NOTES, "| pace, from {PACE_WORDS} words | under {PACE[0]} or over {PACE[1]} words per second |"),
+    ("explainer/delivery.py", NOTES, "| over {TAIL} s, or {TAIL_AFTER_NUMBER} s when that word has a digit |"),
+    ("explainer/formats.py", STYLES, "| none | {SIZES[landscape 1080][0]}×{SIZES[landscape 1080][1]} |"),
+    ("explainer/formats.py", STYLES, "| `--4k` | {SIZES[landscape 4k][0]}×{SIZES[landscape 4k][1]} |"),
+    ("explainer/formats.py", STYLES, "| `--vertical` | {SIZES[vertical 1080][0]}×{SIZES[vertical 1080][1]} |"),
+    ("explainer/formats.py", STYLES, "| `--vertical --4k` | {SIZES[vertical 4k][0]}×{SIZES[vertical 4k][1]} |"),
+    ("explainer/formats.py", STYLES, "Every video is {FPS} fps."),
+    ("explainer/formats.py", MANIM, "text at least {SAFE_AREAS[landscape][every]} units from every edge"),
+    (
+        "explainer/formats.py",
+        MANIM,
+        "{SAFE_AREAS[vertical][left]} units from the left, {SAFE_AREAS[vertical][right]} from the right, "
+        "{SAFE_AREAS[vertical][top]} from the top and {SAFE_AREAS[vertical][bottom]} from the bottom",
+    ),
+    (
+        "explainer/formats.py",
+        STYLES,
+        "{SAFE_AREAS[vertical][left]} units from the left, {SAFE_AREAS[vertical][right]} from the right, "
+        "{SAFE_AREAS[vertical][top]} from the top and {SAFE_AREAS[vertical][bottom]} from the bottom",
+    ),
+    (
+        "templates/remotion/src/timeline.ts",
+        STYLES,
+        "{landscape[every]} px on every side in landscape; {vertical[left]} left, {vertical[right]} right, "
+        "{vertical[top]} top and {vertical[bottom]} bottom in vertical",
+    ),
+    ("explainer/manim_style.py", MANIM, "`font_size` {MIN_FONT_SIZE}+"),
+    ("explainer/manim_style.py", STYLES, "with a `font_size` below {MIN_FONT_SIZE}"),
+    ("explainer/publish.py", STYLES, "YouTube needs at least {MIN_CHAPTERS} chapters of {MIN_CHAPTER_SECONDS} s or more"),
+    ("explainer/publish.py", MANIM, "YouTube needs at least {MIN_CHAPTERS} chapters of {MIN_CHAPTER_SECONDS} s or more"),
+    ("explainer/publish.py", SCRIPT, "YouTube needs at least {MIN_CHAPTERS}, each {MIN_CHAPTER_SECONDS} s or longer"),
+    (".github/workflows/pr-review.yml", REVIEW, "only {OUTSIDE_LIMIT} runs for other people's changes start by themselves in 24 hours"),
+]
+
+
+def with_every(sides):
+    same = len(set(sides.values())) == 1
+    return sides | {"every": sides["left"] if same else ", ".join(f"{value} {side}" for side, value in sides.items())}
+
+
+def python_values(text):
+    values = {}
+    for node in ast.parse(text).body:
+        if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name):
+            try:
+                value = ast.literal_eval(node.value)
+            except ValueError:
+                continue
+            if isinstance(value, dict):
+                value = {" ".join(key) if isinstance(key, tuple) else key: item for key, item in value.items()}
+                value = {key: with_every(item) if isinstance(item, dict) and "left" in item else item for key, item in value.items()}
+            values[node.targets[0].id] = value
+            if isinstance(value, int):
+                values[f"{node.targets[0].id}_times"] = TIMES.get(value, f"{value} times")
+    return values
+
+
+def remotion_values(text):
+    table = re.search(r"SAFE_AREAS\b[^=]*= \{\n(.*?)\n\};", text, re.S)[1]
+    return {shape: with_every(dict(re.findall(r"(\w+): (\d+)", sides))) for shape, sides in re.findall(r"(\w+): \{(.*?)\}", table)}
+
+
+def read_values(path, text):
+    if path.endswith(".yml"):
+        return yaml.safe_load(text)["env"]
+    return remotion_values(text) if path.endswith(".ts") else python_values(text)
+
+
+@cache
+def text_of(path):
+    return (ROOT / path).read_text(encoding="utf-8")
+
+
+def problem(source, document, sentence, code, text):
+    try:
+        expected = sentence.format(**read_values(source, code))
+    except (KeyError, IndexError) as error:
+        return f"{source} has no {error} any more, which this sentence in {document} needs: {sentence}"
+    if expected in text:
+        return None
+    return (
+        f"{document} doesn't say {expected!r}. The value comes from {source}. If the value changed, correct the document. "
+        f"If only the wording changed, correct the sentence in tests/test_doc_facts.py: {sentence!r}"
+    )
+
+
+@pytest.mark.parametrize(
+    ("source", "document", "sentence"), FACTS, ids=[f"{source}-{number}" for number, (source, _, _) in enumerate(FACTS)]
+)
+def test_the_document_states_the_value_in_the_code(source, document, sentence):
+    found = problem(source, document, sentence, text_of(source), text_of(document))
+    assert found is None, found
+
+
+@pytest.mark.parametrize(
+    ("source", "document", "old", "new", "stated"),
+    [
+        ("explainer/voice.py", NOTES, "WORDS_PER_SECOND = 2.6", "WORDS_PER_SECOND = 2.8", "2.8 words per second"),
+        ("explainer/voice.py", README, '"kokoro:af_heart"', '"kokoro:bm_george"', "`kokoro:bm_george` (the default)"),
+        ("explainer/narrate.py", AGENTS, "RETRIES = 2", "RETRIES = 3", "tries it 3 times more"),
+        ("explainer/formats.py", STYLES, "(1080, 1920)", "(1080, 1350)", "1080×1350"),
+        ("explainer/formats.py", MANIM, '"right": 1.1', '"right": 1.2', "1.2 from the right"),
+        ("explainer/formats.py", MANIM, '"bottom": 0.5', '"bottom": 0.9', "0.9 bottom"),
+        ("explainer/formats.py", MANIM, '"right": 0.5', '"right": 0.9', "0.9 right"),
+        ("explainer/formats.py", MANIM, '"top": 0.5', '"top": 0.9', "0.9 top"),
+        ("templates/remotion/src/timeline.ts", STYLES, "bottom: 400", "bottom: 420", "420 bottom"),
+        ("templates/remotion/src/timeline.ts", STYLES, "right: 100", "right: 120", "120 right"),
+        ("templates/remotion/src/timeline.ts", STYLES, "top: 100", "top: 120", "120 top"),
+        ("templates/remotion/src/timeline.ts", STYLES, "bottom: 100", "bottom: 120", "120 bottom"),
+        (".github/workflows/pr-review.yml", REVIEW, "OUTSIDE_LIMIT: 10", "OUTSIDE_LIMIT: 20", "only 20 runs"),
+    ],
+)
+def test_a_changed_value_names_the_document_and_the_sentence(source, document, old, new, stated):
+    code = text_of(source)
+    assert old in code
+    facts = [
+        (sentence, problem(source, document, sentence, code.replace(old, new), text_of(document)))
+        for s, d, sentence in FACTS
+        if (s, d) == (source, document)
+    ]
+    assert any(found and document in found and stated in found for _, found in facts)
+
+
+@pytest.mark.parametrize(("source", "document", "sentence"), FACTS)
+def test_a_changed_sentence_names_the_code(source, document, sentence):
+    expected = sentence.format(**read_values(source, text_of(source)))
+    found = problem(source, document, sentence, text_of(source), text_of(document).replace(expected, "something else"))
+    assert found and source in found and expected in found
+
+
+def test_a_value_that_is_gone_names_the_document():
+    source, document, sentence = FACTS[1]
+    found = problem(source, document, sentence, text_of(source).replace("WORDS_PER_SECOND = ", "PACE = "), text_of(document))
+    assert document in found and "WORDS_PER_SECOND" in found

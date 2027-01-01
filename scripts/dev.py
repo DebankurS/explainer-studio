@@ -25,6 +25,7 @@ def checks():
         ("tests", [[*uv, "pytest", "-q", *PARALLEL, "tests"]]),
         ("plugin manifests", [[*uv, "python", "scripts/check_manifests.py"]]),
         ("agent docs", [[*uv, "python", "scripts/check_agent_docs.py"]]),
+        ("command tables", [[*uv, "python", "scripts/doc_tables.py", "--check"]]),
     ]
 
 
@@ -61,6 +62,7 @@ def main():
     tasks = parser.add_subparsers(dest="task", metavar="<task>", required=True)
     tasks.add_parser("check", help="run every code check and list the ones that failed")
     tasks.add_parser("format", help="format the Python code")
+    tasks.add_parser("docs", help="write the command tables in README.md from the commands themselves")
     tasks.add_parser(
         "review-evals", add_help=False, help="test the pull request reviewer: prints an estimate, and calls Claude only with --confirm"
     )
@@ -69,6 +71,8 @@ def main():
         return python("review/evals/run.py", *rest)
     if rest:
         parser.error(f"{args.task} doesn't take {' '.join(rest)}")
+    if args.task == "docs":
+        return python("doc_tables.py")
     return check() if args.task == "check" else run(["uv", "run", "ruff", "format", "."])
 
 

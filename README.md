@@ -151,37 +151,49 @@ For your own voice you need recordings, and a Linux machine with an NVIDIA GPU: 
 
 ## Commands
 
-Every command has `--help`, and `--json` prints its result for a program to read.
+Every command has `--help`, which explains its options, and `--json` prints its result for a program to read. Below, `[ ]` marks what you can leave out, `|` a choice, and `…` that more can follow. When a command needs something that you left out, such as the video's name, it asks you for it.
 
 **Making videos**
 
+<!-- commands: videos (written by scripts/dev.py docs) -->
+
 | Command | What it does |
 |---|---|
-| `explainer new <name> [--style manim\|remotion\|voiceover] [--vertical]` | starts a video. Without `--style`, it asks |
-| `explainer draft <name> [--lines 12-15] [--vertical\|--landscape] [--remote]` | makes a quick preview, of the whole video or only those lines. `--remote` draws it on the GPU worker, and `--live` opens Remotion's live preview instead |
-| `explainer sheet <name>` | makes pictures of the newest render or draft, to check the layout |
-| `explainer narrate <name> [--publish] [--fresh] [--remote]` | speaks and checks new and changed lines. `--publish` uses your publish voice from now on, `--fresh` makes every line again, and `--remote` does it on the GPU worker, also with Kokoro |
-| `explainer narrate <name> --names-only [--remote]` | lists names that have no pronunciation yet, and narrates nothing |
-| `explainer redo <name> "<phrase>" [--remote]` | gives the lines with a phrase a new take |
-| `explainer render <name> [--vertical\|--landscape] [--4k] [--remote] [--keep]` | makes the final result. `--remote` renders on the GPU worker, and `--keep` keeps the working files |
-| `explainer finish <name> [<name>…]` | narrates and renders one or more videos, with `--publish` and the options of `render`. `--remote` also narrates on the GPU worker |
-| `explainer play [<name>\|<folder>]` | [opens your video library](docs/STYLES.md#watching-finished-videos) in the browser, until you press Ctrl+C |
-| `explainer move <name> [<name>…] --to <folder>` | puts finished videos in [a folder inside `output/`](docs/STYLES.md#folders-in-output), which is a playlist in the player. `<folder>/<part>` makes a part of it, and `--to output` takes videos out again |
-| `explainer setup [--check] [--gpu]` | gets this computer ready. `--check` only shows what is missing, and `--gpu` sets up the GPU worker instead |
+| `explainer new [<name>] [--style manim\|remotion\|voiceover] [--vertical]` | start a video |
+| `explainer draft [<name>] [--lines 12-15] [--vertical\|--landscape] [--live] [--remote]` | make a quick preview |
+| `explainer finish [<name> …] [--publish] [--vertical\|--landscape] [--4k] [--remote] [--keep]` | narrate and render one or more videos |
+| `explainer narrate [<name>] [--publish] [--fresh] [--remote] [--names-only]` | speak and check new and changed lines |
+| `explainer redo [<name>] ["<phrase>"] [--remote]` | give the lines with a phrase a new take |
+| `explainer render [<name>] [--vertical\|--landscape] [--4k] [--remote] [--keep]` | make the final result |
+| `explainer sheet [<name>]` | make pictures of the newest render or draft, to check the layout |
+| `explainer play [<name>]` | watch finished videos in the browser, until you press Ctrl+C |
+| `explainer move [<name> …] [--to <folder>]` | put finished videos in a folder |
+| `explainer setup [--check] [--gpu]` | get this computer ready to make videos |
 
-To use the GPU worker without typing `--remote` each time, [set `EXPLAINER_REMOTE=yes`](docs/STYLES.md#working-on-the-gpu-worker) in `config.env`.
+<!-- end of commands: videos -->
+
+- **`explainer play`** opens [your video library](docs/STYLES.md#watching-finished-videos), or only the video or playlist you name.
+- **`explainer move`** puts videos in [a folder inside `output/`](docs/STYLES.md#folders-in-output), which is a playlist in the player. `--to <folder>/<part>` makes a part of it, and `--to output` takes videos out again.
+- **`--remote`** does the work on the GPU worker, and `explainer setup --gpu` sets that up. To use it without typing `--remote` each time, [set `EXPLAINER_REMOTE=yes`](docs/STYLES.md#working-on-the-gpu-worker) in `config.env`.
 
 **Making your own voice**
 
+<!-- commands: voice (written by scripts/dev.py docs) -->
+
 | Command | What it does |
 |---|---|
-| `explainer voice new <session>` | starts a recording session |
-| `explainer voice record <session> [<take>]` | records and checks the next take, or the one you name |
-| `explainer voice process` | turns recordings into checked clips |
-| `explainer voice train <version> [--epochs 300]` | trains your voice on the GPU worker, in the background |
-| `explainer voice status [<version>]` | shows how training is going, and the saved checkpoints |
-| `explainer voice eval <version> [--checkpoints 1800 2400]` | lists the checkpoints, or scores the ones you name |
-| `explainer voice eval --voices <voice> <voice>…` | compares voices of any engine |
+| `explainer voice new [<name>] [--packs core …] [--talk 5] [--prompts story …]` | start a recording session |
+| `explainer voice record [<session>] [<take>] [--check] [--choose-mic]` | record and check a take |
+| `explainer voice process [--fresh]` | turn recordings into checked clips |
+| `explainer voice train [<version>] [--epochs 300]` | train your voice on the GPU worker, in the background |
+| `explainer voice status [<version>]` | show how training is going, and the saved checkpoints |
+| `explainer voice eval [<version>] [--checkpoints 1800 …] [--refs 02_s02+02_s05] [--voices kokoro:af_heart …]` | score checkpoints, or compare voices of any engine |
+
+<!-- end of commands: voice -->
+
+Without a take, `explainer voice record` records the next one. Without `--checkpoints`, `explainer voice eval` lists the checkpoints. [`voice_kit/README.md`](voice_kit/README.md) explains every step.
+
+Some options don't go together, such as `--live` and `--remote`, or `--voices` and a version; the command then says so and does nothing.
 
 **`make` still works, until the end of February 2027.** Each `make` command prints the `explainer` command to use instead. The [notes of v0.30.0](https://github.com/DebankurS/explainer-studio/releases/tag/v0.30.0) list them all.
 

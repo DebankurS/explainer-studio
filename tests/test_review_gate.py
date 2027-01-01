@@ -154,21 +154,21 @@ def test_scanner_severities(theirs, ours):
 
 
 def trigger(path):
-    item = copy.deepcopy(next(item for item in SCAN if "agent-docs.yml" in json.dumps(item)))
+    item = copy.deepcopy(next(item for item in SCAN if "other.yml" in json.dumps(item)))
     for place in item["locations"]:
         place["symbolic"]["key"]["Local"]["verbatim_path"] = path
     return item
 
 
-@pytest.mark.parametrize("name", ["pr-review.yml", "agent-docs.yml"])
-def test_the_two_exceptions(name):
-    assert scanned([trigger(f"./.github/workflows/{name}")]) == []
-    assert scanned([trigger(f".github/workflows/{name}")]) == []
+def test_the_only_exception():
+    assert scanned([trigger("./.github/workflows/pr-review.yml")]) == []
+    assert scanned([trigger(".github/workflows/pr-review.yml")]) == []
 
 
 @pytest.mark.parametrize(
     "path",
     [
+        "./.github/workflows/docs.yml",
         "./.github/workflows/PR-review.yml",
         "./.github/workflows/pr-review.yaml",
         "./x/.github/workflows/pr-review.yml",

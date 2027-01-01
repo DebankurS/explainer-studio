@@ -36,7 +36,7 @@ What someone changing the code needs and can't see in the code itself: file form
 
 ## Commands
 
-- **To add a command,** add it to `EVERYDAY` or `OTHERS` in `explainer/video_commands.py`, or to `VOICE` in `explainer/voice_commands.py`. What both need, such as asking for a missing option, is in `explainer/command.py`.
+- **To add a command,** add it to `EVERYDAY` or `OTHERS` in `explainer/video_commands.py`, or to `VOICE` in `explainer/voice_commands.py`. What both need, such as asking for a missing option, is in `explainer/command.py`. Then run `uv run python scripts/dev.py docs`, which writes the README's command tables from the parser. `scripts/dev.py check` fails while they differ.
 - **Settings:** a line in `config.env` is `KEY=value`. The value can be in quotes, and ` # a comment` can follow it. Nothing is expanded, and the last line for a key wins. A variable in the environment wins over the file, unless it is empty. Python and the shell scripts read the file through the same code, `explainer/config.py`.
 - **Results:** every public command returns a `Result`. An expected failure has `ok=False`, a stable `reason`, and a `next` step. The exit code is 0 for success, 1 for failure and 2 for wrong usage.
 - **`--json`** prints the result as one object on standard output, and everything else goes to standard error. A tool that a command starts must therefore not inherit standard output.
