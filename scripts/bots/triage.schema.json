@@ -6,7 +6,7 @@
     "kind": { "type": "string", "enum": ["bug", "feature", "question", "docs", "other"] },
     "verdict": {
       "type": "string",
-      "enum": ["likely_bug", "already_fixed", "works_as_documented", "needs_info", "needs_worker", "security", "unclear"]
+      "enum": ["likely_bug", "already_fixed", "works_as_documented", "needs_info", "needs_worker", "unclear"]
     },
     "summary": { "type": "string", "minLength": 1, "maxLength": 600, "description": "What the issue is about, in one or two plain sentences." },
     "cause": {

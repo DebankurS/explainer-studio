@@ -685,6 +685,20 @@ def test_pick_starts_a_check_by_hand_and_by_schedule(repo, site, start, evening,
     assert start(task="docs", number="5", **ON)["code"] == 1
 
 
+def test_a_run_that_a_new_issue_started_does_triage_and_leaves_the_check_its_run(repo, site, start, evening, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(pick, "read_commit", lambda: repo.head)
+    repo.commit({PACE: "x\n"})
+    assert start("issues", **ON)["step"] is None
+    site.github.answer("issues_open", [[an_issue(21, created_at=when(0))]])
+    site.github.answer("issues_21", an_issue(21, created_at=when(0)))
+    site.github.answer("issues_21_comments", [[]])
+    assert start("issues", **ON)["step"]["task"] == "triage"
+    ran(site, 9)
+    done = start("issues", **ON)
+    assert done["step"] is None and pick.PASSED["kept_for_docs"] in done["summary"]
+    assert start("schedule", **ON)["step"]["task"] == "docs"
+
+
 def test_a_due_check_comes_before_an_update_and_the_update_still_gets_its_turn(repo, site, start, evening, monkeypatch, begins):  # noqa: F811
     monkeypatch.setattr(pick, "read_commit", lambda: repo.head)
     put(site, repo, a_line(), checked=begins)

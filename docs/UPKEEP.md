@@ -6,7 +6,7 @@ For the maintainer: what the bots do, how to start them, and how to stop them.
 
 ## How it works
 
-A run starts every three hours, when you write a `/bot` command, or by hand. It chooses one step and stops. Runs wait for each other, so two never work at the same time.
+A run starts when someone else opens an issue, when you write a `/bot` command, every three hours, or by hand. It chooses one step and stops. Runs wait for each other, so two never work at the same time.
 
 - **`pick`** runs `scripts/bots/pick.py`. It reads GitHub, chooses the step, and writes the run's summary: the step and the reason, the number of Claude runs, and everything it passed over with the reason. New issues that already have comments aren't listed while automatic triage can't start, because their comments aren't read then. It can't write to GitHub.
 - **`claim`** runs `scripts/bots/claim.py`. It does `/bot stop` and records the step in the status comment, or in the issue about a failed check, which it opens if there is none. It also opens the docs issue, keeps it up to date and writes its weekly reminder. It can write to issues and pull requests, but gets only the chosen step. The only text that it reads there is the hidden marker of the bots, the title of their own issues, and the text of the docs issue. A dry run skips it. Right before it records a start, it looks for the label `no-bots` again. Only its output `started` lets later jobs of the run go on, except in a dry run.
@@ -24,6 +24,8 @@ If our own code can't handle one of the candidates, the summary names it as brok
 ```bash
 gh workflow run upkeep.yml
 ```
+
+A run that a new issue starts only looks at new issues, oldest first. The run every three hours makes up for one that was lost or held back, and does everything else. Issues that you or a bot open start nothing, and no issue does unless `UPKEEP` and `UPKEEP_TRIAGE` are both `on`. After 10 such runs in 24 hours, further ones stop at once, and the scheduled run looks at the new issues.
 
 GitHub can start a scheduled run hours late or leave it out, and stops the schedule after 60 days without activity in the repo.
 
@@ -65,7 +67,6 @@ Without a number, it takes the oldest new issue. That counts as automatic triage
 - **What Claude gets:** the title and text of the issue, your comments, and the titles of the open issues and of those closed in the last 90 days. The report says how many comments by others were left out. `scripts/bots/issues.py` takes the text from the page as GitHub shows it, so text hidden in the source, such as an HTML comment or the alt text of an image, isn't in it. Formulas, diagrams, maps, 3D models and any content that the code doesn't know are replaced by a word such as `[diagram]`, because their source can hold text that nobody sees. Quotes and struck-out text stay marked. Long texts are cut.
 - **What Claude can answer:** only the fields and values in `scripts/bots/triage.schema.json`. `scripts/bots/triage.py` refuses the whole answer if a file doesn't exist, a duplicate wasn't in the list, or a command isn't on the list. A line number that the file doesn't have is only left out. Claude never writes a command: it picks one, and code builds the line.
 - **Labels:** code adds `bug`, `enhancement`, `documentation` or `question` if the issue has none of them. It removes none and closes nothing.
-- **A possible security problem:** everything but that verdict is removed before the answer is saved. The comment gives no details and links to private reporting.
 
 ## Failed checks
 
@@ -108,7 +109,7 @@ A dry run can't rerun anything, so it reports the first failure. It also doesn't
 
 Once a day, Claude compares the documents on `main` with what was merged since the last check, and code puts each line that no longer fits on the list in [the docs issue](#the-docs-issue). CI already stops what code can prove. This check is for the rest: behaviour, the order of steps, exceptions, and missing explanations. `scripts/bots/docs_check.py` does it, and `UPKEEP_DOCS` switches it.
 
-**When it runs:** in the first run after 17:00 UTC that has no earlier step to do, if all of this is true:
+**When it runs:** in the first run after 17:00 UTC that no new issue started and that has no earlier step to do, if all of this is true:
 
 - something that it covers was merged since the last checked commit: code, templates, settings, scripts or documents, but not tests, lock files, workflows or `scripts/review/`
 - the docs issue isn't full, and doesn't have the label `no-bots`
@@ -222,8 +223,9 @@ They are in `scripts/bots/settings.json`, so changing one is a reviewed change.
 | of those: automatic triage | 3 |
 | of those: new fixes | 3 |
 | of those: kept free for the daily check of the documents until it has run | 1 |
+| Runs started by new issues that look for work | 10 |
 
-- **What counts:** a run whose job `ask` started or may still start, so also one that failed, was cancelled, is waiting in the queue, or was a dry run.
+- **What counts:** a run whose job `ask` started or may still start, so also one that failed, was cancelled, or was a dry run. It counts for 24 hours from the time `ask` started, also if the run waited up to 6 hours before. A run that still waits in the queue doesn't count yet: it counts the others when its turn comes. If GitHub lists a run as waiting that is older than the current one, its jobs are read first, because the list may be out of date.
 - **One triage** may use at most $0.50 at list prices, 30 turns and 10 minutes.
 - **One report on a failed check** may use at most $1.00 at list prices, 40 turns and 15 minutes.
 - **One check of the documents** may use at most $1.00 at list prices, 40 turns and 15 minutes.
@@ -250,7 +252,7 @@ They are in `scripts/bots/settings.json`, so changing one is a reviewed change.
 - the Claude token expires in less than 30 days, by `claude_token_expires` in `scripts/bots/settings.json`. [How to renew it](PR_REVIEW.md#renewing-the-claude-token)
 - `release.yml` or `upkeep.yml` hasn't had a scheduled run for 3 days. GitHub may have switched the schedule off: `gh workflow enable <file>` switches it on again
 - `release.yml` didn't make a release or version tag that is newer than `releases_from` in the same file. Find out who made it. If it is fine, set `releases_from` to that version in a pull request
-- merged changes have waited more than 3 days for the check of the documents. This counts only while `UPKEEP` and `UPKEEP_DOCS` are `on`. The summary of an `upkeep.yml` run after 17:00 UTC says what holds it back, such as a full issue
+- merged changes have waited more than 3 days for the check of the documents. This counts only while `UPKEEP` and `UPKEEP_DOCS` are `on`. The summary of a scheduled `upkeep.yml` run after 17:00 UTC says what holds it back, such as a full issue
 - one of these couldn't be checked. For the documents, that is also so if `docs_from` is `null`, the first line of the docs issue is damaged, or its last checked commit isn't on `main`
 
 **A failed check gets an issue,** once `UPKEEP_CHECKS` is `on`. [How that works](#failed-checks). To run the checks now, or to let one job fail on purpose:
@@ -266,5 +268,7 @@ Two jobs save what they found as an artifact for 7 days: `packages.json` has the
 
 - A contributor's own workflow can use the same concurrency group, and so cancel a run. The next run finds the commands that no run had chosen yet, and a `/bot stop` without an answer. Write any other command again.
 - Up to 100 runs can wait. GitHub cancels any more, and the next run finds those commands too.
+- **Many issues at once** can't start more Claude runs than the limits allow, but they can hold up your commands. A command waits behind the runs that are already in the queue, which can take an hour or more. They can also use up the 1,000 requests an hour that GitHub allows all workflows of this repo together. Each scheduled run and each command needs about one request for every issue opened by others in the last 30 hours, so roughly 250 issues are enough if three such runs fall into one hour. Until the hour is over, no Claude run starts, `/bot stop` doesn't work, and the review of pull requests can fail too. To end it, set `UPKEEP_TRIAGE` to `off`, so that new issues start nothing, cancel the waiting runs, and limit who can open issues under "Interaction limits" in the repo's settings.
+- **Cancelled runs can pause a bot.** GitHub may list `ask` as cancelled although Claude never started. Such a run counts as a failed Claude run, and three of them of one bot in 24 hours pause that bot. A contributor's workflow in the same concurrency group could cause that. Your commands still work.
 - Logs, summaries and artifacts are public. Those of the bots hold only fixed sentences, numbers and names made by code. The exceptions are the reports and two artifacts: `task` with the text of the issue, the log of the failed check, or the merged changes, and `answer` with Claude's checked answer. The logs of the weekly checks can hold any text from other people's packages, so never trust what they say. Artifacts are deleted after a day, those of the weekly checks after 7 days.
 - If a run is cancelled while Claude works, by you or through the concurrency group, nothing more is written. The status comment keeps saying that Claude is looking into it, and the issue isn't triaged again by itself, also if it is new. For 7 days, the summary of each run names such open issues under "Never finished". Write `/bot triage` there to start again.

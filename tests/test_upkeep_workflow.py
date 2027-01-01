@@ -21,7 +21,14 @@ TEXT = (ROOT / ".github/workflows/upkeep.yml").read_text()
 FLOW = yaml.safe_load(TEXT)
 JOBS = FLOW["jobs"]
 COMMAND = "github.event.comment.user.id == github.repository_owner_id && startsWith(github.event.comment.body, '/bot')"
-OURS = f"github.event_name != 'issue_comment' || ({COMMAND})"
+ISSUE = (
+    "vars.UPKEEP == 'on' && vars.UPKEEP_TRIAGE == 'on' && "
+    + "github.event.issue.user.id != github.repository_owner_id && github.event.issue.user.type != 'Bot'"
+)
+OURS = (
+    "(github.event_name != 'issue_comment' && github.event_name != 'issues') || "
+    f"(github.event_name == 'issue_comment' && {COMMAND}) || (github.event_name == 'issues' && {ISSUE})"
+)
 RIGHTS = {"pick": {"actions": "read", "contents": "read", "issues": "read", "pull-requests": "read"}, "report": {}}
 RIGHTS["claim"] = RIGHTS["post"] = {"contents": "read", "issues": "write", "pull-requests": "write"}
 RIGHTS["ask"] = {"contents": "read"}
@@ -40,11 +47,11 @@ def uses(job, action):
 
 def test_the_triggers():
     triggers = FLOW[True]
-    assert set(triggers) == {"schedule", "issue_comment", "workflow_dispatch"}
+    assert set(triggers) == {"schedule", "issues", "issue_comment", "workflow_dispatch"}
     ((cron,),) = [[entry["cron"] for entry in triggers["schedule"]]]
     minute, rest = cron.split(" ", 1)
     assert 0 < int(minute) < 60 and rest == "*/3 * * *"
-    assert triggers["issue_comment"] == {"types": ["created"]}
+    assert triggers["issue_comment"] == {"types": ["created"]} and triggers["issues"] == {"types": ["opened"]}
 
 
 def test_a_start_by_hand_offers_the_known_tasks():
@@ -54,8 +61,35 @@ def test_a_start_by_hand_offers_the_known_tasks():
     assert not any(value.get("required") for value in inputs.values())
 
 
-def test_runs_wait_for_each_other_and_ignored_comments_dont():
-    group = f"${{{{ github.event_name == 'issue_comment' && !({COMMAND}) && format('upkeep-ignored-{{0}}', github.run_id) || 'upkeep' }}}}"
+STARTS = [
+    ("schedule", {}, True),
+    ("workflow_dispatch", {}, True),
+    ("issues", {"issue.user.id": 2}, True),
+    ("issues", {"issue.user.id": 1}, False),
+    ("issues", {"issue.user.id": 3, "issue.user.type": "Bot"}, False),
+    ("issues", {"issue.user.id": 2, "UPKEEP": "off"}, False),
+    ("issues", {"issue.user.id": 2, "UPKEEP_TRIAGE": "dry-run"}, False),
+    ("issues", {"issue.user.id": 2, "UPKEEP_TRIAGE": ""}, False),
+    ("issue_comment", {"comment.user.id": 1, "comment.body": "/bot stop", "UPKEEP_TRIAGE": ""}, True),
+    ("issue_comment", {"comment.user.id": 1, "comment.body": "Thanks"}, False),
+    ("issue_comment", {"comment.user.id": 2, "comment.body": "/bot triage"}, False),
+    ("issue_comment", {"comment.user.id": 2, "comment.body": "/bot triage", "issue.user.id": 2}, False),
+]
+
+
+@pytest.mark.parametrize(("event", "facts", "starts"), STARTS)
+def test_who_can_start_a_run(event, facts, starts):
+    known = {"comment.user.id": None, "comment.body": "", "issue.user.id": None, "issue.user.type": "User"}
+    known |= {"UPKEEP": "on", "UPKEEP_TRIAGE": "on"} | facts
+    values = {f"vars.{name}" if name.isupper() else f"github.event.{name}": value for name, value in known.items()}
+    values |= {"github.repository_owner_id": 1, "github.event_name": event}
+    condition = re.sub(r"(?:github|vars)\.[\w.]+", lambda name: repr(values[name[0]]), JOBS["pick"]["if"])
+    condition = re.sub(r"startsWith\(([^()]*), ([^()]*)\)", r"(\1).startswith(\2)", condition)
+    assert eval(condition.replace("&&", "and").replace("||", "or")) is starts
+
+
+def test_runs_wait_for_each_other_and_ignored_ones_dont():
+    group = f"${{{{ ({OURS}) && 'upkeep' || format('upkeep-ignored-{{0}}', github.run_id) }}}}"
     assert FLOW["concurrency"] == {"group": group, "queue": "max", "cancel-in-progress": False}
     assert not any("concurrency" in job for job in JOBS.values())
 

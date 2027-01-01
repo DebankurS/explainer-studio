@@ -96,8 +96,6 @@ def check_shape(value, schema):
 
 
 def check_content(task, answer, offered, paths):
-    if task == triage.TASK and triage.is_security(answer):
-        return triage.SECURITY
     check_shape(answer, read_schema(task))
     if task == triage.TASK:
         triage.check_rules(answer, offered, paths)

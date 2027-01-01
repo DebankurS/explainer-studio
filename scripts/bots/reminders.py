@@ -28,7 +28,7 @@ SENTENCES = {
     "schedule_late": f"`{{workflow}}` hasn't had a scheduled run for {SCHEDULE_DAYS} days. GitHub may have switched its schedule off.",
     "unknown_version": "`release.yml` didn't make the version `{tag}`. Find out who did.",
     "docs_waiting": "Changes merged on {date} still wait for the check of the documents. "
-    f"The summary of an `upkeep.yml` run after {docs_check.START_HOUR}:00 UTC says why.",
+    f"The summary of a scheduled `upkeep.yml` run after {docs_check.START_HOUR}:00 UTC says why.",
     "unreadable": "The reminder `{about}` couldn't be checked.",
 }
 
