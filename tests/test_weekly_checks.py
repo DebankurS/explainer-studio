@@ -4,11 +4,13 @@ import re
 import shutil
 import subprocess
 import sys
+import tomllib
 from datetime import timedelta
 from pathlib import Path
 
 import pytest
 import yaml
+from packaging.specifiers import SpecifierSet
 from test_bots_limits import NOW, OWNER, REPO, STRANGER, github, when  # noqa: F401
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -120,6 +122,23 @@ def test_the_newest_packages_get_the_same_check_as_a_pull_request():
     names = list(ours)
     assert names.index("Choose the newest version of every package") < names.index("Install") < names.index("Check")
     assert "git commit" not in TEXT and "git push" not in TEXT
+
+
+def test_kokoro_gets_its_newest_packages_on_the_worker_too():
+    name = "Take the newest Kokoro for the GPU worker too"
+    command = JOBS["newest-packages"]["steps"][place("newest-packages", name)]["run"]
+    sys.path.insert(0, str(ROOT / "voice_kit"))
+    from made_by import KOKORO_PACKAGES
+
+    words = command.split()
+    assert words[:4] == ["uv", "lock", "--project", "gpu"] and words[4] == "--python"
+    needs = tomllib.loads((ROOT / "gpu/pyproject.toml").read_text())["project"]["requires-python"]
+    assert SpecifierSet(needs).contains(words[5])
+    assert words[6:] == [word for package in KOKORO_PACKAGES for word in ("--upgrade-package", package)]
+    (upload,) = steps("newest-packages", "actions/upload-artifact")
+    saved = JOBS["newest-packages"]["steps"].index(upload)
+    assert saved < place("newest-packages", name) < place("newest-packages", "Install") < place("newest-packages", "Check")
+    assert "gpu" not in "".join(step.get("run", "") for step in JOBS["newest-packages"]["steps"] if step.get("name") != name)
 
 
 def lock(path, *found):

@@ -95,7 +95,7 @@ FACTS = [
     ("scripts/bots/docs_issue.py", UPKEEP, "At most {MOST_OPEN} open lines, and {MOST_TEXT} bytes in all"),
     ("scripts/bots/docs_issue.py", UPKEEP, "A line with more than {MOST_LINE} characters is dropped"),
     ("scripts/bots/docs_issue.py", UPKEEP, "a bot may change (`{MAY_CHANGE[0]}`, `{MAY_CHANGE[1]}` and `{MAY_CHANGE[2]}`)"),
-    (BOTS, REVIEW, "expect it to stop working around {claude_token_expires:%-d %B %Y}"),
+    (BOTS, REVIEW, "expect it to stop working around {claude_token_expires.day} {claude_token_expires:%B %Y}"),
     ("scripts/bots/reminders.py", REVIEW, "fail when it is less than {TOKEN_DAYS} days away"),
     ("scripts/bots/reminders.py", UPKEEP, "the Claude token expires in less than {TOKEN_DAYS} days"),
     ("scripts/bots/reminders.py", UPKEEP, "hasn't had a scheduled run for {SCHEDULE_DAYS} days"),
@@ -209,3 +209,8 @@ def test_a_value_that_is_gone_names_the_document():
     source, document, sentence = FACTS[1]
     found = problem(source, document, sentence, text_of(source).replace("WORDS_PER_SECOND = ", "PACE = "), text_of(document))
     assert document in found and "WORDS_PER_SECOND" in found
+
+
+def test_no_date_needs_a_code_that_only_some_systems_know():
+    files = [*(ROOT / "scripts").rglob("*.py"), *(ROOT / "tests").glob("*.py")]
+    assert [path.name for path in files if re.search(r"%[-#][a-zA-Z]", path.read_text(encoding="utf-8"))] == []

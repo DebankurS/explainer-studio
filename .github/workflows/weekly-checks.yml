@@ -56,6 +56,8 @@ jobs:
         run: |
           echo "::error::This job was started with fail=newest-packages, so it fails on purpose. Nothing is broken."
           exit 1
+      - name: Take the newest Kokoro for the GPU worker too
+        run: uv lock --project gpu --python 3.12 --upgrade-package kokoro-onnx --upgrade-package onnxruntime
       - name: Install
         run: uv sync --locked
       - name: Check
