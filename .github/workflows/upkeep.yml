@@ -188,7 +188,6 @@ jobs:
     permissions:
       contents: read
       issues: write
-      pull-requests: write
     steps:
       - name: Refuse a re-run
         if: github.run_attempt != 1
