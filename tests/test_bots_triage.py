@@ -498,17 +498,19 @@ def held(github, start, run):  # noqa: F811
 
 
 def test_a_command_at_the_limit_gets_one_answer(github, start, run):  # noqa: F811
-    for hours in (22, 20, *range(1, 11)):
+    for hours in (23, 21):
         github.run(step=a_step(bot="docs", task="docs"), hours=hours)
+    for hours in (22, 20, *[5] * 29):
+        github.run(step=a_step(bot="docs", task="docs", cause="command"), hours=hours)
     retry_at, body = held(github, start, run)
-    free = pick.datetime.fromisoformat(when(-14)).timestamp()
+    free = pick.datetime.fromisoformat(when(-4)).timestamp()
     assert retry_at.endswith(":00Z") and 0 < pick.datetime.fromisoformat(retry_at).timestamp() - free <= 60
     assert f"on {retry_at[:10]} at {retry_at[11:16]} UTC" in body and "write the command again" in body
 
 
 def test_a_command_with_a_failed_count_gets_one_answer(github, start, run):  # noqa: F811
-    for number in range(10):
-        github.run(step=a_step(bot="docs", task="docs", state=f"x-{number}"), event="workflow_dispatch")
+    for number in range(30):
+        github.run(step=a_step(bot="docs", task="docs", cause="command", state=f"x-{number}"), event="workflow_dispatch")
     (github.folder / "actions_workflows_upkeep.yml_runs_schedule").unlink()
     github.answer("issues_comments", [[comment(6, "/bot triage")]])
     done = start("issue_comment", **ON)

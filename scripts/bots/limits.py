@@ -9,7 +9,7 @@ from github_api import Unavailable, load_json, read, read_list
 from steps import check_step
 
 WINDOW = timedelta(hours=24)
-LONGEST_WAIT = timedelta(hours=6)
+LONGEST_WAIT = timedelta(hours=19)
 EVENTS = ("schedule", "workflow_dispatch", "issue_comment", "issues")
 MOST_LISTED = 1000
 MOST_BYTES = 1_000_000
@@ -48,9 +48,16 @@ class History:
     def claude_runs(self, **fields):
         return [run for run in self.runs if run.claude and (not fields or run.step is None or matches(run.step, fields))]
 
-    def next_free(self):
-        created = sorted(run.created for run in self.claude_runs())
-        place = len(created) - self.limits["claude_runs_per_day"]
+    def runs_towards(self, cause):
+        by_command = cause == "command"
+        return [run for run in self.claude_runs() if run.step is None or (run.step["cause"] == "command") == by_command]
+
+    def daily_limit(self, cause):
+        return self.limits["claude_runs_by_command_per_day" if cause == "command" else "claude_runs_per_day"]
+
+    def next_free(self, cause):
+        created = sorted(run.created for run in self.runs_towards(cause))
+        place = len(created) - self.daily_limit(cause)
         if self.failed or place < 0:
             return None
         return (created[place] + WINDOW + timedelta(minutes=1)).replace(second=0)
@@ -71,8 +78,8 @@ class History:
         if step["claude"]:
             if self.failed:
                 return "count_failed"
-            if len(self.claude_runs()) >= self.limits["claude_runs_per_day"]:
-                return "daily_limit"
+            if len(self.runs_towards(step["cause"])) >= self.daily_limit(step["cause"]):
+                return "command_limit" if step["cause"] == "command" else "daily_limit"
             for name, fields in BOT_LIMITS:
                 if matches(step, fields) and len(self.claude_runs(**fields)) >= self.limits[name]:
                     return "bot_limit"

@@ -23,7 +23,7 @@ NUMBER = re.compile(r"[1-9][0-9]{0,14}", re.ASCII)
 DATA_FILE = re.compile(r"[a-z][a-z0-9_-]*\.json")
 COMMANDS = {"triage": "triage", "fix": "fix", "stop": None}
 AVAILABLE = ("stop", "triage")
-HOLDS_BACK = ("daily_limit", "count_failed")
+HOLDS_BACK = ("command_limit", "count_failed")
 STUCK_DAYS = 7
 FLOODED = "New issues have started too many runs in the last 24 hours, so this one did nothing. The next scheduled run looks at them."
 UNKNOWN = "unknown"
@@ -41,6 +41,7 @@ PASSED = {
     "count_failed": "it needs Claude, and the count of Claude runs failed",
     "history_unknown": "the runs of the last 24 hours couldn't all be read, so it may have been tried already",
     "daily_limit": "it needs Claude, and the daily limit is reached",
+    "command_limit": "it needs Claude, and the daily limit for commands is reached",
     "bot_limit": "it needs Claude, and the daily limit for this kind of step is reached",
     "all_paused": "Claude couldn't sign in or the plan was used up in the last 24 hours, so all bots are paused",
     "bot_paused": "too many of this bot's Claude runs failed in the last 24 hours, so it is paused",
@@ -48,7 +49,7 @@ PASSED = {
     "tried": "it was already tried in the last 24 hours, and nothing has changed since",
 }
 UNREADABLE = {
-    "step.json": "so what that run tried isn't known. If it called Claude, it counts towards the limits of every bot",
+    "step.json": "so what that run tried isn't known. If it called Claude, it counts towards both daily limits and the limits of every bot",
     "failure.json": "so that run counts as failed for an unknown reason",
 }
 
@@ -237,7 +238,7 @@ class Notes:
 
 
 def hold_back(candidate, history):
-    free = history.next_free()
+    free = history.next_free(candidate.cause)
     retry_at = free and free.strftime("%Y-%m-%dT%H:%M:%SZ")
     return replace(candidate, task=HELD_BACK, reason="held_back", claude=False, data=dict, extra={"retry_at": retry_at})
 
@@ -329,7 +330,7 @@ def describe(candidate):
 
 
 def summarize(chosen, mode, notes, history):
-    limit = history.limits["claude_runs_per_day"]
+    limit, for_commands = history.daily_limit("automatic"), history.daily_limit("command")
     lines = [f"## Upkeep: {'nothing to do' if chosen is None else 'next step'}", ""]
     if chosen:
         lines += [
@@ -339,9 +340,15 @@ def summarize(chosen, mode, notes, history):
         ]
     lines.append(f"- **Mode:** {mode}{', so nothing is written to GitHub' if mode == 'dry-run' else ''}")
     if history.failed:
-        lines.append(f"- **Claude runs in the last 24 hours:** the count failed, so the limit of {limit} counts as reached")
+        lines.append(
+            f"- **Claude runs in the last 24 hours:** the count failed, so the limits of {limit}, and of {for_commands} by command, count as reached"
+        )
     else:
-        lines.append(f"- **Claude runs in the last 24 hours:** {len(history.claude_runs())} of {limit}")
+        others, commands = history.runs_towards("automatic"), history.runs_towards("command")
+        lines.append(f"- **Claude runs in the last 24 hours, without those by command:** {len(others)} of {limit}")
+        lines.append(f"- **Claude runs by command in the last 24 hours:** {len(commands)} of {for_commands}")
+        if both := len(others) + len(commands) - len(history.claude_runs()):
+            lines.append(f"- **In both counts:** {both}, because it isn't known whether a command started it")
     if history.pause(None):
         lines.append("- **Paused:** all bots, because Claude couldn't sign in or the plan was used up")
     elif paused := [bot for bot in BOTS if history.pause(bot)]:

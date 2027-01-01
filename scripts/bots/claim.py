@@ -28,7 +28,7 @@ SUMMARIES = {
     "nothing_confirmed": "GitHub gave no usable answer about #{item}, so the label `no-bots` may be missing. Add it by hand to be sure.",
 }
 WENT_WELL = ("started", "held_back", "left_alone", "stopped")
-LIMIT_REACHED = "The bots have used up their Claude runs for now. They can start again on {day} at {time} UTC at the earliest."
+LIMIT_REACHED = "The Claude runs for commands are used up for now. They can start again on {day} at {time} UTC at the earliest."
 COUNT_FAILED = "The bots couldn't count their Claude runs of the last 24 hours, so none starts. Wait until a run can count them again."
 
 
