@@ -121,11 +121,41 @@ They are in `scripts/bots/settings.json`, so changing one is a reviewed change.
 - **If the count fails,** because an answer from GitHub is missing, unreadable or cut off, the limit counts as reached. The run is red if it then has nothing else to do.
 - **Pauses:** After 3 failed Claude runs of one bot in 24 hours, that bot pauses. If Claude couldn't sign in or the plan was used up, all bots pause for 24 hours. A Claude run that you cancel counts as a failed one. A pause holds back only what starts by itself. Your commands and a task that you start by hand for one issue still work, within the daily limit.
 
+## Weekly checks
+
+`.github/workflows/weekly-checks.yml` tests the repo every Monday in ways that pull requests aren't tested. It has no secrets and can't write to GitHub, because it runs new versions of other people's packages. Claude isn't called.
+
+| Job | What it does |
+|---|---|
+| `newest-packages` | takes the newest version of every Python package that `pyproject.toml` allows, lists what changed, and runs every code check. Nothing is committed |
+| `make-a-video` | makes a new Manim and a new Remotion video from the templates, drafts them without audio, and checks that each draft exists and has the right size |
+| `reminders` | fails when something waits for you, as listed below |
+
+**They don't cover** voices, audio or the GPU worker. Nothing is spoken, transcribed or trained, and the GPU worker's own packages aren't tried. So a green run says nothing about these.
+
+**If GitHub stops every schedule in the repo, the weekly checks stop too,** and no reminder comes. GitHub does that after 60 days without activity.
+
+**`reminders` fails when:**
+
+- the Claude token expires in less than 30 days, by `claude_token_expires` in `scripts/bots/settings.json`. [How to renew it](PR_REVIEW.md#renewing-the-claude-token)
+- `release.yml` or `upkeep.yml` hasn't had a scheduled run for 3 days. GitHub may have switched the schedule off: `gh workflow enable <file>` switches it on again
+- `release.yml` didn't make a release or version tag that is newer than `releases_from` in the same file. Find out who made it. If it is fine, set `releases_from` to that version in a pull request
+- one of these couldn't be checked
+
+**So far a failed check is only red on the Actions page.** To run the checks now, or to let one job fail on purpose:
+
+```bash
+gh workflow run weekly-checks.yml
+gh workflow run weekly-checks.yml -f fail=make-a-video
+```
+
+Two jobs save what they found as an artifact for 7 days: `packages.json` has the `name`, `old` and `new` version of each changed package, and `reminders.json` the reminders that failed. Both can be wrong on purpose if a new package is malicious, so code that reads them must check every field.
+
 ## Known limits
 
 - A contributor's own workflow can use the same concurrency group, and so cancel a run. The next run finds the commands that no run had chosen yet, and a `/bot stop` without an answer. Write any other command again.
 - Up to 100 runs can wait. GitHub cancels any more, and the next run finds those commands too.
 - **Many issues at once** can't start more Claude runs than the limits allow, but they can hold up your commands. A command waits behind the runs that are already in the queue, which can take an hour or more. They can also use up the 1,000 requests an hour that GitHub allows all workflows of this repo together. Each scheduled run and each command needs about one request for every issue opened by others in the last 30 hours, so roughly 250 issues are enough if three such runs fall into one hour. Until the hour is over, no Claude run starts, `/bot stop` doesn't work, and the review of pull requests can fail too. To end it, set `UPKEEP_TRIAGE` to `off`, so that new issues start nothing, cancel the waiting runs, and limit who can open issues under "Interaction limits" in the repo's settings.
 - **Cancelled runs can pause automatic triage.** GitHub may list `ask` as cancelled although Claude never started. Such a run counts as a failed Claude run, and three of them in 24 hours pause the bot. A contributor's workflow in the same concurrency group could cause that. Your commands still work.
-- Logs, summaries and artifacts are public. They hold only fixed sentences, numbers and names made by code. The exceptions are the report on an issue and two artifacts: `task` with the text of the issue, and `answer` with Claude's checked answer. Artifacts are deleted after a day.
+- Logs, summaries and artifacts are public. Those of the bots hold only fixed sentences, numbers and names made by code. The exceptions are the report on an issue and two artifacts: `task` with the text of the issue, and `answer` with Claude's checked answer. The logs of the weekly checks can hold any text from other people's packages, so never trust what they say. Artifacts are deleted after a day, those of the weekly checks after 7 days.
 - If a run is cancelled while Claude works, by you or through the concurrency group, nothing more is written. The status comment keeps saying that Claude is looking into it, and the issue isn't triaged again by itself, also if it is new. For 7 days, the summary of each run names such open issues under "Never finished". Write `/bot triage` there to start again.

@@ -149,9 +149,11 @@ def counts(run, event):
         return False
     if event == "issue_comment" and run["actor"]["id"] != int(os.environ["GITHUB_REPOSITORY_OWNER_ID"]):
         return False
-    if is_waiting(run) and run["run_number"] > int(os.environ["GITHUB_RUN_NUMBER"]):
-        return False
     return run["conclusion"] != "skipped"
+
+
+def is_next_in_line(run):
+    return is_waiting(run) and run["run_number"] > int(os.environ["GITHUB_RUN_NUMBER"])
 
 
 def list_runs(since, event):
@@ -161,7 +163,7 @@ def list_runs(since, event):
         listed = read_list(path, "workflow_runs", event=event, created=f">={since.strftime('%Y-%m-%dT%H:%M:%SZ')}", **only)
         if len(listed) >= MOST_LISTED:
             raise TooMany
-        return [run for run in listed if counts(run, event)]
+        return [run for run in listed if counts(run, event) and not is_next_in_line(run)]
     except (KeyError, TypeError, ValueError):
         raise Unavailable from None
 
