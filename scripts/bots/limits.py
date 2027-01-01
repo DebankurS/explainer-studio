@@ -13,7 +13,8 @@ LONGEST_WAIT = timedelta(hours=6)
 EVENTS = ("schedule", "workflow_dispatch", "issue_comment", "issues")
 MOST_LISTED = 1000
 MOST_BYTES = 1_000_000
-NOTHING_DONE = {("pick", "success"), ("claim", "skipped"), ("ask", "skipped")}
+CHOSEN = ("pick", "success")
+NOTHING_DONE = {CHOSEN, ("claim", "skipped"), ("ask", "skipped")}
 PAUSES_ALL = ("sign_in", "plan_used_up")
 BOT_LIMITS = (
     ("triage_of_others_issues_per_day", {"bot": "triage", "cause": "automatic"}),
@@ -116,8 +117,9 @@ def read_run(run):
     jobs = read_list(f"{base}/jobs", "jobs", filter="all")
     asks = [job["conclusion"] for job in jobs if job["name"] == "ask"]
     times = [read_time(job["started_at"]) for job in jobs if job["name"] == "ask" and job["conclusion"] != "skipped" and job["started_at"]]
-    ended = {(job["name"], job["conclusion"]) for job in jobs if job["name"] in ("pick", "claim", "ask")}
-    artifacts = read_list(f"{base}/artifacts", "artifacts") if jobs and ended != NOTHING_DONE else []
+    ended = {(job["name"], job["conclusion"]) for job in jobs if job["name"] != "report"}
+    idle = ended >= NOTHING_DONE and all(conclusion == "skipped" for _, conclusion in ended - {CHOSEN})
+    artifacts = read_list(f"{base}/artifacts", "artifacts") if jobs and not idle else []
     started = any(conclusion != "skipped" for conclusion in asks)
     failure, step, unreadable = None, None, []
     if started or any(item["name"] == "step" for item in artifacts):

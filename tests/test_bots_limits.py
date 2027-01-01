@@ -242,6 +242,9 @@ NOTHING_DONE = [("pick", "success", None), ("claim", "skipped", None), ("ask", "
     [
         ([], 1),
         (NOTHING_DONE, 1),
+        ([*NOTHING_DONE, ("post", "skipped", None), ("report", "success", None)], 1),
+        ([*NOTHING_DONE, ("later", "success", None)], 3),
+        ([*NOTHING_DONE, ("later", None, None)], 3),
         ([("pick", "failure", None), *NOTHING_DONE[1:]], 3),
         ([NOTHING_DONE[0], ("claim", "failure", None), NOTHING_DONE[2]], 3),
         ([*NOTHING_DONE, ("claim", "success", None)], 3),
