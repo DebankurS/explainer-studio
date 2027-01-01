@@ -111,7 +111,7 @@ CI already stops what code can prove about the documents. In each pull request, 
 
 **When it runs:** when a pull request is opened or gets new commits, and changes anything other than tests, lock files, images, fonts or `scripts/review/`. It always looks at the whole pull request at its newest commit, and a newer push stops the older check. Drafts and pull requests from bots get none. A pull request by someone else gets one under the same conditions as [the review](PR_REVIEW.md#the-workflow). It has no off switch, and `UPKEEP` doesn't change it.
 
-**What people see:** one comment, changed in place, with each line that no longer fits, the reason, the place in the code and a proposed text. If there is nothing to say, no comment is opened.
+**What people see:** one comment, changed in place, with each line that no longer fits, the reason, the place in the code and a proposed text. "New link or command: check it first" stands above a line if the proposed text or the reason has a link, an address or a command that the old text lacks; code looks for typical forms, so it can miss one. If there is nothing to say, no comment is opened.
 
 | Result | The check `docs` |
 |---|---|

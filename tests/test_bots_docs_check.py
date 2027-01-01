@@ -2,6 +2,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 from datetime import timedelta
 
 import pytest
@@ -438,6 +439,110 @@ def test_nasty_texts_stay_in_their_place(repo, check):
     assert f"  `````\n  {old}\n  `````" in check.comment and "  ````\n  ```\n  ````" in check.comment
     outside = check.comment.replace(old, "")
     assert "@someone" not in outside and "](https://a.example" not in outside and "<b>" not in outside
+
+
+OLD_AND_NEW = [
+    ("The pace is 150 words.", "The pace is 140 words.", False),
+    ("See [this](a.md) and `b`.", "See [this](a.md) or `b`.", False),
+    ("It is a well-known size - 5.", "It is a well-made size - 6.", False),
+    ("    - a nested item", "    - another nested item", False),
+    ("   three spaces", "   3 spaces", False),
+    ("Run ``a``.", "Run `a`.", False),
+    ("It is in `voice.py`.", "It is in `draft.py`.", False),
+    ("It is in voice.py.", "It is in explainer/draft.py.", False),
+    ("See [this](a.md).", "See [this](c.md).", True),
+    ("See https://example.com/a.", "See https://example.com/b.", True),
+    ("See https://example.com/a.", "See https://example.com/A.", True),
+    ("See a.", "See www.example.com.", True),
+    ("See a.", "See example.com.", True),
+    ("See a.", "See example.com/setup.", True),
+    ("See a.", "See evil.py.", True),
+    ("See a.", "See draft.py.example.com.", True),
+    ("See a.", "See 192.0.2.1.", True),
+    ("See a.", "See localhost:8000.", True),
+    ("See a.", "See [a](//example.com).", True),
+    ("See a.", "See [a](javascript:x).", True),
+    ("See a.", "See <a href=x>a</a>.", True),
+    ("See a.", "See <https://example.com>.", True),
+    ("See a.", "See &#104;ttps://example.com.", True),
+    ("See a.", "See [a][b].", True),
+    ("[a]: b.md", "[a]: c.md", True),
+    ("> [a]: b", "> [a]: c", True),
+    ("See a.", "See -https://example.com/b.", True),
+    ("Write to a@example.com.", "Write to b@example.com.", True),
+    ("Run `a b`.", "Run `a c`.", True),
+    ("Run `a`.", "Run `b.", True),
+    ("Run `a`.", "Run `a`. `", True),
+    ("Run uv add a.", "Run uv add b.", True),
+    ("Run explainer draft a.", "Run explainer move a.", True),
+    ("Run make a.", "Run make b.", True),
+    ("Run uv run a && b.", "Run uv run a.", True),
+    ("Add nothing.", "Add --force.", True),
+    ("Use --to a.", "Use --to=b.", True),
+    ("Run it.", "Run curl example.", True),
+    ("Run it.", "Run Curl example.", True),
+    ("Run it.", "Run cu**r**l example.", True),
+    ("Run it.", "Run cu<b></b>rl example.", True),
+    ("Run it.", "Run &#99;url example.", True),
+    ("Run it.", "Pipe it into | sh", True),
+    ("Run it.", "Type /plugin install a.", True),
+    ("Run it.", "Add $(a b).", True),
+    ("Run it.", "Set A=b first.", True),
+    ("Run it.", "Install someone/something.", True),
+    ("    make a", "    make b", True),
+    ("\tmake a", "\tmake b", True),
+    (">     make a", ">     make b", True),
+    ("See a.", "    See b.", True),
+]
+
+
+@pytest.mark.parametrize(("old", "new", "warned"), OLD_AND_NEW)
+def test_a_proposal_with_a_new_link_or_command_is_marked(repo, check, old, new, warned):
+    repo.commit({MANIM: f"one\n\n{old}\n", "explainer/voice.py": "x\n"})
+    assert check.post(item(old=old, new=new))[0] == 1
+    assert (docs_check.LOOK_FIRST in check.comment) == warned
+    if warned:
+        assert check.comment.index(docs_check.LOOK_FIRST) < check.comment.index("**Why:**") < check.comment.index("Proposed:")
+
+
+@pytest.mark.parametrize("before", ["- ```bash\n", "~~~\nx\n"])
+def test_a_proposal_in_a_code_block_is_always_marked(repo, check, before):
+    repo.commit({MANIM: f"{before}echo a\n"})
+    check.post(item(line=before.count("\n") + 1, old="echo a", new="echo b"))
+    assert docs_check.LOOK_FIRST in check.comment
+
+
+@pytest.mark.parametrize(
+    ("why", "warned"),
+    [
+        ("make_draft() in explainer/draft.py makes it with sound.", False),
+        ("The options make --live open the preview.", False),
+        ("See https://example.com.", True),
+        ("See example.com/setup.", True),
+        ("Run curl example.", True),
+        ("Run cu\u2060rl example.", True),
+        ("Type /plugin install a.", True),
+    ],
+)
+def test_a_link_or_command_in_the_reason_is_marked_too(check, why, warned):
+    check.post(item(why=why))
+    assert (docs_check.LOOK_FIRST in check.comment) == warned
+
+
+def test_a_file_that_only_looks_like_ours_is_marked(repo, check):
+    repo.commit({"evil.com/a.md": "x\n", "example.com": "x\n", CODE: "x\n"})
+    for name in ("evil.com/a.md", "example.com"):
+        check.post(item(new=f"See {name}."))
+        assert docs_check.LOOK_FIRST in check.comment, name
+
+
+@pytest.mark.parametrize(
+    "part", ["a", "a.", "-a", "://", "a@", "] ", "][", "<", "<a", "$(", "sh ", "`", "[", "www.", "=", "> ", "\t", "/", "a/", "1."]
+)
+def test_no_pattern_is_slow(part):
+    begin = time.monotonic()
+    docs_check.needs_a_look("a", (part * 3000)[:3000] + "!", (part * 300)[:300])
+    assert time.monotonic() - begin < 2
 
 
 def test_an_empty_proposal_deletes_the_line(check):

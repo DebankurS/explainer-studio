@@ -14,6 +14,7 @@ from github_api import Unavailable, load_json, read, read_list, write
 from inputs import COMMIT, IMAGE_OR_FONT, MAX_DIFF_BYTES, as_text, changed_files, git, inside
 from issues import LINE_BREAK, clean
 from limits import WINDOW, read_time
+from look_first import code_lines, needs_a_look, our_files
 from status import GITHUB_ACTIONS, issue_path
 from triage import count_lines, read_paths
 
@@ -33,6 +34,7 @@ TABLES = tuple(
     (f"<!-- commands: {name} (written by scripts/dev.py docs) -->", f"<!-- end of commands: {name} -->") for name in ("videos", "voice")
 )
 MOST_WHY = 300
+LOOK_FIRST = "**New link or command: check it first.**"
 NOT_CHECKED = {
     "count_failed": "The checks of the last 24 hours couldn't be counted, so none started.",
     "too_large": "The change is too large. Split it into smaller pull requests.",
@@ -87,6 +89,7 @@ class Line:
     why: str
     path: str
     line: int
+    look_first: bool
 
     @property
     def is_for_agents(self):
@@ -205,7 +208,8 @@ def check_line(item, documents, paths, commit):
     nearest = min(numbers, key=lambda number: (abs(number - item["line"]), number), default=None)
     if nearest is None or nearest in generated_lines(item["document"], text):
         return None
-    return Line(item["document"], nearest, old, new, item["why"], place["path"], place["line"])
+    look_first = needs_a_look(old, new, visible(item["why"]), our_files(paths), nearest in code_lines(text))
+    return Line(item["document"], nearest, old, new, item["why"], place["path"], place["line"], look_first)
 
 
 def check_lines(answer, commit):
@@ -225,7 +229,8 @@ def show_block(label, text):
 
 
 def show_line(line, place):
-    rows = [f"**Why:** {escape(line.why, MOST_WHY)} **In the code:** {link(place, line.path, line.line)}", *show_block("Now:", line.old)]
+    rows = [LOOK_FIRST] if line.look_first else []
+    rows += [f"**Why:** {escape(line.why, MOST_WHY)} **In the code:** {link(place, line.path, line.line)}", *show_block("Now:", line.old)]
     rows += show_block("Proposed:", line.new) if line.new.strip() else ["Proposed: delete this line."]
     return "\n".join([f"- **{link(place, line.document, line.number)}**", *(f"  {row}" for row in rows)])
 
