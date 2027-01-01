@@ -485,12 +485,12 @@ def test_a_new_comment_still_answers_the_command(run):
 
 
 def test_a_line_that_doesnt_exist_isnt_linked(run):
-    last = len((ROOT / "SECURITY.md").read_text().splitlines())
+    last = len((ROOT / "CONTRIBUTING.md").read_text().splitlines())
     for line, linked in ((last, True), (last + 1, False)):
-        done = run(place("SECURITY.md", line))
-        link = f"[SECURITY.md](https://github.com/owner/repo/blob/{HEAD}/SECURITY.md)"
+        done = run(place("CONTRIBUTING.md", line))
+        link = f"[CONTRIBUTING.md](https://github.com/owner/repo/blob/{HEAD}/CONTRIBUTING.md)"
         body = html.unescape(done["writes"][0][2]["body"]).replace("\u200b", "")
-        assert (link in body) != linked and (f"SECURITY.md?plain=1#L{line})" in body) == linked and (f"line {line}" in body) == linked
+        assert (link in body) != linked and (f"CONTRIBUTING.md?plain=1#L{line})" in body) == linked and (f"line {line}" in body) == linked
 
 
 @pytest.mark.parametrize(("content", "lines"), [(b"", 0), (b"a", 1), (b"a\n", 1), (b"a\nb", 2)])
@@ -632,7 +632,7 @@ def test_the_commands_exist_and_the_schema_lists_the_same():
 def test_every_value_has_its_words():
     known = ask.read_schema("triage")["properties"]
     assert set(known["kind"]["enum"]) == set(triage.KINDS) and set(triage.LABELS) == set(triage.KINDS) - {"other"}
-    assert set(known["verdict"]["enum"]) == {*triage.VERDICTS, "security"}
+    assert set(known["verdict"]["enum"]) == set(triage.VERDICTS)
     assert set(known["next"]["properties"]["kind"]["enum"]) == set(triage.NEXT) and set(post.WHY) == set(ask.REASONS)
     prompt = ask.read_prompt("triage")
     assert all(
@@ -727,13 +727,6 @@ def test_a_report_that_is_too_long_for_a_comment_is_refused(run):
     assert done["code"] == 1 and post.WHY["unusable_answer"] in body["body"] and status.read_marker(body["body"])["result"] == "failed"
 
 
-def test_a_security_problem_gets_no_details(run, github):  # noqa: F811
-    done = run(triage.SECURITY)
-    ((_, _, body),) = done["writes"]
-    assert done["code"] == 0 and "https://github.com/owner/repo/security/advisories/new" in body["body"]
-    assert "don't add any details" in body["body"] and "Likely cause" not in body["body"] + done["summary"]
-
-
 @pytest.fixture
 def asked(claude, github, start, tmp_path, monkeypatch, capfd):  # noqa: F811
     offer_new(github, an_issue(4, user=OWNER))
@@ -759,12 +752,6 @@ def test_claude_gets_the_issue_only_as_files(asked, claude):  # noqa: F811
     (call,) = claude.calls
     assert "SECRET-ISSUE" in call["files"]["task/issue.json"] and "SECRET-ISSUE" not in shown
     assert "SECRET-ISSUE" not in json.dumps([call["args"], call["prompt"], call["env"]])
-
-
-@pytest.mark.parametrize("more", [{}, {"summary": f"The token is {TOKEN}"}, {"made up": 1}])
-def test_a_security_verdict_leaves_only_the_verdict(asked, more):
-    code, name, written, shown = asked(ANSWER | {"verdict": "security"} | more)
-    assert (code, name, written) == (0, "answer.json", {"task": "triage", "answer": {"verdict": "security"}}) and TOKEN not in shown
 
 
 @pytest.mark.parametrize("answer", [place("made/up.py"), changed(duplicates=[9]), command("render"), changed(missing=["x"] * 6)])

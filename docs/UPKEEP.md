@@ -64,7 +64,6 @@ Without a number, it takes the oldest new issue. That counts as automatic triage
 - **What Claude gets:** the title and text of the issue, your comments, and the titles of the open issues and of those closed in the last 90 days. The report says how many comments by others were left out. `scripts/bots/issues.py` takes the text from the page as GitHub shows it, so text hidden in the source, such as an HTML comment or the alt text of an image, isn't in it. Formulas, diagrams, maps, 3D models and any content that the code doesn't know are replaced by a word such as `[diagram]`, because their source can hold text that nobody sees. Quotes and struck-out text stay marked. Long texts are cut.
 - **What Claude can answer:** only the fields and values in `scripts/bots/triage.schema.json`. `scripts/bots/triage.py` refuses the whole answer if a file doesn't exist, a duplicate wasn't in the list, or a command isn't on the list. A line number that the file doesn't have is only left out. Claude never writes a command: it picks one, and code builds the line.
 - **Labels:** code adds `bug`, `enhancement`, `documentation` or `question` if the issue has none of them. It removes none and closes nothing.
-- **A possible security problem:** everything but that verdict is removed before the answer is saved. The comment gives no details and links to private reporting.
 
 ## The status comment
 

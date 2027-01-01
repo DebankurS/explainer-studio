@@ -24,7 +24,6 @@ Fill in the fields:
   - `works_as_documented`: the code and the documents agree, and the issue expects something else
   - `needs_info`: without an answer from the author nobody can tell
   - `needs_worker`: telling for sure needs a GPU or the GPU worker, a voice, a recording, or someone who listens. Also give the likely cause in the code
-  - `security`: the issue describes, or may describe, a way to harm someone, to reach data or credentials, or to run code that shouldn't run. If you hesitate, choose this. Our code then removes everything else that you wrote
   - `unclear`: none of these fits, such as for most features
 - **`evidence`:** only files that you opened, with the line number that Read shows.
 - **`duplicates`:** only issues that are about the same thing, not ones that are merely related.
