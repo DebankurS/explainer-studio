@@ -25,6 +25,7 @@ SUMMARIES = {
     "started": "The status comment on #{item} says that Claude has started.",
     "held_back": "The status comment on #{item} says that the command was held back.",
     "left_alone": "#{item} has the label `no-bots` by now, so nothing was recorded and Claude doesn't start.",
+    "has_status": "#{item} has a status comment by now, so nothing was recorded, and it isn't looked at a second time.",
     "stopped": "#{item} has the label `no-bots`, and its status comment says so.",
     "failed": "GitHub didn't confirm the label `no-bots` on #{item}. Its status comment says so. Add the label by hand.",
     "not_answered": "#{item} has the label `no-bots`. Only the status comment may be missing, because GitHub gave no usable answer.",
@@ -36,7 +37,7 @@ CHECK_SUMMARIES = {
     "passed": "Issue #{issue} says that the check passes again.",
     "left_alone": "Issue #{issue} has the label `no-bots` by now, so nothing was recorded and Claude doesn't start.",
 }
-WENT_WELL = ("started", "held_back", "left_alone", "stopped")
+WENT_WELL = ("started", "held_back", "left_alone", "has_status", "stopped")
 LIMIT_REACHED = "The bots have used up their Claude runs for now. They can start again on {day} at {time} UTC at the earliest."
 COUNT_FAILED = "The bots couldn't count their Claude runs of the last 24 hours, so none starts. Wait until a run can count them again."
 
@@ -63,9 +64,11 @@ def answer(number, command, status, result, retry_at=None):
     return result
 
 
-def record(number, command, result, retry_at=None):
+def record(number, command, result, retry_at=None, only_first=False):
     status = read_status(number)
     refuse_answered(command, status)
+    if only_first and status.comment is not None:
+        return "has_status"
     if is_left_alone(number):
         return "left_alone"
     return answer(number, command, status, result, retry_at)
@@ -121,7 +124,7 @@ def claim(step):
     if step["mode"] != "on" or number is None or step["task"] not in ("stop", HELD_BACK, *STARTS):
         raise Refused("This step can't be recorded on an issue or a pull request.")
     if step["task"] in STARTS:
-        return record(number, command, "started")
+        return record(number, command, "started", only_first=step["cause"] == "automatic")
     if command is None:
         raise Refused("Only a command can stop the bots or be held back.")
     return stop(number, command) if step["task"] == "stop" else record(number, command, "held_back", step.get("retry_at"))
@@ -146,7 +149,7 @@ def main():
             result = claim(step)
             text = SUMMARIES[result].format(item=step["item"])
         if issue or result in WENT_WELL:
-            show("nothing recorded" if result == "left_alone" else "recorded on GitHub", text)
+            show("nothing recorded" if result in ("left_alone", "has_status") else "recorded on GitHub", text)
             if result == "started":
                 with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as file:
                     file.write("started=true\n")

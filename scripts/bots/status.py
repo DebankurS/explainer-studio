@@ -110,17 +110,20 @@ def read_status(number):
     return max(found, key=lambda status: (status.last_command, -status.comment), default=Status())
 
 
-def find_started(since):
-    numbers = set()
+def find_statuses(since):
+    found = []
     try:
         for comment in read_list(f"repos/{os.environ['GITHUB_REPOSITORY']}/issues/comments", since=since):
             user = comment["user"]
             if user is not None and user["id"] == GITHUB_ACTIONS and (status := as_status(comment)):
-                if status.marker and status.marker["result"] == "started":
-                    numbers.add(int(ISSUE.search(comment["issue_url"])[1]))
+                found.append((int(ISSUE.search(comment["issue_url"])[1]), status))
     except (KeyError, TypeError):
         raise Unavailable from None
-    return sorted(numbers)
+    return found
+
+
+def find_started(since):
+    return sorted({number for number, status in find_statuses(since) if status.marker and status.marker["result"] == "started"})
 
 
 def write_status(number, status, text, command, result):

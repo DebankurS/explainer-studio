@@ -80,7 +80,7 @@ FACTS = [
     ("scripts/bots/checks.py", UPKEEP, "the last {LOG_LINES} lines of each failed step"),
     ("scripts/bots/checks.py", "scripts/bots/checks.md", "the last {LOG_LINES} lines of each failed step"),
     ("scripts/bots/checks.py", UPKEEP, "Once the failure is {LOG_HOURS} hours old"),
-    (BOTS, REVIEW, "expect it to stop working around {claude_token_expires:%-d %B %Y}"),
+    (BOTS, REVIEW, "expect it to stop working around {claude_token_expires.day} {claude_token_expires:%B %Y}"),
     ("scripts/bots/reminders.py", REVIEW, "fail when it is less than {TOKEN_DAYS} days away"),
     ("scripts/bots/reminders.py", UPKEEP, "the Claude token expires in less than {TOKEN_DAYS} days"),
     ("scripts/bots/reminders.py", UPKEEP, "hasn't had a scheduled run for {SCHEDULE_DAYS} days"),
@@ -194,3 +194,8 @@ def test_a_value_that_is_gone_names_the_document():
     source, document, sentence = FACTS[1]
     found = problem(source, document, sentence, text_of(source).replace("WORDS_PER_SECOND = ", "PACE = "), text_of(document))
     assert document in found and "WORDS_PER_SECOND" in found
+
+
+def test_no_date_needs_a_code_that_only_some_systems_know():
+    files = [*(ROOT / "scripts").rglob("*.py"), *(ROOT / "tests").glob("*.py")]
+    assert [path.name for path in files if re.search(r"%[-#][a-zA-Z]", path.read_text(encoding="utf-8"))] == []

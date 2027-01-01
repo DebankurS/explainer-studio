@@ -337,6 +337,89 @@ def test_a_status_that_cant_be_read_holds_up_only_its_issue(start, github):  # n
     assert done["code"] == 1 and done["step"] is None and "about new issues" in done["summary"]
 
 
+def reported(issue, ident=None, **fields):
+    url = f"https://api.github.com/repos/owner/repo/issues/{issue}"
+    return status_comment(ident or issue + 500, None, result="done") | {"issue_url": url, "created_at": when(30)} | fields
+
+
+def old_reports(github, *numbers):  # noqa: F811
+    for number in numbers:
+        github.answer(f"issues_{number}_comments", [[reported(number)]])
+    github.answer("issues_comments", [[reported(number) for number in numbers]])
+
+
+@pytest.mark.parametrize("event", ["schedule", "issues"])
+@pytest.mark.parametrize("old", [1, 30])
+def test_old_issues_with_a_report_cost_one_listing(start, github, event, old):  # noqa: F811
+    numbers = range(100, 100 + old)
+    offer_new(github, *(an_issue(number, comments=2, hours=9) for number in numbers))
+    old_reports(github, *numbers)
+    done = start(event, **ON)
+    assert done["code"] == 0 and done["step"] is None and "Passed over" not in done["summary"]
+    read = [path for path, _ in github.calls() if re.search(r"issues/\d+", path)]
+    oldest = [query["since"] for path, query in github.calls() if path.endswith("issues/comments")]
+    assert read == [] and oldest.count(when(9)) == 1
+
+
+def test_the_listing_begins_with_the_oldest_issue_that_has_comments(start, github):  # noqa: F811
+    offer_new(
+        github,
+        an_issue(21, hours=20, labels=[{"name": "no-bots"}], comments=1),
+        an_issue(22, hours=7, comments=1),
+        an_issue(23, comments=1),
+    )
+    old_reports(github, 22, 23)
+    assert start("issues", **ON)["step"] is None
+    listings = [query["since"] for path, query in github.calls() if path.endswith("issues/comments")]
+    assert when(7) in listings and not {when(20), when(5)} & set(listings)
+
+
+def test_an_old_issue_without_comments_doesnt_make_the_listing_longer(start, github):  # noqa: F811
+    github.run(step=a_step(item=20, state="issue-20"))
+    offer_new(github, an_issue(20, hours=20), an_issue(21, hours=7, comments=1))
+    old_reports(github, 21)
+    assert start("issues", **ON)["step"] is None
+    listings = [query["since"] for path, query in github.calls() if path.endswith("issues/comments")]
+    assert when(7) in listings and when(20) not in listings
+
+
+def test_an_issue_with_only_other_comments_is_found_among_old_ones(start, github):  # noqa: F811
+    offer_new(github, *(an_issue(number, comments=1, hours=9) for number in (21, 22, 23)), an_issue(24, comments=1))
+    copied = reported(24, 900, user={"id": STRANGER})
+    old_reports(github, 21, 22, 23)
+    github.answer("issues_comments", [[reported(21), copied], [reported(22), reported(23)]])
+    github.answer("issues_24_comments", [[copied]])
+    done = start("schedule", **ON)
+    assert done["step"]["item"] == 24
+    assert len({path for path, _ in github.calls() if re.search(r"issues/2[123]", path)}) == 0
+
+
+def test_a_report_that_the_listing_missed_isnt_triaged_again(start, github):  # noqa: F811
+    offer_new(github, an_issue(21, comments=1), an_issue(22, hours=2, comments=1))
+    old_reports(github, 21)
+    github.answer("issues_comments", [[]])
+    done = start("schedule", **ON)
+    assert done["step"]["item"] == 22 and "[#21]" not in done["summary"]
+
+
+@pytest.mark.parametrize("answer", [None, b"oops", b"[]", b"[[{}]]", b'{"message": "SECRET-ERROR"}'])
+def test_without_the_listing_issues_with_comments_wait_and_others_dont(start, github, monkeypatch, answer):  # noqa: F811
+    monkeypatch.setattr(pick, "find_commands", lambda context: [])
+    offer_new(github, *(an_issue(number, comments=1) for number in (21, 22, 23)), an_issue(24, hours=2))
+    (github.folder / "issues_comments").unlink()
+    if answer:
+        github.answer("issues_comments", answer)
+    done = start("issues", **ON)
+    assert done["step"]["item"] == 24 and done["summary"].count(pick.PASSED["unreadable"]) == 3
+    listings = [query["since"] for path, query in github.calls() if path.endswith("issues/comments")]
+    assert listings.count(when(5)) == 1 and not [path for path, _ in github.calls() if re.search(r"issues/2[123]", path)]
+    offer_new(github, an_issue(21, comments=1))
+    done = start("issues", **ON)
+    assert done["code"] == 1 and done["step"] is None and "SECRET-ERROR" not in done["log"]
+    github.answer("issues_comments", [[]])
+    assert start("issues", **ON)["step"]["item"] == 21
+
+
 def test_the_comments_of_waiting_issues_arent_read_at_the_limit(start, github):  # noqa: F811
     offer_new(github, an_issue(21, comments=1), an_issue(22))
     read_one = "repos/owner/repo/issues/21/comments"
@@ -353,10 +436,10 @@ def test_the_comments_of_waiting_issues_arent_read_at_the_limit(start, github): 
 def test_a_tried_issue_with_a_report_isnt_named(start, github):  # noqa: F811
     github.run(step=a_step(item=21, state="issue-21"))
     offer_new(github, an_issue(21, comments=1))
-    github.answer("issues_21_comments", [[status_comment(7, None, result="done")]])
+    old_reports(github, 21)
     done = start("schedule", **ON)
     assert done["code"] == 0 and "[#21]" not in done["summary"]
-    github.answer("issues_21_comments", [[a_comment(1, "x", STRANGER)]])
+    github.answer("issues_comments", [[]])
     assert pick.PASSED["tried"] in start("schedule", **ON)["summary"]
 
 

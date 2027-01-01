@@ -176,10 +176,20 @@ def test_an_attempt_is_recorded_before_claude_starts(run, github):  # noqa: F811
 
 
 @pytest.mark.parametrize(("before", "kept"), [(None, None), (MARKER, MARKER["command"])])
-def test_an_automatic_attempt_keeps_the_last_command(run, github, before, kept):  # noqa: F811
+def test_a_start_by_hand_keeps_the_last_command(run, github, before, kept):  # noqa: F811
     github.answer("issues_12_comments", [[bot_comment(40, before)] if before else []])
-    assert run(a_step(item=12))["code"] == 0
+    assert run(a_step(item=12, cause="manual"))["code"] == 0
     assert posted(github.writes()[0])["command"] == kept
+
+
+def test_an_automatic_attempt_starts_only_without_a_status_comment(run, github):  # noqa: F811
+    assert run(a_step(item=12))["output"] == "started=true\n"
+    before = len(github.writes())
+    for body in (MARKER, "<!-- upkeep {oops} -->"):
+        github.answer("issues_12_comments", [[bot_comment(40, body)]])
+        done = run(a_step(item=12))
+        assert done["code"] == 0 and not done["output"] and len(github.writes()) == before
+        assert "nothing recorded" in done["summary"] and "has a status comment by now" in done["summary"]
 
 
 def test_a_stop_isnt_handled_twice(run, github, tmp_path, monkeypatch):  # noqa: F811
