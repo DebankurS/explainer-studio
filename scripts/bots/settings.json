@@ -9,7 +9,7 @@
   "triage_from": "2027-01-01",
   "claude_token_expires": "2027-12-28",
   "releases_from": "v1.0.0",
-  "docs_from": null,
+  "docs_from": "bc89f015dbf1bf2300708191c5c8963ec618d04f",
   "limits": {
     "claude_runs_per_day": 10,
     "triage_of_others_issues_per_day": 3,
