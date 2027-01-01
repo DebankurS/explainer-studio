@@ -58,6 +58,8 @@ FACTS = [
     (BOTS, UPKEEP, "| Claude runs of all bots | {claude_runs_per_day} |"),
     (BOTS, UPKEEP, "| of those: automatic triage | {triage_of_others_issues_per_day} |"),
     (BOTS, UPKEEP, "| of those: new fixes | {new_fixes_per_day} |"),
+    (BOTS, UPKEEP, "| Runs started by new issues that look for work | {runs_started_by_new_issues_per_day} |"),
+    (BOTS, UPKEEP, "After {runs_started_by_new_issues_per_day} such runs in 24 hours"),
     (BOTS, UPKEEP, "After {failed_runs_before_pause} failed Claude runs of one bot in 24 hours"),
     (BOTS, UPKEEP, "all bots pause for {pause_hours} hours"),
     (BOTS, UPKEEP, "a later run tries again, at most {attempts_per_stop_command} times in 24 hours for the same command"),

@@ -221,6 +221,53 @@ def since(monkeypatch):
     monkeypatch.setattr(pick, "read_settings", lambda: settings)
 
 
+def test_a_new_issue_starts_only_triage(start, github):  # noqa: F811
+    offer_new(github, an_issue(21), an_issue(22, hours=2))
+    done = start("issues", **ON)
+    assert (done["step"]["item"], done["step"]["cause"], done["step"]["task"]) == (21, "automatic", "triage")
+
+
+def test_an_issue_that_is_gone_when_its_run_starts_changes_nothing(start, github):  # noqa: F811
+    done = start("issues", **ON)
+    assert done["code"] == 0 and done["step"] is None and "nothing to do" in done["summary"]
+    offer_new(github, an_issue(21), an_issue(22, hours=2))
+    (github.folder / "issues_22").unlink()
+    (github.folder / "issues_21").unlink()
+    done = start("issues", **ON)
+    assert done["code"] == 1 and done["step"] is None and "task" not in done["output"]
+
+
+def test_a_command_waits_for_its_own_run(start, github):  # noqa: F811
+    github.answer("issues_comments", [[comment(1, "/bot stop")]])
+    assert start("issues", **ON)["step"] is None
+    assert start("schedule", **ON)["step"]["task"] == "stop"
+
+
+def test_many_new_issues_start_three_triages_and_then_cost_one_call_each(start, github):  # noqa: F811
+    waiting = [an_issue(number, hours=5) for number in range(21, 41)]
+    offer_new(github, *waiting)
+    triaged = []
+    for _ in waiting:
+        before = len(github.calls())
+        done = start("issues", **ON)
+        cost = len(github.calls()) - before
+        assert done["code"] == 0
+        if done["step"]:
+            triaged.append(done["step"]["item"])
+        github.run("success" if done["step"] else "skipped", done["step"], event="issues", actor={"id": STRANGER})
+    assert triaged == [21, 22, 23] and cost == 1 and pick.FLOODED in done["summary"]
+    github.answer("issues_comments", [[comment(1, "/bot triage")]])
+    done = start("issue_comment", **ON)
+    assert done["step"]["item"] == 12 and done["step"]["cause"] == "command" and "3 of 10" in done["summary"]
+
+
+def test_a_failed_count_starts_no_claude_for_a_new_issue(start, github):  # noqa: F811
+    offer_new(github, an_issue(21))
+    (github.folder / "actions_workflows_upkeep.yml_runs_issues").unlink()
+    done = start("issues", **ON)
+    assert done["code"] == 1 and done["step"] is None and "task" not in done["output"] and "the count failed" in done["summary"]
+
+
 def test_new_issues_by_others_are_looked_at_oldest_first(start, github):  # noqa: F811
     offer_new(github, an_issue(22, hours=2), an_issue(21, hours=3), an_issue(20, hours=9, user=OWNER))
     done = start("schedule", **ON)

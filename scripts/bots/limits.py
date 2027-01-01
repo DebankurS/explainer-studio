@@ -9,7 +9,8 @@ from github_api import Unavailable, load_json, read, read_list
 from steps import check_step
 
 WINDOW = timedelta(hours=24)
-EVENTS = ("schedule", "workflow_dispatch", "issue_comment")
+LONGEST_WAIT = timedelta(hours=6)
+EVENTS = ("schedule", "workflow_dispatch", "issue_comment", "issues")
 MOST_LISTED = 1000
 MOST_BYTES = 1_000_000
 PAUSES_ALL = ("sign_in", "plan_used_up")
@@ -103,7 +104,9 @@ def read_failure(artifacts):
 
 def read_run(run):
     base = f"repos/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{run['id']}"
-    asks = [job["conclusion"] for job in read_list(f"{base}/jobs", "jobs", filter="all") if job["name"] == "ask"]
+    jobs = [job for job in read_list(f"{base}/jobs", "jobs", filter="all") if job["name"] == "ask"]
+    asks = [job["conclusion"] for job in jobs]
+    times = [read_time(job["started_at"]) for job in jobs if job["conclusion"] != "skipped" and job["started_at"]]
     artifacts = read_list(f"{base}/artifacts", "artifacts")
     started = any(conclusion != "skipped" for conclusion in asks)
     failure, step, unreadable = None, None, []
@@ -123,7 +126,7 @@ def read_run(run):
             failure = "other"
             unreadable.append("failure.json")
     claude = started or (not asks and run["status"] != "completed")
-    return Run(run["id"], read_time(run["created_at"]), claude, failure, step, tuple(unreadable))
+    return Run(run["id"], max([read_time(run["created_at"]), *times]), claude, failure, step, tuple(unreadable))
 
 
 def counts(run, event):
@@ -134,20 +137,33 @@ def counts(run, event):
         return False
     if event == "issue_comment" and run["actor"]["id"] != int(os.environ["GITHUB_REPOSITORY_OWNER_ID"]):
         return False
+    if run["status"] == "pending" and run["run_attempt"] == 1:
+        return False
     return run["conclusion"] != "skipped"
 
 
-def read_history(now):
-    since = (now - WINDOW).strftime("%Y-%m-%dT%H:%M:%SZ")
+def list_runs(since, event):
     path = f"repos/{os.environ['GITHUB_REPOSITORY']}/actions/workflows/upkeep.yml/runs"
+    only = {"actor": os.environ["GITHUB_REPOSITORY_OWNER"]} if event == "issue_comment" else {}
+    try:
+        listed = read_list(path, "workflow_runs", event=event, created=f">={since.strftime('%Y-%m-%dT%H:%M:%SZ')}", **only)
+        if len(listed) >= MOST_LISTED:
+            raise Unavailable
+        return [run for run in listed if counts(run, event)]
+    except (KeyError, TypeError, ValueError):
+        raise Unavailable from None
+
+
+def too_many_new_issues(now):
+    return len(list_runs(now - WINDOW, "issues")) >= read_settings()["limits"]["runs_started_by_new_issues_per_day"]
+
+
+def read_history(now):
     runs, failed = [], False
     for event in EVENTS:
-        only = {"actor": os.environ["GITHUB_REPOSITORY_OWNER"]} if event == "issue_comment" else {}
         try:
-            listed = read_list(path, "workflow_runs", event=event, created=f">={since}", **only)
-            failed = failed or len(listed) >= MOST_LISTED
-            wanted = [run for run in listed if counts(run, event)]
-        except (Unavailable, KeyError, TypeError, ValueError):
+            wanted = list_runs(now - WINDOW - LONGEST_WAIT, event)
+        except Unavailable:
             failed = True
             continue
         for run in wanted:
@@ -155,4 +171,4 @@ def read_history(now):
                 runs.append(read_run(run))
             except (Unavailable, KeyError, TypeError, ValueError):
                 failed = True
-    return History(now, runs, failed)
+    return History(now, [run for run in runs if run.created >= now - WINDOW], failed)
