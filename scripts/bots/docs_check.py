@@ -67,6 +67,10 @@ class Outdated(Exception):
     pass
 
 
+def is_for_agents(path):
+    return inside(path, FOR_AGENTS)
+
+
 @dataclass(frozen=True)
 class Line:
     document: str
@@ -79,7 +83,7 @@ class Line:
 
     @property
     def is_for_agents(self):
-        return inside(self.document, FOR_AGENTS)
+        return is_for_agents(self.document)
 
 
 def is_covered(path):
@@ -97,8 +101,13 @@ def build_files(start, head):
     diff = as_text(git(ROOT, *DIFF, start, head, "--", *(name for name, _ in files)))
     if len(diff.encode()) > MAX_DIFF_BYTES:
         raise ValueError("the change is too large")
+    documents = list_documents(read_paths(ROOT, head))
     return {
-        "check.json": {"documents": list_documents(read_paths(ROOT, head)), "files": [path for _, path in files]},
+        "check.json": {
+            "documents_for_agents": [path for path in documents if is_for_agents(path)],
+            "other_documents": [path for path in documents if not is_for_agents(path)],
+            "files": [path for _, path in files],
+        },
         "change.json": {"diff": diff.split("\n")},
     }
 

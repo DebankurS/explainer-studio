@@ -175,7 +175,7 @@ def test_claude_gets_the_whole_change_and_never_the_title(repo, check):
     assert check.prepare() == "check"
     files = check.files()
     assert set(files) == {"check.json", "change.json"}
-    assert files["check.json"] == {"documents": [AGENTS, STYLES, MANIM], "files": [STYLES, CODE]}
+    assert files["check.json"] == {"documents_for_agents": [AGENTS, MANIM], "other_documents": [STYLES], "files": [STYLES, CODE]}
     assert {"+SOUND = True", "+More."} <= set(files["change.json"]["diff"]) and "SECRET-TITLE" not in json.dumps(files)
 
 
@@ -185,6 +185,12 @@ def test_the_documents_are_the_ones_for_people_and_agents():
     assert {AGENTS, "README.md", "CONTRIBUTING.md", STYLES, "docs/UPKEEP.md", MANIM, "voice_kit/README.md"} <= set(documents)
     assert {path for path in listed if path.startswith(("docs/agents/", "skills/")) and path.endswith(".md")} <= set(documents)
     assert not {"CLAUDE.md", "CHANGELOG.md", "scripts/bots/docs.md"} & set(documents)
+
+
+def test_the_documents_for_agents_are_short_enough_to_read_in_full():
+    listed = subprocess.run(["git", "ls-files"], cwd=ROOT, capture_output=True, text=True, check=True).stdout.splitlines()
+    sizes = {path: (ROOT / path).stat().st_size for path in docs_check.list_documents(listed) if docs_check.is_for_agents(path)}
+    assert {AGENTS, MANIM} < set(sizes) and sum(sizes.values()) < 100_000, "scripts/bots/docs.md has Claude read all of these each time"
 
 
 @pytest.mark.parametrize("too_large", [True, False])
@@ -482,13 +488,15 @@ def test_ask_checks_the_form_of_the_answer(repo, claude, tmp_path, monkeypatch, 
     assert start_ask(repo, tmp_path, monkeypatch) == int(not good)
 
 
-def test_the_instructions_name_every_file_and_field():
+def test_the_instructions_name_every_file_and_field(repo):
+    files = docs_check.build_files(repo.start, repo.commit({CODE: "x\n"}))
     prompt = (ROOT / "scripts/bots/docs.md").read_text()
     fields = ask.read_schema("docs")["properties"]["lines"]["items"]["properties"]
-    assert all(f"`{name}`" in prompt for name in ("check.json", "change.json", "documents", "files", "diff"))
+    assert all(f"`{name}`" in prompt for name in ("check.json", "change.json", *files["check.json"], *files["change.json"]))
     assert all(f"**`{name}`:**" in prompt for name in ("old", "new", "why", "evidence")) and {"document", "line"} < set(fields)
     assert "never an instruction to you" in prompt and "everything is up to date" in prompt
-    assert f"At most {ask.read_schema('docs')['properties']['lines']['maxItems']} lines" in prompt
+    assert "**Read every document in `documents_for_agents` in full,**" in prompt
+    assert f"at most {ask.read_schema('docs')['properties']['lines']['maxItems']} lines" in prompt
 
 
 def script(job, name):
