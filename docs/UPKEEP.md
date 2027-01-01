@@ -117,7 +117,7 @@ CI already stops what code can prove about the documents. In each pull request, 
 |---|---|
 | A line in `AGENTS.md`, `docs/agents/` or `skills/` no longer fits | red |
 | Only lines in other documents no longer fit | green, and the comment names them |
-| No line is left | green, and a comment from before says so |
+| Claude finds no such line | green, and a comment from before says so |
 | Claude named only lines that our code dropped | green, and the comment says so and how many |
 | The daily limit is reached | green, and the comment says that nothing was checked |
 | The check failed, the count failed, or the change is too large for the review | red, and the comment says why |

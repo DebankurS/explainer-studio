@@ -307,7 +307,7 @@ def test_which_documents_make_it_red(repo, check, document, red):
 
 def test_without_a_stale_line_there_is_no_new_comment(repo, check):
     repo.commit({CODE: "x\n"})
-    assert check.post() == (0, []) and "found no line" in check.summary
+    assert check.post() == (0, []) and check.summary.startswith("## No line found that this change makes wrong\n")
 
 
 WRONG = {

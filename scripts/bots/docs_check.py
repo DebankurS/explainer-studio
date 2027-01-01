@@ -45,7 +45,7 @@ NOT_CHECKED = {
     "unusable_answer": "Claude's answer didn't pass our checks, so it isn't shown.",
     "other": "Something else went wrong.",
 }
-FITS = "## The documents fit this change\n\nClaude found no line that this pull request makes wrong."
+FITS = "## No line found that this change makes wrong\n\nClaude found no line that this pull request makes wrong."
 ALL_DROPPED = (
     "## No line that can be shown\n\nClaude named lines that no longer fit, but none of them passed our checks, for example because the "
     "old text isn't in the document. So this doesn't say that the documents fit this change. Look at them yourself."
