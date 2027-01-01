@@ -312,6 +312,7 @@ WRONG = {
     "a path outside": {"document": "../AGENTS.md"},
     "no such file": {"place": ("explainer/none.py", 1)},
     "no such line": {"place": (CODE, 6)},
+    "a path in another form": {"place": (f"./{CODE}", 1)},
     "no change": {"new": "A draft is silent."},
     "two lines": {"new": "A draft\nhas sound."},
     "an empty line": {"old": " ", "line": 2},

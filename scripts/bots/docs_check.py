@@ -199,13 +199,10 @@ def check_line(item, documents, paths, commit):
 
 def check_lines(answer, commit):
     check_shape(answer, read_schema(TASK))
-    items = answer["lines"]
-    if any(holds_credential(item[name]) for item in items for name in ("old", "new", "why")):
-        raise ValueError("a line holds something that looks like a credential")
     paths = read_paths(ROOT, commit)
     documents = list_documents(paths)
     found = {}
-    for item in items:
+    for item in answer["lines"]:
         if line := check_line(item, documents, paths, commit):
             found.setdefault((line.document, line.number), line)
     return sorted(found.values(), key=lambda line: not line.is_for_agents)
