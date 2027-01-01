@@ -141,7 +141,7 @@ With `UPKEEP_DOCS` at `dry-run`, the same command shows in the run's summary wha
 | Very busy days | one or two days more, until the leftovers are read |
 | The check fails, or the plan's limit is used up | up to 10 days, then the weekly reminder is red |
 | The issue is full | until some lines are corrected or ticked. The next weekly reminder is red once merges have waited three days |
-| Claude misses it | until its document is read in full: about 17 complete checks, so two to four weeks at the usual pace. A document that was passed over after a failure waits for the next round |
+| Claude misses it | until its document is read in full: about 16 complete checks, so two to four weeks at the usual pace. A document that was passed over after a failure waits for the next round |
 
 After that it lasts until someone corrects it. Nothing blocks a merge or a release because of it.
 
