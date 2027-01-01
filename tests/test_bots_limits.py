@@ -74,15 +74,33 @@ class GitHub:
         for event, runs in self.runs.items():
             self.answer(f"actions_workflows_upkeep.yml_runs_{event}", [{"total_count": len(runs), "workflow_runs": runs}])
 
-    def run(self, ask="success", step=None, reason=None, event="schedule", hours=1, status="completed", files=None, **fields):
+    def run(
+        self,
+        ask="success",
+        step=None,
+        reason=None,
+        event="schedule",
+        hours=1,
+        status="completed",
+        files=None,
+        began=None,
+        jobs=None,
+        **fields,
+    ):
         self.last += 1
         number = self.last
         run = {"id": number, "event": event, "head_branch": "main", "head_repository": {"id": REPO}, "actor": {"id": OWNER}}
         run |= {"status": status, "conclusion": "success" if status == "completed" else None, "created_at": when(hours)}
+        run |= {"run_attempt": 1, "run_number": number}
         self.runs[event].append(run | fields)
         self.save_runs()
-        jobs = [{"id": 1, "name": "pick", "conclusion": "success"}]
-        jobs += [] if ask == "missing" else [{"id": 2, "name": "ask", "conclusion": ask}]
+        claim = "skipped" if ask == "skipped" and not step and not files else "success"
+        started = when(hours if began is None else began)
+        if jobs is None:
+            jobs = [("pick", "success", started)]
+            jobs += [] if ask == "missing" else [("claim", claim, started), ("ask", ask, started)]
+        names = ("name", "conclusion", "started_at")
+        jobs = [{"id": place} | dict(zip(names, job, strict=True)) for place, job in enumerate(jobs)]
         self.answer(f"actions_runs_{number}_jobs", [{"total_count": len(jobs), "jobs": jobs}])
         files = files or {}
         files = ({"step": ("step.json", json.dumps(step))} if step else {}) | files
@@ -118,6 +136,7 @@ def github(tmp_path, monkeypatch):
     gh.write_text(f'#!/bin/sh\nexec {shlex.quote(sys.executable)} -I -S {shlex.quote(str(folder / "stand_in.py"))} "$@"\n')
     gh.chmod(0o755)
     env = {"PATH": f"{folder}:{os.environ['PATH']}", "HERE": str(folder), "GITHUB_REPOSITORY": "owner/repo", "GITHUB_RUN_ID": "1000"}
+    env["GITHUB_RUN_NUMBER"] = "1000"
     env |= {"GITHUB_REPOSITORY_ID": str(REPO), "GITHUB_REPOSITORY_OWNER": "owner", "GITHUB_REPOSITORY_OWNER_ID": str(OWNER)}
     for name, value in env.items():
         monkeypatch.setenv(name, value)
@@ -149,6 +168,8 @@ def test_the_daily_limit(github, runs, held):
         ("missing", "completed", 0),
         (None, "in_progress", 1),
         ("missing", "pending", 1),
+        ("success", "pending", 1),
+        ("skipped", "pending", 0),
         ("missing", "queued", 1),
         ("skipped", "in_progress", 0),
     ],
@@ -156,6 +177,90 @@ def test_the_daily_limit(github, runs, held):
 def test_a_run_counts_if_claude_started_or_still_may(github, ask, status, counted):
     github.run(ask, status=status)
     assert len(read().claude_runs()) == counted
+
+
+def test_waiting_runs_cost_no_calls_and_hold_nothing_back(github):
+    for _ in range(40):
+        github.run(event="issues", status="pending", actor={"id": STRANGER}, jobs=[], run_number=2000)
+    history = read()
+    assert not history.failed and len(github.calls()) == len(limits.EVENTS)
+    assert history.hold(a_step()) is None and history.hold(a_step(cause="command")) is None
+
+
+def test_an_older_run_listed_as_waiting_is_read_before_it_is_left_out(github):
+    for _ in range(10):
+        github.run(event="issues", status="pending", jobs=[])
+    history = read()
+    assert not history.failed and not history.claude_runs() and len(github.calls()) == len(limits.EVENTS) + 10
+    for number in range(3):
+        github.run(event="issues", status="pending", step=a_step(item=number + 20, state=f"issue-{number + 20}"))
+    history = read()
+    assert len(history.claude_runs()) == 3 and history.hold(a_step(item=8)) == "bot_limit"
+    (github.folder / "actions_runs_1_jobs").unlink()
+    assert read().failed
+
+
+@pytest.mark.parametrize(("attempt", "counted"), [(1, 0), (2, 1)])
+def test_only_a_first_attempt_can_be_left_out_as_waiting(github, attempt, counted):
+    github.run(status="pending", jobs=[], run_attempt=attempt)
+    assert len(read().claude_runs()) == counted
+
+
+def test_a_waiting_rerun_still_counts_for_its_first_attempt(github):
+    github.run(step=a_step(), status="pending", run_attempt=2, run_number=2000)
+    assert len(read().claude_runs()) == 1
+
+
+@pytest.mark.parametrize(("created", "began", "counted"), [(29, 23, 1), (29, 25, 0), (25, 25, 0), (23, 23, 1)])
+def test_the_day_starts_when_claude_did(github, created, began, counted):
+    github.run(step=a_step(), event="issues", hours=created, began=began)
+    history = read()
+    assert len(history.claude_runs()) == counted
+    assert not counted or history.runs[0].created == NOW - timedelta(hours=began)
+
+
+@pytest.mark.parametrize(
+    ("asks", "hours"),
+    [
+        ([("success", 5), ("failure", 2)], 2),
+        ([("failure", 2), ("success", 5)], 2),
+        ([("success", 5), ("skipped", 1)], 5),
+        ([("success", None)], 7),
+    ],
+)
+def test_the_last_real_start_of_claude_counts(github, asks, hours):
+    github.run(step=a_step(), hours=7, jobs=[("ask", end, began and when(began)) for end, began in asks])
+    history = read()
+    assert not history.failed and [run.created for run in history.claude_runs()] == [NOW - timedelta(hours=hours)]
+
+
+NOTHING_DONE = [("pick", "success", None), ("claim", "skipped", None), ("ask", "skipped", None)]
+
+
+@pytest.mark.parametrize(
+    ("jobs", "calls"),
+    [
+        ([], 1),
+        (NOTHING_DONE, 1),
+        ([*NOTHING_DONE, ("post", "skipped", None), ("report", "success", None)], 1),
+        ([*NOTHING_DONE, ("later", "success", None)], 3),
+        ([*NOTHING_DONE, ("later", None, None)], 3),
+        ([("pick", "failure", None), *NOTHING_DONE[1:]], 3),
+        ([NOTHING_DONE[0], ("claim", "failure", None), NOTHING_DONE[2]], 3),
+        ([*NOTHING_DONE, ("claim", "success", None)], 3),
+        (NOTHING_DONE[::2], 3),
+    ],
+)
+def test_the_files_of_a_run_that_did_nothing_arent_read(github, jobs, calls):
+    github.run(step=a_step(), jobs=jobs)
+    history = read()
+    assert len(github.calls()) == len(limits.EVENTS) + calls
+    assert history.hold(a_step()) == ("tried" if calls == 3 else None) and not history.claude_runs()
+
+
+def test_a_wait_after_which_claude_is_still_counted_covers_a_full_queue():
+    triages = limits.read_settings()["limits"]["claude_runs_per_day"]
+    assert limits.LONGEST_WAIT >= timedelta(minutes=100 + triages * 25)
 
 
 @pytest.mark.parametrize(
@@ -175,7 +280,7 @@ def test_runs_that_arent_ours_are_ignored(github, fields):
     github.runs["schedule"][0] |= fields
     github.save_runs()
     history = read()
-    assert not history.runs and not history.failed and len(github.calls()) == 3
+    assert not history.runs and not history.failed and len(github.calls()) == len(limits.EVENTS)
 
 
 def test_comments_by_strangers_dont_count(github):
@@ -184,14 +289,43 @@ def test_comments_by_strangers_dont_count(github):
     assert [run.number for run in read().runs] == [2]
 
 
+def test_runs_started_by_a_strangers_issue_count(github):
+    for number in range(3):
+        github.run(event="issues", actor={"id": STRANGER}, step=a_step(item=number + 20, state=f"issue-{number + 20}"))
+    history = read()
+    assert len(history.claude_runs()) == 3
+    assert history.hold(a_step(item=8, state="issue-8")) == "bot_limit"
+
+
+@pytest.mark.parametrize(("runs", "flooded"), [(9, False), (10, True)])
+def test_too_many_new_issues(github, runs, flooded):
+    for _ in range(runs):
+        github.run("missing", event="issues", actor={"id": STRANGER})
+    github.run(event="issues", status="pending", jobs=[])
+    github.run("missing", event="issues", conclusion="skipped")
+    github.run("missing", event="schedule")
+    assert limits.too_many_new_issues(NOW) is flooded and len(github.calls()) == 1
+
+
+@pytest.mark.parametrize("listed", [1000, 1200])
+def test_a_list_that_github_cuts_off_is_a_flood(github, listed):
+    github.run(event="issues", conclusion="skipped")
+    (run,) = github.runs["issues"]
+    github.runs["issues"] = [run | {"id": number} for number in range(2000, 2000 + listed)]
+    github.save_runs()
+    assert limits.too_many_new_issues(NOW) is True
+    assert read().failed
+
+
 def test_each_trigger_is_asked_for_by_itself(github):
     read()
-    since = f">={when(24)}"
+    since = f">={when(30)}"
     path = "repos/owner/repo/actions/workflows/upkeep.yml/runs"
     assert github.calls() == [
         [path, {"per_page": "100", "event": "schedule", "created": since}],
         [path, {"per_page": "100", "event": "workflow_dispatch", "created": since}],
         [path, {"per_page": "100", "event": "issue_comment", "created": since, "actor": "owner"}],
+        [path, {"per_page": "100", "event": "issues", "created": since}],
     ]
 
 
@@ -240,7 +374,10 @@ def test_all_attempts_and_pages_are_read(github):
     github.run()
     github.answer(
         "actions_runs_1_jobs",
-        [{"total_count": 2, "jobs": [{"id": n, "name": "ask", "conclusion": c}]} for n, c in enumerate(("skipped", "success"))],
+        [
+            {"total_count": 2, "jobs": [{"id": n, "name": "ask", "conclusion": c, "started_at": when(1)}]}
+            for n, c in enumerate(("skipped", "success"))
+        ],
     )
     assert len(read().claude_runs()) == 1
     assert ["repos/owner/repo/actions/runs/1/jobs", {"per_page": "100", "filter": "all"}] in github.calls()
@@ -284,6 +421,18 @@ def test_a_run_without_a_readable_step_counts_for_every_bot(github, files):
     assert history.hold(a_step(item=8)) == "bot_limit"
     assert history.hold(a_step(item=8, bot="fix", task="fix")) == "bot_limit"
     assert history.hold(a_step(item=8, bot="docs", task="docs")) is None
+
+
+@pytest.mark.parametrize("place", [0, 1])
+def test_a_download_that_fails_makes_the_count_fail(github, place):
+    github.run("failure", a_step(), "sign_in")
+    assert read().hold(a_step(item=8)) == "all_paused"
+    (github.folder / f"actions_artifacts_{10 + place}_zip").unlink()
+    history = read()
+    assert history.failed
+    assert history.hold(a_step(item=8)) == "count_failed"
+    assert history.hold(a_step(cause="command")) == "count_failed"
+    assert history.hold(a_step(claude=False)) == "history_unknown"
 
 
 @pytest.mark.parametrize("change", [{"expired": True}, {"size_in_bytes": 2_000_000}, {"size_in_bytes": None}])
