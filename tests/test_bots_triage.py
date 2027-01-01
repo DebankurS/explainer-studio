@@ -261,6 +261,16 @@ def test_many_new_issues_start_three_triages_and_then_cost_one_call_each(start, 
     assert done["step"]["item"] == 12 and done["step"]["cause"] == "command" and "3 of 10" in done["summary"]
 
 
+def test_the_biggest_flood_costs_one_call_too(start, github):  # noqa: F811
+    offer_new(github, an_issue(21))
+    github.run("skipped", event="issues", actor={"id": STRANGER})
+    (run,) = github.runs["issues"]
+    github.runs["issues"] = [run | {"id": number} for number in range(2000, 3000)]
+    github.save_runs()
+    done = start("issues", **ON)
+    assert done["code"] == 0 and done["step"] is None and pick.FLOODED in done["summary"] and len(github.calls()) == 1
+
+
 def test_a_failed_count_starts_no_claude_for_a_new_issue(start, github):  # noqa: F811
     offer_new(github, an_issue(21))
     (github.folder / "actions_workflows_upkeep.yml_runs_issues").unlink()

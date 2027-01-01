@@ -13,11 +13,16 @@ LONGEST_WAIT = timedelta(hours=6)
 EVENTS = ("schedule", "workflow_dispatch", "issue_comment", "issues")
 MOST_LISTED = 1000
 MOST_BYTES = 1_000_000
+NOTHING_DONE = {("pick", "success"), ("claim", "skipped"), ("ask", "skipped")}
 PAUSES_ALL = ("sign_in", "plan_used_up")
 BOT_LIMITS = (
     ("triage_of_others_issues_per_day", {"bot": "triage", "cause": "automatic"}),
     ("new_fixes_per_day", {"bot": "fix", "task": "fix"}),
 )
+
+
+class TooMany(Unavailable):
+    pass
 
 
 @dataclass(frozen=True)
@@ -102,12 +107,17 @@ def read_failure(artifacts):
     return failure["reason"]
 
 
+def is_waiting(run):
+    return run["status"] == "pending" and run["run_attempt"] == 1
+
+
 def read_run(run):
     base = f"repos/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{run['id']}"
-    jobs = [job for job in read_list(f"{base}/jobs", "jobs", filter="all") if job["name"] == "ask"]
-    asks = [job["conclusion"] for job in jobs]
-    times = [read_time(job["started_at"]) for job in jobs if job["conclusion"] != "skipped" and job["started_at"]]
-    artifacts = read_list(f"{base}/artifacts", "artifacts")
+    jobs = read_list(f"{base}/jobs", "jobs", filter="all")
+    asks = [job["conclusion"] for job in jobs if job["name"] == "ask"]
+    times = [read_time(job["started_at"]) for job in jobs if job["name"] == "ask" and job["conclusion"] != "skipped" and job["started_at"]]
+    ended = {(job["name"], job["conclusion"]) for job in jobs if job["name"] in ("pick", "claim", "ask")}
+    artifacts = read_list(f"{base}/artifacts", "artifacts") if jobs and ended != NOTHING_DONE else []
     started = any(conclusion != "skipped" for conclusion in asks)
     failure, step, unreadable = None, None, []
     if started or any(item["name"] == "step" for item in artifacts):
@@ -125,7 +135,7 @@ def read_run(run):
         except Exception:
             failure = "other"
             unreadable.append("failure.json")
-    claude = started or (not asks and run["status"] != "completed")
+    claude = started or (not asks and run["status"] != "completed" and (bool(jobs) or not is_waiting(run)))
     return Run(run["id"], max([read_time(run["created_at"]), *times]), claude, failure, step, tuple(unreadable))
 
 
@@ -137,7 +147,7 @@ def counts(run, event):
         return False
     if event == "issue_comment" and run["actor"]["id"] != int(os.environ["GITHUB_REPOSITORY_OWNER_ID"]):
         return False
-    if run["status"] == "pending" and run["run_attempt"] == 1:
+    if is_waiting(run) and run["run_number"] > int(os.environ["GITHUB_RUN_NUMBER"]):
         return False
     return run["conclusion"] != "skipped"
 
@@ -148,14 +158,18 @@ def list_runs(since, event):
     try:
         listed = read_list(path, "workflow_runs", event=event, created=f">={since.strftime('%Y-%m-%dT%H:%M:%SZ')}", **only)
         if len(listed) >= MOST_LISTED:
-            raise Unavailable
+            raise TooMany
         return [run for run in listed if counts(run, event)]
     except (KeyError, TypeError, ValueError):
         raise Unavailable from None
 
 
 def too_many_new_issues(now):
-    return len(list_runs(now - WINDOW, "issues")) >= read_settings()["limits"]["runs_started_by_new_issues_per_day"]
+    try:
+        begun = [run for run in list_runs(now - WINDOW, "issues") if not is_waiting(run)]
+    except TooMany:
+        return True
+    return len(begun) >= read_settings()["limits"]["runs_started_by_new_issues_per_day"]
 
 
 def read_history(now):

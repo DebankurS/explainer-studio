@@ -74,18 +74,33 @@ class GitHub:
         for event, runs in self.runs.items():
             self.answer(f"actions_workflows_upkeep.yml_runs_{event}", [{"total_count": len(runs), "workflow_runs": runs}])
 
-    def run(self, ask="success", step=None, reason=None, event="schedule", hours=1, status="completed", files=None, began=None, **fields):
+    def run(
+        self,
+        ask="success",
+        step=None,
+        reason=None,
+        event="schedule",
+        hours=1,
+        status="completed",
+        files=None,
+        began=None,
+        jobs=None,
+        **fields,
+    ):
         self.last += 1
         number = self.last
         run = {"id": number, "event": event, "head_branch": "main", "head_repository": {"id": REPO}, "actor": {"id": OWNER}}
         run |= {"status": status, "conclusion": "success" if status == "completed" else None, "created_at": when(hours)}
-        run["run_attempt"] = 1
+        run |= {"run_attempt": 1, "run_number": number}
         self.runs[event].append(run | fields)
         self.save_runs()
-        jobs = [{"id": 1, "name": "pick", "conclusion": "success"}]
-        jobs += (
-            [] if ask == "missing" else [{"id": 2, "name": "ask", "conclusion": ask, "started_at": when(hours if began is None else began)}]
-        )
+        claim = "skipped" if ask == "skipped" and not step and not files else "success"
+        started = when(hours if began is None else began)
+        if jobs is None:
+            jobs = [("pick", "success", started)]
+            jobs += [] if ask == "missing" else [("claim", claim, started), ("ask", ask, started)]
+        names = ("name", "conclusion", "started_at")
+        jobs = [{"id": place} | dict(zip(names, job, strict=True)) for place, job in enumerate(jobs)]
         self.answer(f"actions_runs_{number}_jobs", [{"total_count": len(jobs), "jobs": jobs}])
         files = files or {}
         files = ({"step": ("step.json", json.dumps(step))} if step else {}) | files
@@ -121,6 +136,7 @@ def github(tmp_path, monkeypatch):
     gh.write_text(f'#!/bin/sh\nexec {shlex.quote(sys.executable)} -I -S {shlex.quote(str(folder / "stand_in.py"))} "$@"\n')
     gh.chmod(0o755)
     env = {"PATH": f"{folder}:{os.environ['PATH']}", "HERE": str(folder), "GITHUB_REPOSITORY": "owner/repo", "GITHUB_RUN_ID": "1000"}
+    env["GITHUB_RUN_NUMBER"] = "1000"
     env |= {"GITHUB_REPOSITORY_ID": str(REPO), "GITHUB_REPOSITORY_OWNER": "owner", "GITHUB_REPOSITORY_OWNER_ID": str(OWNER)}
     for name, value in env.items():
         monkeypatch.setenv(name, value)
@@ -151,7 +167,9 @@ def test_the_daily_limit(github, runs, held):
         ("skipped", "completed", 0),
         ("missing", "completed", 0),
         (None, "in_progress", 1),
-        ("missing", "pending", 0),
+        ("missing", "pending", 1),
+        ("success", "pending", 1),
+        ("skipped", "pending", 0),
         ("missing", "queued", 1),
         ("skipped", "in_progress", 0),
     ],
@@ -163,14 +181,33 @@ def test_a_run_counts_if_claude_started_or_still_may(github, ask, status, counte
 
 def test_waiting_runs_cost_no_calls_and_hold_nothing_back(github):
     for _ in range(40):
-        github.run("missing", event="issues", status="pending", actor={"id": STRANGER})
+        github.run(event="issues", status="pending", actor={"id": STRANGER}, jobs=[], run_number=2000)
     history = read()
     assert not history.failed and len(github.calls()) == len(limits.EVENTS)
     assert history.hold(a_step()) is None and history.hold(a_step(cause="command")) is None
 
 
+def test_an_older_run_listed_as_waiting_is_read_before_it_is_left_out(github):
+    for _ in range(10):
+        github.run(event="issues", status="pending", jobs=[])
+    history = read()
+    assert not history.failed and not history.claude_runs() and len(github.calls()) == len(limits.EVENTS) + 10
+    for number in range(3):
+        github.run(event="issues", status="pending", step=a_step(item=number + 20, state=f"issue-{number + 20}"))
+    history = read()
+    assert len(history.claude_runs()) == 3 and history.hold(a_step(item=8)) == "bot_limit"
+    (github.folder / "actions_runs_1_jobs").unlink()
+    assert read().failed
+
+
+@pytest.mark.parametrize(("attempt", "counted"), [(1, 0), (2, 1)])
+def test_only_a_first_attempt_can_be_left_out_as_waiting(github, attempt, counted):
+    github.run(status="pending", jobs=[], run_attempt=attempt)
+    assert len(read().claude_runs()) == counted
+
+
 def test_a_waiting_rerun_still_counts_for_its_first_attempt(github):
-    github.run(step=a_step(), status="pending", run_attempt=2)
+    github.run(step=a_step(), status="pending", run_attempt=2, run_number=2000)
     assert len(read().claude_runs()) == 1
 
 
@@ -180,6 +217,42 @@ def test_the_day_starts_when_claude_did(github, created, began, counted):
     history = read()
     assert len(history.claude_runs()) == counted
     assert not counted or history.runs[0].created == NOW - timedelta(hours=began)
+
+
+@pytest.mark.parametrize(
+    ("asks", "hours"),
+    [
+        ([("success", 5), ("failure", 2)], 2),
+        ([("failure", 2), ("success", 5)], 2),
+        ([("success", 5), ("skipped", 1)], 5),
+        ([("success", None)], 7),
+    ],
+)
+def test_the_last_real_start_of_claude_counts(github, asks, hours):
+    github.run(step=a_step(), hours=7, jobs=[("ask", end, began and when(began)) for end, began in asks])
+    history = read()
+    assert not history.failed and [run.created for run in history.claude_runs()] == [NOW - timedelta(hours=hours)]
+
+
+NOTHING_DONE = [("pick", "success", None), ("claim", "skipped", None), ("ask", "skipped", None)]
+
+
+@pytest.mark.parametrize(
+    ("jobs", "calls"),
+    [
+        ([], 1),
+        (NOTHING_DONE, 1),
+        ([("pick", "failure", None), *NOTHING_DONE[1:]], 3),
+        ([NOTHING_DONE[0], ("claim", "failure", None), NOTHING_DONE[2]], 3),
+        ([*NOTHING_DONE, ("claim", "success", None)], 3),
+        (NOTHING_DONE[::2], 3),
+    ],
+)
+def test_the_files_of_a_run_that_did_nothing_arent_read(github, jobs, calls):
+    github.run(step=a_step(), jobs=jobs)
+    history = read()
+    assert len(github.calls()) == len(limits.EVENTS) + calls
+    assert history.hold(a_step()) == ("tried" if calls == 3 else None) and not history.claude_runs()
 
 
 def test_a_wait_after_which_claude_is_still_counted_covers_a_full_queue():
@@ -225,10 +298,20 @@ def test_runs_started_by_a_strangers_issue_count(github):
 def test_too_many_new_issues(github, runs, flooded):
     for _ in range(runs):
         github.run("missing", event="issues", actor={"id": STRANGER})
-    github.run("missing", event="issues", status="pending")
+    github.run(event="issues", status="pending", jobs=[])
     github.run("missing", event="issues", conclusion="skipped")
     github.run("missing", event="schedule")
     assert limits.too_many_new_issues(NOW) is flooded and len(github.calls()) == 1
+
+
+@pytest.mark.parametrize("listed", [1000, 1200])
+def test_a_list_that_github_cuts_off_is_a_flood(github, listed):
+    github.run(event="issues", conclusion="skipped")
+    (run,) = github.runs["issues"]
+    github.runs["issues"] = [run | {"id": number} for number in range(2000, 2000 + listed)]
+    github.save_runs()
+    assert limits.too_many_new_issues(NOW) is True
+    assert read().failed
 
 
 def test_each_trigger_is_asked_for_by_itself(github):
