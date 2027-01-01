@@ -4,11 +4,13 @@ import re
 import shutil
 import subprocess
 import sys
+import tomllib
 from datetime import timedelta
 from pathlib import Path
 
 import pytest
 import yaml
+from packaging.specifiers import SpecifierSet
 from test_bots_limits import NOW, OWNER, REPO, STRANGER, github, when  # noqa: F401
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -54,7 +56,7 @@ def test_it_has_no_secret_no_write_access_and_cant_write_a_cache():
     assert FLOW["permissions"] == {} and FLOW["cache-mode"] == "read"
     rights = {name: job["permissions"] for name, job in JOBS.items()}
     read = {"contents": "read"}
-    assert rights == {"newest-packages": read, "make-a-video": read, "reminders": read | {"actions": "read"}}
+    assert rights == {"newest-packages": read, "make-a-video": read, "reminders": read | {"actions": "read", "issues": "read"}}
     assert not re.search(r"\bsecrets\b", TEXT)
     for name, job in JOBS.items():
         assert not {"environment", "cache-mode"} & set(job) and job["timeout-minutes"] <= 30
@@ -120,6 +122,23 @@ def test_the_newest_packages_get_the_same_check_as_a_pull_request():
     names = list(ours)
     assert names.index("Choose the newest version of every package") < names.index("Install") < names.index("Check")
     assert "git commit" not in TEXT and "git push" not in TEXT
+
+
+def test_kokoro_gets_its_newest_packages_on_the_worker_too():
+    name = "Take the newest Kokoro for the GPU worker too"
+    command = JOBS["newest-packages"]["steps"][place("newest-packages", name)]["run"]
+    sys.path.insert(0, str(ROOT / "voice_kit"))
+    from made_by import KOKORO_PACKAGES
+
+    words = command.split()
+    assert words[:4] == ["uv", "lock", "--project", "gpu"] and words[4] == "--python"
+    needs = tomllib.loads((ROOT / "gpu/pyproject.toml").read_text())["project"]["requires-python"]
+    assert SpecifierSet(needs).contains(words[5])
+    assert words[6:] == [word for package in KOKORO_PACKAGES for word in ("--upgrade-package", package)]
+    (upload,) = steps("newest-packages", "actions/upload-artifact")
+    saved = JOBS["newest-packages"]["steps"].index(upload)
+    assert saved < place("newest-packages", name) < place("newest-packages", "Install") < place("newest-packages", "Check")
+    assert "gpu" not in "".join(step.get("run", "") for step in JOBS["newest-packages"]["steps"] if step.get("name") != name)
 
 
 def lock(path, *found):
@@ -478,7 +497,8 @@ def test_the_settings_are_usable():
 
 def test_the_reminders_run_as_the_workflow_starts_them(github, tmp_path):  # noqa: F811
     (step,) = [step for step in JOBS["reminders"]["steps"] if step.get("id") == "reminders"]
-    assert step["env"] == {"GH_TOKEN": "${{ github.token }}"}
+    switches = {name: f"${{{{ vars.{name} }}}}" for name in ("UPKEEP", "UPKEEP_DOCS")}
+    assert step["env"] == {"GH_TOKEN": "${{ github.token }}"} | switches and tuple(switches) == reminders.DOCS_SWITCHES
     (checkout,) = steps("reminders", "actions/checkout")
     assert checkout["with"]["fetch-depth"] == 0
     env = os.environ | {"RUNNER_TEMP": tmp_path, "GITHUB_STEP_SUMMARY": tmp_path / "summary"}
@@ -486,7 +506,7 @@ def test_the_reminders_run_as_the_workflow_starts_them(github, tmp_path):  # noq
     assert done.returncode == 1 and "couldn't be checked" in (tmp_path / "summary").read_text(), done.stderr
     names = {entry["about"] for entry in json.loads((tmp_path / "reminders.json").read_text()) if entry["name"] == "unreadable"}
     assert names == {"schedule_late", "unknown_version"}
-    assert (3 * SECONDS + 120) / 60 <= JOBS["reminders"]["timeout-minutes"]
+    assert (4 * SECONDS + 120) / 60 <= JOBS["reminders"]["timeout-minutes"]
 
 
 def test_the_document_names_what_isnt_covered():

@@ -10,12 +10,16 @@ from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+import checks
+import docs_check
+import docs_issue
 from ask import read_settings
 from github_api import Unavailable, read_list
 from inputs import COMMIT
 from issues import find_new, read_issue, triage_facts, triage_files, why_no_triage
 from limits import WINDOW, History, read_history, read_time, too_many_new_issues
-from status import ISSUE, find_started, has_no_bots, read_status
+from plain_report import render_without_claude
+from status import ISSUE, Damaged, find_started, find_statuses, has_no_bots, read_status
 from steps import BOTS, HELD_BACK, OPTIONAL, REASONS, VERSION, check_new_step, is_number, write_step
 
 STRICTNESS = ("off", "dry-run", "on")
@@ -23,10 +27,11 @@ NUMBER = re.compile(r"[1-9][0-9]{0,14}", re.ASCII)
 DATA_FILE = re.compile(r"[a-z][a-z0-9_-]*\.json")
 COMMANDS = {"triage": "triage", "fix": "fix", "stop": None}
 AVAILABLE = ("stop", "triage")
-HOLDS_BACK = ("daily_limit", "count_failed")
+HOLDS_BACK = ("command_limit", "count_failed")
 STUCK_DAYS = 7
 FLOODED = "New issues have started too many runs in the last 24 hours, so this one did nothing. The next scheduled run looks at them."
 UNKNOWN = "unknown"
+KEPT = ", and one of the rest is kept for the daily check of the documents"
 PASSED = {
     "not_available": "it isn't available yet",
     "unknown_command": "there is no such command",
@@ -41,14 +46,27 @@ PASSED = {
     "count_failed": "it needs Claude, and the count of Claude runs failed",
     "history_unknown": "the runs of the last 24 hours couldn't all be read, so it may have been tried already",
     "daily_limit": "it needs Claude, and the daily limit is reached",
+    "kept_for_docs": "it needs Claude, and the last free run is kept for the daily check of the documents",
+    "command_limit": "it needs Claude, and the daily limit for commands is reached",
     "bot_limit": "it needs Claude, and the daily limit for this kind of step is reached",
     "all_paused": "Claude couldn't sign in or the plan was used up in the last 24 hours, so all bots are paused",
     "bot_paused": "too many of this bot's Claude runs failed in the last 24 hours, so it is paused",
     "stop_tried": "it was tried too often in the last 24 hours and still isn't answered, so add the label `no-bots` by hand",
+    "never_finished": "Claude was stopped before the report was finished, and the same failure isn't looked at again. Read the log yourself",
+    "damaged_issue": "the bots can't read the first line of its open issue. Close that issue, and the next run opens a new one",
+    "damaged_docs_issue": "the bots can't read the first line of the issue about the documents, or there are two such issues. They change nothing "
+    "there and open no other one. Bring the first line back from the issue's edit history, or delete the issue that is too much",
+    "no_docs_start": "`docs_from` in `scripts/bots/settings.json` is empty, so the check of the documents doesn't know where to begin",
+    "docs_start_unknown": "the last checked commit isn't on `main`, so the documents aren't checked. The bots never start over by themselves. "
+    "Bring the first line of the issue back from its edit history, or delete that issue. If there is none, correct `docs_from` in "
+    "`scripts/bots/settings.json`",
+    "docs_full": "the issue about the documents is full, so merged changes wait for their check. Correct or tick some lines there, also if "
+    "the issue is closed",
+    "first_night": "a failed release is reported only when two nights in a row failed",
     "tried": "it was already tried in the last 24 hours, and nothing has changed since",
 }
 UNREADABLE = {
-    "step.json": "so what that run tried isn't known. If it called Claude, it counts towards the limits of every bot",
+    "step.json": "so what that run tried isn't known. If it called Claude, it counts towards both daily limits and the limits of every bot",
     "failure.json": "so that run counts as failed for an unknown reason",
 }
 
@@ -63,6 +81,7 @@ class Context:
     event: str
     modes: dict
     history: History
+    commit: str | None = None
 
 
 @dataclass(frozen=True)
@@ -160,12 +179,32 @@ def find_commands(context):
         raise Unavailable
 
 
+class Reports:
+    def __init__(self, issues):
+        self.since = next((issue["created_at"] for issue in issues if issue["comments"]), None)
+        self.numbers, self.failed = None, False
+
+    def has(self, number):
+        if self.numbers is None and not self.failed:
+            self.failed = True
+            self.numbers = {found for found, _ in find_statuses(self.since)}
+            self.failed = False
+        if self.failed:
+            raise Unavailable
+        return number in self.numbers
+
+
+def has_report(number, why, reports):
+    return reports.has(number) or (why is None and read_status(number).comment is not None)
+
+
 def find_new_issues(context):
     unread = False
-    for issue in find_new(read_settings()["triage_from"], int(os.environ["GITHUB_REPOSITORY_OWNER_ID"])):
+    found = find_new(read_settings()["triage_from"], int(os.environ["GITHUB_REPOSITORY_OWNER_ID"]))
+    new = [issue for issue in found if not has_no_bots(issue["labels"])]
+    reports = Reports(new)
+    for issue in new:
         number = issue["number"]
-        if has_no_bots(issue["labels"]):
-            continue
         candidate = Candidate(
             task="triage",
             cause="automatic",
@@ -176,13 +215,64 @@ def find_new_issues(context):
             **for_triage(number, context),
         )
         try:
-            if issue["comments"] and (why_not(candidate, context) not in (None, "tried") or read_status(number).comment is not None):
-                continue
+            if issue["comments"]:
+                why = why_not(candidate, context)
+                if why not in (None, "tried") or has_report(number, why, reports):
+                    continue
         except Unavailable:
             candidate, unread = replace(candidate, blocked="unreadable"), True
         yield candidate
     if unread:
         raise Unavailable
+
+
+def find_checks(context):
+    if context.modes["checks"] != "off":
+        for fields in checks.find(context):
+            yield Candidate(bot="checks", cause="automatic", **fields)
+
+
+def find_docs(context):
+    if context.modes["docs"] == "off":
+        return
+    fields = {"task": docs_issue.UPDATE, "cause": "automatic", "reason": "docs_changed", "bot": "docs"}
+    try:
+        issue = docs_issue.find()
+    except Damaged as error:
+        yield Candidate(item=error.args[0], state="damaged", blocked="damaged_docs_issue", **fields)
+        return
+    for found in docs_check.find(context, issue):
+        yield Candidate(**found)
+    if issue is None:
+        return
+    blocked = "no_bots" if issue.left_alone else None
+    if docs_issue.needs_update(issue, context.commit):
+        state = f"issue-{issue.number}/{issue.updated}/{context.commit}"
+        yield Candidate(item=issue.number, state=state, blocked=blocked, **fields)
+    if docs_issue.lines_to_remind_of(issue, context.now):
+        state = f"issue-{issue.number}/{issue.marker.get('reminded', 'first')}"
+        fields |= {"task": docs_issue.REMIND, "reason": "docs_waiting"}
+        yield Candidate(item=issue.number, state=state, blocked=blocked, **fields)
+
+
+def start_docs(context, number):
+    if context.modes["docs"] == "off":
+        yield Candidate(task="docs", cause="manual", reason="docs_due", state="off", bot="docs", blocked="off")
+        return
+    try:
+        issue = docs_issue.find()
+    except Damaged as error:
+        about = {"item": error.args[0], "state": "damaged", "blocked": "damaged_docs_issue"}
+        yield Candidate(task="docs", cause="manual", reason="docs_due", bot="docs", **about)
+        return
+    for found in docs_check.find(context, issue, by_hand=True):
+        yield Candidate(**found)
+
+
+def start_checks(context, number):
+    if context.modes["checks"] == "off":
+        yield Candidate(task="checks", cause="automatic", reason="failed_again", state="off", bot="checks", blocked="off")
+    yield from find_checks(context)
 
 
 def start_triage(context, number):
@@ -201,8 +291,14 @@ def start_triage(context, number):
     )
 
 
-SOURCES = {"the maintainer's commands": find_commands, "new issues": find_new_issues}
-TASKS = {"triage": start_triage}
+SOURCES = {
+    "the maintainer's commands": find_commands,
+    "failed checks": find_checks,
+    "the docs issue": find_docs,
+    "new issues": find_new_issues,
+}
+TASKS = {"triage": start_triage, "checks": start_checks, "docs": start_docs}
+WITH_NUMBER = ("triage",)
 
 
 def where(error):
@@ -237,7 +333,7 @@ class Notes:
 
 
 def hold_back(candidate, history):
-    free = history.next_free()
+    free = history.next_free(candidate.cause)
     retry_at = free and free.strftime("%Y-%m-%dT%H:%M:%SZ")
     return replace(candidate, task=HELD_BACK, reason="held_back", claude=False, data=dict, extra={"retry_at": retry_at})
 
@@ -310,6 +406,8 @@ def choose_sources(task, number):
         raise Refused("There is no such task.")
     if number and not NUMBER.fullmatch(number):
         raise Refused("The number isn't a plain number.")
+    if number and task not in WITH_NUMBER:
+        raise Refused("This task takes no number.")
     return {"this task": lambda context: TASKS[task](context, int(number) if number else None)}
 
 
@@ -324,12 +422,13 @@ def describe(candidate):
     if candidate.task == HELD_BACK:
         return f"say that a command{where} is held back"
     if candidate.cause != "command":
-        return f"`{candidate.task}`{where}"
+        check = f" of `{candidate.extra['check']}`" if "check" in candidate.extra else ""
+        return f"`{candidate.task}`{check}{where}"
     return f"{'A `/bot` command' if candidate.task == UNKNOWN else f'`/bot {candidate.task}`'}{where}"
 
 
-def summarize(chosen, mode, notes, history):
-    limit = history.limits["claude_runs_per_day"]
+def summarize(chosen, mode, notes, history, commit):
+    limit, for_commands = history.daily_limit("automatic"), history.daily_limit("command")
     lines = [f"## Upkeep: {'nothing to do' if chosen is None else 'next step'}", ""]
     if chosen:
         lines += [
@@ -339,9 +438,17 @@ def summarize(chosen, mode, notes, history):
         ]
     lines.append(f"- **Mode:** {mode}{', so nothing is written to GitHub' if mode == 'dry-run' else ''}")
     if history.failed:
-        lines.append(f"- **Claude runs in the last 24 hours:** the count failed, so the limit of {limit} counts as reached")
+        lines.append(
+            f"- **Claude runs in the last 24 hours:** the count failed, so the limits of {limit}, and of {for_commands} by command, count as reached"
+        )
     else:
-        lines.append(f"- **Claude runs in the last 24 hours:** {len(history.claude_runs())} of {limit}")
+        others, commands = history.runs_towards("automatic"), history.runs_towards("command")
+        lines.append(
+            f"- **Claude runs in the last 24 hours, without those by command:** {len(others)} of {limit}{KEPT if history.kept_runs() else ''}"
+        )
+        lines.append(f"- **Claude runs by command in the last 24 hours:** {len(commands)} of {for_commands}")
+        if both := len(others) + len(commands) - len(history.claude_runs()):
+            lines.append(f"- **In both counts:** {both}, because it isn't known whether a command started it")
     if history.pause(None):
         lines.append("- **Paused:** all bots, because Claude couldn't sign in or the plan was used up")
     elif paused := [bot for bot in BOTS if history.pause(bot)]:
@@ -355,7 +462,11 @@ def summarize(chosen, mode, notes, history):
     lines += [f"- **Broken:** {sentence}" for sentence in notes.broken]
     for run in history.runs:
         lines += [f"- **Not readable:** `{name}` of run {run.number}, {UNREADABLE[name]}" for name in run.unreadable]
-    return "\n".join([*lines, *(f"- **Problem:** {problem}" for problem in notes.problems), ""])
+    lines += [f"- **Problem:** {problem}" for problem in notes.problems]
+    if chosen and chosen.task == "report" and mode == "dry-run":
+        step = chosen.step(mode, commit)
+        lines += ["", "**An issue would say this:**", "", render_without_claude(step, os.environ["GITHUB_REPOSITORY"])]
+    return "\n".join([*lines, ""])
 
 
 def show(text):
@@ -399,7 +510,7 @@ def pick(out, data):
         show(f"## Upkeep: nothing to do\n\n{FLOODED}\n")
         hand_over(mode=modes[None], commit=commit)
         return 0
-    context = Context(now, event, modes, read_history(now))
+    context = Context(now, event, modes, read_history(now, modes["docs"] == "on"), commit)
     chosen, files, notes = choose(sources, context)
     find_stuck(context, notes, chosen)
     mode = modes[chosen.bot] if chosen else modes[None]
@@ -410,7 +521,7 @@ def pick(out, data):
             data.mkdir(parents=True)
             for name, text in files.items():
                 (data / name).write_text(text, encoding="utf-8")
-    show(summarize(chosen, mode, notes, context.history))
+    show(summarize(chosen, mode, notes, context.history, commit))
     broken = len(notes.broken) or None
     if chosen:
         hand_over(mode=mode, commit=commit, task=chosen.task, item=chosen.item, broken=broken)

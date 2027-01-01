@@ -1,0 +1,33 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["lines"],
+  "properties": {
+    "lines": {
+      "type": "array",
+      "maxItems": 20,
+      "description": "The lines that no longer fit the code, the most harmful first. Empty if there are none.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["document", "line", "old", "new", "why", "evidence"],
+        "properties": {
+          "document": { "type": "string", "minLength": 1, "maxLength": 200, "description": "One of the documents listed in task/check.json, such as docs/STYLES.md." },
+          "line": { "type": "integer", "minimum": 1, "description": "The line number that Read shows." },
+          "old": { "type": "string", "minLength": 1, "maxLength": 3000, "description": "The whole line, exactly as it is in the document now." },
+          "new": { "type": "string", "maxLength": 3000, "description": "The whole line as it should be, in one line. Empty if the line should go." },
+          "why": { "type": "string", "minLength": 1, "maxLength": 300, "description": "What the code does now, in one or two plain sentences." },
+          "evidence": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["path", "line"],
+            "properties": {
+              "path": { "type": "string", "minLength": 1, "maxLength": 300, "description": "A file that you opened, from the top of the repo, such as explainer/voice.py. Never a file in task/." },
+              "line": { "type": "integer", "minimum": 1 }
+            }
+          }
+        }
+      }
+    }
+  }
+}

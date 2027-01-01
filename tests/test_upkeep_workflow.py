@@ -33,7 +33,8 @@ RIGHTS = {"pick": {"actions": "read", "contents": "read", "issues": "read", "pul
 RIGHTS["claim"] = {"contents": "read", "issues": "write", "pull-requests": "write"}
 RIGHTS["post"] = {"contents": "read", "issues": "write"}
 RIGHTS["ask"] = {"contents": "read"}
-WRITERS = {"claim", "post"}
+RIGHTS["rerun"] = {"actions": "write", "contents": "read"}
+WRITERS = {"claim", "post", "rerun"}
 REVIEW = yaml.safe_load((ROOT / ".github/workflows/pr-review.yml").read_text())
 
 
@@ -96,15 +97,17 @@ def test_runs_wait_for_each_other_and_ignored_ones_dont():
 
 def test_each_job_runs_exactly_when_it_should():
     assert JOBS["pick"]["if"] == OURS and JOBS["report"]["if"] == f"always() && ({OURS})"
-    assert JOBS["claim"]["if"] == "needs.pick.outputs.mode == 'on' && needs.pick.outputs.task != ''"
+    assert JOBS["claim"]["if"] == ("needs.pick.outputs.mode == 'on' && needs.pick.outputs.task != '' && needs.pick.outputs.task != 'rerun'")
+    assert JOBS["rerun"]["if"] == "needs.pick.outputs.mode == 'on' && needs.pick.outputs.task == 'rerun'"
     for name, job in JOBS.items():
         assert name in ("pick", "report") or "pick" in job["needs"]
         if name in ("ask", "post"):
             assert job["if"] == (
-                "!cancelled() && needs.pick.result == 'success' && needs.pick.outputs.task == 'triage' && "
+                "!cancelled() && needs.pick.result == 'success' && "
+                "(needs.pick.outputs.task == 'triage' || needs.pick.outputs.task == 'checks' || needs.pick.outputs.task == 'docs') && "
                 "(needs.pick.outputs.mode == 'dry-run' || needs.claim.outputs.started == 'true')"
             )
-        if name not in ("pick", "claim", "report"):
+        if name not in ("pick", "claim", "rerun", "report"):
             assert "claim" in job["needs"] and "needs.claim.outputs.started == 'true'" in job["if"], name
 
 
@@ -171,26 +174,35 @@ def test_ask_gets_the_data_and_post_doesnt():
 
 def test_post_runs_our_script_and_has_time_for_every_call():
     last = JOBS["post"]["steps"][-1]
-    assert last["env"] == {"GH_TOKEN": "${{ github.token }}"}
-    assert last["run"] == 'python3 scripts/bots/post.py --step "$RUNNER_TEMP/step/step.json" --answer "$RUNNER_TEMP/answer"'
+    assert last["env"] == {"GH_TOKEN": "${{ github.token }}", "ISSUE": "${{ needs.claim.outputs.issue }}"}
+    assert last["run"] == (
+        'python3 scripts/bots/post.py --step "$RUNNER_TEMP/step/step.json" --answer "$RUNNER_TEMP/answer" --issue "$ISSUE"'
+    )
     assert (MOST_CALLS_IN_POST * SECONDS + 120) / 60 <= JOBS["post"]["timeout-minutes"]
 
 
 def test_claude_has_time_to_reach_its_own_limit():
     tasks = json.loads((ROOT / "scripts/bots/settings.json").read_text())["tasks"]
-    assert tasks["triage"]["minutes"] + 5 <= JOBS["ask"]["timeout-minutes"]
+    assert max(tasks[name]["minutes"] for name in ("triage", "checks", "docs")) + 5 <= JOBS["ask"]["timeout-minutes"]
+
+
+def test_rerun_gets_only_a_run_number_and_has_time_for_every_call():
+    steps = JOBS["rerun"]["steps"]
+    assert [step.get("uses", "").split("@")[0] for step in steps] == ["", "actions/checkout", ""]
+    assert steps[-1]["env"] == {"GH_TOKEN": "${{ github.token }}", "RUN": "${{ needs.pick.outputs.item }}"}
+    assert steps[-1]["run"] == 'python3 scripts/bots/rerun.py --run "$RUN"' and (2 * SECONDS + 120) / 60 <= JOBS["rerun"]["timeout-minutes"]
 
 
 def test_the_token_reaches_only_our_scripts():
     holders = {name: [step["run"] for step in job["steps"] if "github.token" in json.dumps(step)] for name, job in JOBS.items()}
     assert holders.pop("report") == []
     assert {name: [run.split(" --")[0] for run in runs] for name, runs in holders.items()} == {
-        name: [f"python3 scripts/bots/{name}.py"] for name in ("pick", "claim", "post")
+        name: [f"python3 scripts/bots/{name}.py"] for name in ("pick", "claim", "post", "rerun")
     } | {"ask": []}
 
 
 def test_claim_has_time_for_every_call_and_says_if_it_started():
-    assert JOBS["claim"]["outputs"] == {"started": "${{ steps.claim.outputs.started }}"}
+    assert JOBS["claim"]["outputs"] == {name: f"${{{{ steps.claim.outputs.{name} }}}}" for name in ("started", "issue")}
     assert JOBS["claim"]["steps"][-1]["id"] == "claim"
     assert (MOST_CALLS * SECONDS + 120) / 60 <= JOBS["claim"]["timeout-minutes"]
 
@@ -229,7 +241,8 @@ def test_later_jobs_check_out_the_recorded_commit():
             assert step["with"]["ref"] == ref and step["with"]["persist-credentials"] is False
             assert set(step["with"]) <= {"ref", "persist-credentials", "fetch-depth"}
         assert not re.search(r"\bgit\b", scripts(name))
-    assert len(uses("pick", "actions/checkout")) == 1
+    (checkout,) = uses("pick", "actions/checkout")
+    assert checkout["with"]["fetch-depth"] == 0
 
 
 @pytest.mark.parametrize("job", JOBS)

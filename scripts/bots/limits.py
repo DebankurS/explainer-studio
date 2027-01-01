@@ -9,10 +9,11 @@ from github_api import Unavailable, load_json, read, read_list
 from steps import check_step
 
 WINDOW = timedelta(hours=24)
-LONGEST_WAIT = timedelta(hours=6)
+LONGEST_WAIT = timedelta(hours=19)
 EVENTS = ("schedule", "workflow_dispatch", "issue_comment", "issues")
 MOST_LISTED = 1000
 MOST_BYTES = 1_000_000
+DOCS_CHECK = "docs"
 CHOSEN = ("pick", "success")
 NOTHING_DONE = {CHOSEN, ("claim", "skipped"), ("ask", "skipped")}
 PAUSES_ALL = ("sign_in", "plan_used_up")
@@ -41,19 +42,40 @@ def matches(step, fields):
 
 
 class History:
-    def __init__(self, now, runs=(), failed=False):
-        self.now, self.runs, self.failed = now, tuple(runs), failed
+    def __init__(self, now, runs=(), failed=False, docs_on=False):
+        self.now, self.runs, self.failed, self.docs_on = now, tuple(runs), failed, docs_on
         self.limits = read_settings()["limits"]
 
     def claude_runs(self, **fields):
         return [run for run in self.runs if run.claude and (not fields or run.step is None or matches(run.step, fields))]
 
-    def next_free(self):
-        created = sorted(run.created for run in self.claude_runs())
-        place = len(created) - self.limits["claude_runs_per_day"]
-        if self.failed or place < 0:
+    def runs_towards(self, cause):
+        by_command = cause == "command"
+        return [run for run in self.claude_runs() if run.step is None or (run.step["cause"] == "command") == by_command]
+
+    def daily_limit(self, cause):
+        return self.limits["claude_runs_by_command_per_day" if cause == "command" else "claude_runs_per_day"]
+
+    def kept_runs(self, runs=None):
+        runs = self.runs_towards("automatic") if runs is None else runs
+        done = any(run.step is not None and run.step["task"] == DOCS_CHECK for run in runs)
+        return self.limits["runs_kept_for_docs_check"] if self.docs_on and not done else 0
+
+    def why_none_free(self, cause, runs):
+        by_command, limit = cause == "command", self.daily_limit(cause)
+        if len(runs) >= limit:
+            return "command_limit" if by_command else "daily_limit"
+        return "kept_for_docs" if not by_command and len(runs) >= limit - self.kept_runs(runs) else None
+
+    def next_free(self, cause):
+        runs = self.runs_towards(cause)
+        if self.failed or not self.why_none_free(cause, runs):
             return None
-        return (created[place] + WINDOW + timedelta(minutes=1)).replace(second=0)
+        for created in sorted(run.created for run in runs):
+            free = (created + WINDOW + timedelta(minutes=1)).replace(second=0)
+            if not self.why_none_free(cause, [run for run in runs if run.created >= free - WINDOW]):
+                return free
+        return None
 
     def pause(self, bot):
         since = self.now - timedelta(hours=self.limits["pause_hours"])
@@ -71,8 +93,9 @@ class History:
         if step["claude"]:
             if self.failed:
                 return "count_failed"
-            if len(self.claude_runs()) >= self.limits["claude_runs_per_day"]:
-                return "daily_limit"
+            why = self.why_none_free(step["cause"], self.runs_towards(step["cause"]))
+            if why and (why != "kept_for_docs" or step["task"] != DOCS_CHECK):
+                return why
             for name, fields in BOT_LIMITS:
                 if matches(step, fields) and len(self.claude_runs(**fields)) >= self.limits[name]:
                     return "bot_limit"
@@ -176,7 +199,7 @@ def too_many_new_issues(now):
     return len(begun) >= read_settings()["limits"]["runs_started_by_new_issues_per_day"]
 
 
-def read_history(now):
+def read_history(now, docs_on=False):
     runs, failed = [], False
     for event in EVENTS:
         try:
@@ -189,4 +212,4 @@ def read_history(now):
                 runs.append(read_run(run))
             except (Unavailable, KeyError, TypeError, ValueError):
                 failed = True
-    return History(now, [run for run in runs if run.created >= now - WINDOW], failed)
+    return History(now, [run for run in runs if run.created >= now - WINDOW], failed, docs_on)

@@ -1,0 +1,35 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["cause", "kind", "evidence"],
+  "properties": {
+    "cause": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1000,
+      "description": "Why the check failed, in plain sentences and in your own words. If you can't tell, say so and what you looked at."
+    },
+    "kind": { "type": "string", "enum": ["our_code", "new_package", "outside_service", "unclear"] },
+    "package": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 100,
+      "description": "Only with the kind new_package: the package's name, exactly as in task/packages.json. Otherwise leave this field out."
+    },
+    "evidence": {
+      "type": "array",
+      "maxItems": 5,
+      "description": "The places in the repo that support the cause. Empty if there are none.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["path", "line", "text"],
+        "properties": {
+          "path": { "type": "string", "minLength": 1, "maxLength": 300, "description": "A file that you opened, from the top of the repo, such as explainer/voice.py. Never a file in task/." },
+          "line": { "type": "integer", "minimum": 1 },
+          "text": { "type": "string", "minLength": 1, "maxLength": 300, "description": "What is there." }
+        }
+      }
+    }
+  }
+}

@@ -56,9 +56,10 @@ FACTS = [
     ("explainer/publish.py", MANIM, "YouTube needs at least {MIN_CHAPTERS} chapters of {MIN_CHAPTER_SECONDS} s or more"),
     ("explainer/publish.py", SCRIPT, "YouTube needs at least {MIN_CHAPTERS}, each {MIN_CHAPTER_SECONDS} s or longer"),
     (".github/workflows/pr-review.yml", REVIEW, "only {OUTSIDE_LIMIT} runs for other people's changes start by themselves in 24 hours"),
-    (BOTS, UPKEEP, "| Claude runs of all bots | {claude_runs_per_day} |"),
+    (BOTS, UPKEEP, "| Claude runs that no command started | {claude_runs_per_day} |"),
+    (BOTS, UPKEEP, "| Claude runs started by your commands | {claude_runs_by_command_per_day} |"),
     (BOTS, UPKEEP, "| of those: automatic triage | {triage_of_others_issues_per_day} |"),
-    (BOTS, UPKEEP, "| of those: new fixes | {new_fixes_per_day} |"),
+    (BOTS, UPKEEP, "| New fixes | {new_fixes_per_day} |"),
     (BOTS, UPKEEP, "| Runs started by new issues that look for work | {runs_started_by_new_issues_per_day} |"),
     (BOTS, UPKEEP, "After {runs_started_by_new_issues_per_day} such runs in 24 hours"),
     (BOTS, UPKEEP, "After {failed_runs_before_pause} failed Claude runs of one bot in 24 hours"),
@@ -70,7 +71,32 @@ FACTS = [
         "**One triage** may use at most ${tasks[triage][dollars]:.2f} at list prices, "
         "{tasks[triage][turns]} turns and {tasks[triage][minutes]} minutes",
     ),
-    (BOTS, REVIEW, "expect it to stop working around {claude_token_expires:%-d %B %Y}"),
+    (
+        BOTS,
+        UPKEEP,
+        "**One report on a failed check** may use at most ${tasks[checks][dollars]:.2f} at list prices, "
+        "{tasks[checks][turns]} turns and {tasks[checks][minutes]} minutes",
+    ),
+    ("scripts/bots/checks.py", UPKEEP, "`ci.yml`, up to {LOOK_BACK_DAYS} days back"),
+    ("scripts/bots/checks.py", UPKEEP, "the last {LOG_LINES} lines of each failed step"),
+    ("scripts/bots/checks.py", "scripts/bots/checks.md", "the last {LOG_LINES} lines of each failed step"),
+    ("scripts/bots/checks.py", UPKEEP, "Once the failure is {LOG_HOURS} hours old"),
+    (BOTS, UPKEEP, "until it has run | {runs_kept_for_docs_check} |"),
+    (
+        BOTS,
+        UPKEEP,
+        "**One check of the documents** may use at most ${tasks[docs][dollars]:.2f} at list prices, "
+        "{tasks[docs][turns]} turns and {tasks[docs][minutes]} minutes",
+    ),
+    ("scripts/bots/docs_check.py", UPKEEP, "in the first run after {START_HOUR}:00 UTC"),
+    ("scripts/bots/docs_check.py", UPKEEP, "At most {MOST_BYTES} bytes of changes"),
+    (BOTS, UPKEEP, "A dry run gets at most {docs_dry_run_bytes} bytes of changes"),
+    ("scripts/bots/docs_issue.py", UPKEEP, "After {REMIND_DAYS} days with an open line"),
+    ("scripts/bots/reminders.py", UPKEEP, "merged changes have waited more than {DOCS_DAYS} days"),
+    ("scripts/bots/docs_issue.py", UPKEEP, "At most {MOST_OPEN} open lines, and {MOST_TEXT} bytes in all"),
+    ("scripts/bots/docs_issue.py", UPKEEP, "A line with more than {MOST_LINE} characters is dropped"),
+    ("scripts/bots/docs_issue.py", UPKEEP, "a bot may change (`{MAY_CHANGE[0]}`, `{MAY_CHANGE[1]}` and `{MAY_CHANGE[2]}`)"),
+    (BOTS, REVIEW, "expect it to stop working around {claude_token_expires.day} {claude_token_expires:%B %Y}"),
     ("scripts/bots/reminders.py", REVIEW, "fail when it is less than {TOKEN_DAYS} days away"),
     ("scripts/bots/reminders.py", UPKEEP, "the Claude token expires in less than {TOKEN_DAYS} days"),
     ("scripts/bots/reminders.py", UPKEEP, "hasn't had a scheduled run for {SCHEDULE_DAYS} days"),
@@ -158,7 +184,8 @@ def test_the_document_states_the_value_in_the_code(source, document, sentence):
         ("templates/remotion/src/timeline.ts", STYLES, "top: 100", "top: 120", "120 top"),
         ("templates/remotion/src/timeline.ts", STYLES, "bottom: 100", "bottom: 120", "120 bottom"),
         (".github/workflows/pr-review.yml", REVIEW, "OUTSIDE_LIMIT: 10", "OUTSIDE_LIMIT: 20", "only 20 runs"),
-        (BOTS, UPKEEP, '"claude_runs_per_day": 10', '"claude_runs_per_day": 20', "all bots | 20 |"),
+        (BOTS, UPKEEP, '"claude_runs_per_day": 10', '"claude_runs_per_day": 20', "no command started | 20 |"),
+        (BOTS, UPKEEP, '"claude_runs_by_command_per_day": 30', '"claude_runs_by_command_per_day": 40', "your commands | 40 |"),
         (BOTS, REVIEW, '"claude_token_expires": "2027-12-28"', '"claude_token_expires": "2028-01-05"', "around 5 January 2028"),
     ],
 )
@@ -184,3 +211,8 @@ def test_a_value_that_is_gone_names_the_document():
     source, document, sentence = FACTS[1]
     found = problem(source, document, sentence, text_of(source).replace("WORDS_PER_SECOND = ", "PACE = "), text_of(document))
     assert document in found and "WORDS_PER_SECOND" in found
+
+
+def test_no_date_needs_a_code_that_only_some_systems_know():
+    files = [*(ROOT / "scripts").rglob("*.py"), *(ROOT / "tests").glob("*.py")]
+    assert [path.name for path in files if re.search(r"%[-#][a-zA-Z]", path.read_text(encoding="utf-8"))] == []

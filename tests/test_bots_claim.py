@@ -176,10 +176,20 @@ def test_an_attempt_is_recorded_before_claude_starts(run, github):  # noqa: F811
 
 
 @pytest.mark.parametrize(("before", "kept"), [(None, None), (MARKER, MARKER["command"])])
-def test_an_automatic_attempt_keeps_the_last_command(run, github, before, kept):  # noqa: F811
+def test_a_start_by_hand_keeps_the_last_command(run, github, before, kept):  # noqa: F811
     github.answer("issues_12_comments", [[bot_comment(40, before)] if before else []])
-    assert run(a_step(item=12))["code"] == 0
+    assert run(a_step(item=12, cause="manual"))["code"] == 0
     assert posted(github.writes()[0])["command"] == kept
+
+
+def test_an_automatic_attempt_starts_only_without_a_status_comment(run, github):  # noqa: F811
+    assert run(a_step(item=12))["output"] == "started=true\n"
+    before = len(github.writes())
+    for body in (MARKER, "<!-- upkeep {oops} -->"):
+        github.answer("issues_12_comments", [[bot_comment(40, body)]])
+        done = run(a_step(item=12))
+        assert done["code"] == 0 and not done["output"] and len(github.writes()) == before
+        assert "nothing recorded" in done["summary"] and "has a status comment by now" in done["summary"]
 
 
 def test_a_stop_isnt_handled_twice(run, github, tmp_path, monkeypatch):  # noqa: F811
@@ -203,7 +213,17 @@ def test_the_marker_cant_be_ended_early():
 
 @pytest.mark.parametrize(
     "change",
-    [{"version": 2}, {"version": True}, {"kind": "other"}, {"result": "x"}, {"result": []}, {"command": {"id": 1}}, {"command": 5}],
+    [
+        {"version": 2},
+        {"version": True},
+        {"kind": "other"},
+        {"kind": []},
+        {"kind": "check"},
+        {"result": "x"},
+        {"result": []},
+        {"command": {"id": 1}},
+        {"command": 5},
+    ],
 )
 def test_a_wrong_marker_is_neither_written_nor_read(change):
     with pytest.raises(ValueError):
@@ -225,9 +245,8 @@ def test_a_damaged_marker_is_told_apart(body):
         status.read_marker(body.replace("{}", status.write_marker(MARKER)))
 
 
-def test_only_the_kind_status_is_a_status_comment(github, monkeypatch):  # noqa: F811
-    monkeypatch.setattr(status, "KINDS", ("status", "check"))
-    other = bot_comment(40, MARKER | {"kind": "check", "command": {"id": 9, "time": when(1)}})
+def test_only_the_kind_status_is_a_status_comment(github):  # noqa: F811
+    other = bot_comment(40, MARKER | {"kind": "check", "check": "release", "run": 5, "command": {"id": 9, "time": when(1)}})
     github.answer("issues_12_comments", [[other]])
     assert status.read_status(12) == status.Status()
     github.answer("issues_12_comments", [[other, bot_comment(41, MARKER)]])
@@ -235,7 +254,9 @@ def test_only_the_kind_status_is_a_status_comment(github, monkeypatch):  # noqa:
 
 
 def test_every_result_has_its_texts():
-    assert set(claim.TEXTS) <= set(claim.SUMMARIES) & set(status.RESULTS) and set(claim.WENT_WELL) <= set(claim.SUMMARIES)
+    assert set(claim.TEXTS) <= set(claim.SUMMARIES) & set(status.RESULTS) and set(claim.WENT_WELL) <= set(claim.SUMMARIES) | set(
+        claim.DOCS_SUMMARIES
+    )
 
 
 def test_claim_runs_as_the_workflow_starts_it(run, github, tmp_path):  # noqa: F811

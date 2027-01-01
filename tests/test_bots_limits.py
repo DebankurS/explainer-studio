@@ -30,9 +30,10 @@ with (here / "calls").open("a") as file:
     file.write(json.dumps([path, query]) + "\\n")
 name = path.removeprefix("repos/owner/repo/").replace("/", "_") + "".join(f"_{query[key]}" for key in ("event", "state") if key in query)
 if method != "GET":
-    assert words[words.index("--input") + 1] == "-"
+    has_content = "--input" in words
+    assert not has_content or words[words.index("--input") + 1] == "-"
     with (here / "writes").open("a") as file:
-        file.write(json.dumps([method, path, json.load(sys.stdin)]) + "\\n")
+        file.write(json.dumps([method, path, json.load(sys.stdin) if has_content else None]) + "\\n")
     name = f"{method}_{name}"
 if not (here / name).exists():
     print("SECRET-ERROR", file=sys.stderr)
@@ -61,7 +62,7 @@ class GitHub:
         self.folder, self.last = folder, 0
         self.runs = {event: [] for event in limits.EVENTS}
         self.save_runs()
-        for name in ("issues_comments", "issues_open", "issues_closed"):
+        for name in ("issues_comments", "issues_open", "issues_closed", "issues_all"):
             self.answer(name, [[]])
         for number in (9, 12):
             self.answer(f"issues_{number}_comments", [[]])
@@ -143,6 +144,11 @@ def github(tmp_path, monkeypatch):
     return GitHub(folder)
 
 
+def some_runs(number, hours=1, **fields):
+    created = NOW - timedelta(hours=hours)
+    return [limits.Run(n, created, True, step=a_step(bot="docs", task="docs", state=f"x-{n}", **fields)) for n in range(number)]
+
+
 def read():
     return limits.read_history(NOW)
 
@@ -153,9 +159,101 @@ def test_the_daily_limit(github, runs, held):
         github.run(step=a_step(bot="docs", task="docs", state="x"))
     history = read()
     assert len(history.claude_runs()) == runs and not history.failed
-    for cause in ("automatic", "command", "manual"):
+    for cause in ("automatic", "manual"):
         assert history.hold(a_step(cause=cause)) == held
-    assert history.hold(a_step(claude=False)) is None
+    assert history.hold(a_step(cause="command")) is None and history.hold(a_step(claude=False)) is None
+
+
+@pytest.mark.parametrize(("runs", "held"), [(29, None), (30, "command_limit"), (31, "command_limit")])
+def test_commands_have_their_own_daily_limit(runs, held):
+    history = limits.History(NOW, some_runs(runs, cause="command"))
+    assert history.hold(a_step(cause="command", item=8)) == held
+    assert history.hold(a_step(cause="command", item=8, claude=False)) is None
+    assert history.hold(a_step(cause="command", item=8, claude=False, bot=None, task="stop")) is None
+    for cause in ("automatic", "manual"):
+        assert history.hold(a_step(cause=cause, item=8)) is None
+
+
+@pytest.mark.parametrize("cause", ["automatic", "manual"])
+def test_other_runs_dont_hold_commands_back(cause):
+    history = limits.History(NOW, some_runs(40, cause=cause))
+    assert history.hold(a_step(cause="command", item=8)) is None
+    assert history.hold(a_step(cause="manual", item=8)) == "daily_limit"
+
+
+def test_a_run_with_an_unknown_cause_counts_towards_both_limits():
+    unknown = limits.Run(99, NOW, True)
+    history = limits.History(NOW, [*some_runs(9), *some_runs(29, cause="command"), unknown])
+    assert history.hold(a_step(cause="manual", item=8)) == "daily_limit"
+    assert history.hold(a_step(cause="command", item=8)) == "command_limit"
+    assert len(history.runs_towards("manual")) == 10 and len(history.runs_towards("command")) == 30
+
+
+@pytest.mark.parametrize(
+    "made",
+    [
+        {"files": {"step": ("step.json", "oops")}},
+        {"files": {"step": ("step.json", json.dumps(a_step(cause="other")))}},
+        {"ask": "failure"},
+        {"ask": "cancelled"},
+        {"ask": "missing", "status": "in_progress"},
+        {"ask": None, "status": "in_progress"},
+        {"ask": "missing", "status": "queued", "jobs": []},
+        {"ask": "missing", "status": "pending", "jobs": [], "run_attempt": 2},
+    ],
+)
+@pytest.mark.parametrize("event", ["issue_comment", "schedule"])
+def test_a_run_whose_cause_isnt_known_is_in_both_counts(github, event, made):
+    github.run(event=event, **made)
+    history = read()
+    assert not history.failed and [len(history.runs_towards(cause)) for cause in ("automatic", "command")] == [1, 1]
+
+
+@pytest.mark.parametrize("cause", ["automatic", "manual", "command"])
+@pytest.mark.parametrize(
+    "made",
+    [
+        {},
+        {"ask": "failure"},
+        {"ask": "cancelled"},
+        {"ask": "missing", "status": "in_progress"},
+        {"ask": None, "status": "in_progress"},
+        {"status": "pending", "run_attempt": 2, "run_number": 2000},
+        {"event": "schedule"},
+        {"mode": "dry-run"},
+    ],
+)
+def test_a_run_with_a_known_cause_is_in_one_count(github, cause, made):
+    made = {"event": "issue_comment"} | made
+    github.run(step=a_step(cause=cause, mode=made.pop("mode", "on")), **made)
+    history = read()
+    counted = {kind: len(history.runs_towards(kind)) for kind in ("automatic", "manual", "command")}
+    command = int(cause == "command")
+    assert counted == {"automatic": 1 - command, "manual": 1 - command, "command": command}
+
+
+def test_a_held_back_command_isnt_a_claude_run(github):
+    github.run("skipped", a_step(cause="command", task="held-back", claude=False), event="issue_comment")
+    assert not read().claude_runs()
+
+
+@pytest.mark.parametrize("second", [0, 1, 59])
+def test_the_next_free_time_comes_from_the_runs_of_the_same_limit(second):
+    now = NOW.replace(second=second)
+    others = [limits.Run(n, now - timedelta(hours=20 - n), True, step=a_step()) for n in range(11)]
+    commands = [limits.Run(100 + n, now - timedelta(minutes=600 - n), True, step=a_step(cause="command")) for n in range(32)]
+    history = limits.History(NOW, [*commands, *others])
+
+    def after(run):
+        return (run.created + timedelta(hours=24, minutes=1)).replace(second=0)
+
+    assert history.next_free("command") == after(commands[2])
+    assert history.next_free("automatic") == history.next_free("manual") == after(others[1])
+    assert limits.History(NOW, others).next_free("command") is None
+    assert limits.History(NOW, commands).next_free("automatic") is None
+    unknown = limits.Run(200, NOW - timedelta(hours=23), True)
+    assert limits.History(NOW, [*commands[:29], unknown]).next_free("command") == after(unknown)
+    assert limits.History(NOW, commands, failed=True).next_free("command") is None
 
 
 @pytest.mark.parametrize(
@@ -211,7 +309,7 @@ def test_a_waiting_rerun_still_counts_for_its_first_attempt(github):
     assert len(read().claude_runs()) == 1
 
 
-@pytest.mark.parametrize(("created", "began", "counted"), [(29, 23, 1), (29, 25, 0), (25, 25, 0), (23, 23, 1)])
+@pytest.mark.parametrize(("created", "began", "counted"), [(42, 23, 1), (42, 25, 0), (29, 23, 1), (25, 25, 0), (23, 23, 1)])
 def test_the_day_starts_when_claude_did(github, created, began, counted):
     github.run(step=a_step(), event="issues", hours=created, began=began)
     history = read()
@@ -259,8 +357,15 @@ def test_the_files_of_a_run_that_did_nothing_arent_read(github, jobs, calls):
 
 
 def test_a_wait_after_which_claude_is_still_counted_covers_a_full_queue():
-    triages = limits.read_settings()["limits"]["claude_runs_per_day"]
-    assert limits.LONGEST_WAIT >= timedelta(minutes=100 + triages * 25)
+    settings = limits.read_settings()["limits"]
+    claude_runs = settings["claude_runs_per_day"] + settings["claude_runs_by_command_per_day"]
+    assert limits.LONGEST_WAIT >= timedelta(minutes=100 + claude_runs * 25)
+
+
+def test_the_document_names_the_hours_that_are_read():
+    text = (ROOT / "docs/UPKEEP.md").read_text(encoding="utf-8")
+    wait, every = (int(time / timedelta(hours=1)) for time in (limits.LONGEST_WAIT, limits.WINDOW + limits.LONGEST_WAIT))
+    assert f"also if the run waited up to {wait} hours before" in text and f"opened by others in the last {every} hours" in text
 
 
 @pytest.mark.parametrize(
@@ -319,7 +424,7 @@ def test_a_list_that_github_cuts_off_is_a_flood(github, listed):
 
 def test_each_trigger_is_asked_for_by_itself(github):
     read()
-    since = f">={when(30)}"
+    since = f">={when(43)}"
     path = "repos/owner/repo/actions/workflows/upkeep.yml/runs"
     assert github.calls() == [
         [path, {"per_page": "100", "event": "schedule", "created": since}],
@@ -541,4 +646,4 @@ def test_every_reason_for_waiting_has_a_sentence():
     import pick
 
     words = set(re.findall(r'return "(\w+)"', (ROOT / "scripts/bots/limits.py").read_text()))
-    assert words >= {"count_failed", "daily_limit"} and words <= set(pick.PASSED)
+    assert words >= {"count_failed"} and {"daily_limit", "command_limit"} | words <= set(pick.PASSED)
