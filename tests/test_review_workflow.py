@@ -361,7 +361,7 @@ def test_the_pull_requests_files_are_only_fetched_and_only_our_scripts_run():
         ours = "scripts/bots/docs_check.py"
         expected = {"docs_prepare": [f"{ours} prepare", f"{ours} confirm"], "docs_ask": ["scripts/bots/ask.py "], "docs": [f"{ours} post"]}
         assert [found for command in commands for found in re.findall(r"python3 (\S+ ?\w*)", command)] == expected[job]
-    assert JOBS["docs_prepare"]["permissions"] == {"actions": "read", "contents": "read"}
+    assert JOBS["docs_prepare"]["permissions"] == {"actions": "read", "contents": "read", "pull-requests": "read"}
     assert JOBS["docs"]["permissions"] == {"contents": "read", "pull-requests": "write"}
 
 

@@ -6,12 +6,13 @@ import time
 
 import pytest
 import yaml
-from test_bots_limits import NOW, ROOT, STRANGER, github, when  # noqa: F401
+from test_bots_limits import NOW, REPO, ROOT, STRANGER, github, when  # noqa: F401
 from test_review_evals import answered, claude  # noqa: F401
 
 sys.path[:0] = [str(ROOT / "scripts/bots"), str(ROOT / "scripts/review"), str(ROOT / "scripts")]
 
 import ask  # noqa: E402
+import check_agent_docs  # noqa: E402
 import doc_tables  # noqa: E402
 import docs_check  # noqa: E402
 from inputs import GIT_ENV  # noqa: E402
@@ -22,6 +23,7 @@ NUMBER, OWN_RUN = 7, 1000
 MANIM, STYLES, AGENTS = "docs/agents/manim.md", "docs/STYLES.md", "AGENTS.md"
 CODE = "explainer/draft.py"
 COMMENTS = f"repos/owner/repo/issues/{NUMBER}/comments"
+FORK = 555
 FILES = {
     MANIM: "# Manim\n\nA draft is silent.\nThen render.\n",
     STYLES: "# Styles\n\nA draft is silent.\nThe size is 20.\n",
@@ -79,12 +81,15 @@ class Runs:
         answer = {"total_count": 500, "workflow_runs": self.listed[::-1]}
         self.github.answer("actions_workflows_pr-review.yml_runs_pull_request_target", answer)
 
-    def add(self, number=None, hours=1, attempt=1, listed=True, event="pull_request_target", path=".github/workflows/pr-review.yml"):
+    def add(self, number=None, hours=1, attempt=1, listed=True, origin=REPO, conclusion="success"):
         number = number or len(self.files) + 1
-        run = {"id": number, "event": event, "path": path, "run_attempt": attempt}
-        self.files.append({"id": 5000 + len(self.files), "created_at": when(hours), "workflow_run": {"id": number}})
+        known = {"event": "pull_request_target", "run_attempt": attempt, "conclusion": conclusion}
+        run = {"id": number, "created_at": when(hours), "updated_at": when(hours)} | known
+        about = {"id": number, "repository_id": REPO, "head_repository_id": origin}
+        self.files.append({"id": 5000 + len(self.files), "created_at": when(hours), "workflow_run": about})
         self.listed += [run] if listed else []
-        self.github.answer(f"actions_runs_{number}", run)
+        own = [item for item in self.files if item["workflow_run"]["id"] == number]
+        self.github.answer(f"actions_runs_{number}_artifacts", {"total_count": len(own), "artifacts": own})
         self.save()
 
 
@@ -106,19 +111,24 @@ class Check:
     def show(self, comments):
         self.github.answer(f"issues_{NUMBER}_comments", comments)
 
-    def prepare(self, fits="true"):
+    def pull(self, *labels, newest=None):
+        labels = [{"name": name} for name in labels]
+        self.github.answer(f"pulls_{NUMBER}", {"head": {"sha": newest or self.repo.head}, "labels": labels})
+
+    def prepare(self, fits="true", labels=()):
+        self.pull(*labels)
         self.tries += 1
         self.data = self.folder / f"data-{self.tries}"
         (self.folder / "output").unlink(missing_ok=True)
-        args = ["--start", self.repo.start, "--head", self.repo.head, "--fits", fits, "--out", str(self.data)]
+        args = ["--start", self.repo.start, "--head", self.repo.head, "--fits", fits, "--out", str(self.data), "--number", str(NUMBER)]
         assert docs_check.main(["prepare", *args]) == 0
         return (self.folder / "output").read_text().removeprefix("state=").strip()
 
     def files(self):
         return {path.name: json.loads(path.read_text()) for path in self.data.iterdir()}
 
-    def post(self, *items, state="check", reason=None, answer=None, newest=None):
-        self.github.answer(f"pulls_{NUMBER}", {"head": {"sha": newest or self.repo.head}})
+    def post(self, *items, state="check", reason=None, answer=None, newest=None, labels=()):
+        self.pull(*labels, newest=newest)
         folder = self.folder / f"answer-{self.tries}-{len(self.github.writes())}-{len(list(self.folder.iterdir()))}"
         folder.mkdir()
         if reason:
@@ -153,7 +163,7 @@ POSTED, CHANGED = [("POST", COMMENTS)], [("PATCH", "repos/owner/repo/issues/comm
 )
 def test_a_change_only_to_tests_or_lock_files_starts_no_claude(repo, check, github, path):  # noqa: F811
     repo.commit({path: "x\n"})
-    assert check.prepare() == "nothing" and not check.data.exists() and not github.calls()
+    assert check.prepare() == "nothing" and not check.data.exists() and len(github.calls()) == 1
     assert check.post(state="nothing") == (0, []) and "Claude wasn't asked" in check.summary
 
 
@@ -178,10 +188,13 @@ def test_claude_gets_the_whole_change_and_never_the_title(repo, check):
 
 def test_the_documents_are_the_ones_for_people_and_agents():
     listed = subprocess.run(["git", "ls-files"], cwd=ROOT, capture_output=True, text=True, check=True).stdout.splitlines()
-    documents = docs_check.list_documents(listed)
-    assert {AGENTS, "README.md", "CONTRIBUTING.md", STYLES, "docs/UPKEEP.md", MANIM, "voice_kit/README.md"} <= set(documents)
-    assert {path for path in listed if path.startswith(("docs/agents/", "skills/")) and path.endswith(".md")} <= set(documents)
-    assert not {"CLAUDE.md", "CHANGELOG.md", "scripts/bots/docs.md"} & set(documents)
+    known = {path.relative_to(ROOT).as_posix() for path in [*check_agent_docs.DOCS, *check_agent_docs.OTHER_DOCS]}
+    assert docs_check.list_documents(listed) == sorted(name for name in known if not name.startswith(".claude/"))
+
+
+def test_a_history_and_a_link_arent_documents():
+    paths = ["CHANGELOG.md", "CLAUDE.md", "README.md", "a.md.txt", "docs/a/b.md", "examples/x/script.md", "scripts/bots/docs.md"]
+    assert docs_check.list_documents(paths) == ["README.md"]
 
 
 def test_the_documents_for_agents_are_short_enough_to_read_in_full():
@@ -214,12 +227,14 @@ def test_at_the_limit_the_check_says_so_and_isnt_red(repo, check):
 
 COUNTED = [
     ({}, 1),
+    ({"origin": FORK}, 1),
+    ({"origin": FORK, "listed": False}, 0),
+    ({"origin": None, "listed": False}, 0),
+    ({"listed": False}, 1),
     ({"hours": 23}, 1),
     ({"hours": 25}, 0),
     ({"attempt": 3}, 3),
-    ({"listed": False}, 1),
-    ({"listed": False, "event": "pull_request"}, 0),
-    ({"listed": False, "path": ".github/workflows/other.yml"}, 0),
+    ({"origin": FORK, "attempt": 3}, 3),
     ({"number": OWN_RUN}, 0),
     ({"number": OWN_RUN, "attempt": 2}, 1),
 ]
@@ -228,45 +243,82 @@ COUNTED = [
 @pytest.mark.parametrize(("fields", "count"), COUNTED)
 def test_what_counts_as_a_check(runs, fields, count):
     runs.add(**fields)
-    assert docs_check.count_checks(NOW, 10) == count
+    assert docs_check.count_checks(NOW) == count
 
 
-def test_a_count_takes_two_requests_however_many_runs_there_are(repo, check, runs, github):  # noqa: F811
+def test_a_count_usually_takes_two_requests(repo, check, runs, github):  # noqa: F811
     repo.commit({CODE: "x\n"})
-    assert check.prepare() == "check" and len(github.calls()) == 1
+    assert check.prepare() == "check" and len(github.calls()) == 2
     for _ in range(90):
         runs.add()
     assert check.prepare() == "limit"
-    first, second, third = github.calls()
-    assert first == second == ["repos/owner/repo/actions/artifacts", {"name": "docs-task", "per_page": "100"}]
-    assert third == ["repos/owner/repo/actions/workflows/pr-review.yml/runs", {"event": "pull_request_target", "per_page": "100"}]
+    first, second, third = github.calls()[2:]
+    assert first[0] == f"repos/owner/repo/pulls/{NUMBER}"
+    assert second == ["repos/owner/repo/actions/artifacts", {"name": "docs-task", "per_page": "100"}]
+    query = {"event": "pull_request_target", "page": "1", "per_page": "100"}
+    assert third == ["repos/owner/repo/actions/workflows/pr-review.yml/runs", query]
 
 
-def test_at_most_ten_runs_are_looked_up_and_more_count_as_the_limit(repo, check, runs, github):  # noqa: F811
+def flood(runs, count=100):
+    for number in range(count):
+        runs.add(number=2000 + number, origin=FORK, listed=False)
+
+
+@pytest.mark.parametrize(("files", "requests"), [(97, 2), (98, 5), (300, 5)])
+def test_files_from_forks_cant_use_up_the_limit(runs, github, files, requests):  # noqa: F811
+    runs.add()
+    runs.add(origin=FORK)
+    flood(runs, files)
+    runs.files = runs.files[-100:]
+    for number in (3, 4, 5):
+        runs.listed.append(runs.listed[0] | {"id": number})
+        github.answer(f"actions_runs_{number}_artifacts", {"artifacts": []})
+    runs.listed[-1] |= {"conclusion": "skipped"}
+    runs.listed[-2] |= {"updated_at": when(30)}
+    runs.listed[-3] |= {"conclusion": None}
+    runs.save()
+    assert docs_check.count_checks(NOW) == 2 and len(github.calls()) == requests
+
+
+def test_at_most_thirty_runs_are_asked_one_by_one_and_more_count_as_the_limit(repo, check, runs, github):  # noqa: F811
     repo.commit({CODE: "x\n"})
-    for _ in range(10):
-        runs.add(listed=False, event="pull_request")
-    assert check.prepare() == "check" and len(github.calls()) == 12
-    for _ in range(40):
-        runs.add(listed=False, event="pull_request")
-    assert check.prepare() == "limit" and len(github.calls()) == 24
+    for number in range(30):
+        runs.add(number=number + 1, hours=1)
+        (github.folder / f"actions_runs_{number + 1}_artifacts").write_text('{"artifacts": []}')
+    runs.files.clear()
+    flood(runs)
+    assert check.prepare() == "check" and len(github.calls()) == 1 + 2 + 30
+    runs.listed.append(runs.listed[0] | {"id": 31})
+    runs.save()
+    assert check.prepare() == "limit" and len(github.calls()) == 1 + 2 + 30 + 1 + 2
     assert check.post(state="limit") == (0, POSTED) and "too much to count" in check.comment
 
 
-def test_counting_stops_once_the_limit_is_reached(runs, github):  # noqa: F811
-    for _ in range(9):
-        runs.add(listed=False)
-    assert docs_check.count_checks(NOW, 3) == 3 and len(github.calls()) == 5
+def a_list_of_runs(monkeypatch, *pages):
+    asked, number = [], iter(range(1, 1000))
+    made = [[{"id": next(number), "created_at": when(hours)} for _ in range(count)] for count, hours in pages]
+    monkeypatch.setattr(docs_check, "read_page", lambda *_, page, **__: asked.append(page) or made[page - 1])
+    return asked
 
 
-def test_a_full_page_of_new_files_counts_as_the_limit(runs, github):  # noqa: F811
-    for number in range(100):
-        runs.add(hours=25 if number == 0 else 1, number=1, event="pull_request")
-    assert docs_check.count_checks(NOW, 10) == 0
-    runs.files.pop(0)
-    runs.add(number=1, event="pull_request")
-    with pytest.raises(docs_check.TooMany):
-        docs_check.count_checks(NOW, 10)
+@pytest.mark.parametrize(
+    ("pages", "found", "asked"),
+    [
+        ([(99, 1)], 99, [1]),
+        ([(100, 1), (20, 2)], 120, [1, 2]),
+        ([(100, 49), (100, 60)], 100, [1]),
+        ([(100, 1), (100, 2), (100, 49)], 300, [1, 2, 3]),
+        ([(100, 1), (100, 2), (100, 3)], None, [1, 2, 3]),
+    ],
+)
+def test_the_list_of_runs_covers_two_days_or_counts_as_the_limit(monkeypatch, pages, found, asked):
+    seen = a_list_of_runs(monkeypatch, *pages)
+    if found is None:
+        with pytest.raises(docs_check.TooMany):
+            docs_check.list_runs(NOW)
+    else:
+        assert len(docs_check.list_runs(NOW)) == found
+    assert seen == asked
 
 
 def confirm(check):
@@ -293,7 +345,7 @@ def test_a_rerun_counts_newer_checks_of_others_too(repo, check, runs):
     assert check.prepare() == "limit"
 
 
-@pytest.mark.parametrize("name", ["actions_artifacts", "actions_workflows_pr-review.yml_runs_pull_request_target", "actions_runs_1"])
+@pytest.mark.parametrize("name", ["actions_artifacts", "actions_workflows_pr-review.yml_runs_pull_request_target"])
 @pytest.mark.parametrize("answer", [None, b"oops", {}, {"artifacts": [{}], "workflow_runs": [{}]}, {"artifacts": 1, "workflow_runs": 1}])
 def test_a_failed_count_starts_nothing_and_is_red(repo, check, runs, github, name, answer):  # noqa: F811
     runs.add(listed=False)
@@ -304,6 +356,32 @@ def test_a_failed_count_starts_nothing_and_is_red(repo, check, runs, github, nam
     assert check.prepare() == "count_failed" and not check.data.exists()
     assert confirm(check) == "state=count_failed\n"
     assert check.post(state="count_failed") == (1, POSTED) and "couldn't be counted" in check.comment
+
+
+def test_with_the_label_nothing_is_checked_or_written_until_it_is_gone(repo, check, github):  # noqa: F811
+    repo.commit({CODE: "x\n" * 5})
+    assert check.prepare(labels=["bug", "No-Bots"]) == "no_bots" and not check.data.exists()
+    assert [path for path, _ in github.calls()] == [f"repos/owner/repo/pulls/{NUMBER}"]
+    assert check.post(state="no_bots", labels=["no-bots"]) == (0, []) and "`no-bots`" in check.summary
+    assert check.prepare() == "check" and check.post(item()) == (1, POSTED)
+
+
+@pytest.mark.parametrize("fields", [{}, {"state": "limit"}, {"state": ""}, {"reason": "other"}])
+def test_a_label_added_while_the_check_runs_keeps_it_silent_and_green(check, fields):
+    assert check.post(item(), **fields, labels=["no-bots"]) == (0, []) and "`no-bots`" in check.summary
+    assert "A draft is silent" not in check.summary
+
+
+def test_once_the_label_is_gone_an_old_run_still_says_nothing(check):
+    assert check.post(state="no_bots") == (0, []) and "`no-bots`" in check.summary
+
+
+@pytest.mark.parametrize("answer", [b"oops", {}, {"head": {"sha": "x"}, "labels": None}])
+def test_labels_that_cant_be_read_start_nothing(repo, check, github, monkeypatch, answer):  # noqa: F811
+    monkeypatch.setattr(check, "pull", lambda *_, **__: github.answer(f"pulls_{NUMBER}", answer))
+    with pytest.raises(AssertionError):
+        check.prepare()
+    assert not (check.folder / "output").exists() and not check.data.exists()
 
 
 def test_the_bots_dont_count_these_checks():
@@ -669,12 +747,26 @@ def test_claude_reads_the_pull_requests_files_but_none_that_steer_it(repo, claud
     (call,) = claude.calls
     assert call["files"] == FILES | {
         CODE: "SOUND = True\n",
-        ".gitattributes": "*.py filter=evil\n",
         "link": "/etc/hosts",
         "task/check.json": "{}",
     }
     assert {"--restricted", "--safe-mode", "--strict-mcp-config", "--disable-slash-commands"} <= set(call["args"])
     assert call["args"][call["args"].index("--tools") + 1] == "Read,Grep,Glob"
+
+
+@pytest.mark.parametrize("name", [".gitattributes", "docs/agents/.GitAttributes"])
+@pytest.mark.parametrize("rule", ["working-tree-encoding=UTF-32", "text eol=crlf", "ident"])
+def test_a_pull_request_cant_change_how_its_files_are_written(repo, tmp_path, name, rule):
+    repo.git("config", "core.autocrlf", "true")
+    text = "# Manim\n\n$Id$ stays.\n"
+    repo.commit({MANIM: text})
+    (repo.folder / name).write_text(f"*.md {rule}\n")
+    repo.git("add", name)
+    repo.git("-c", "user.name=a", "-c", "user.email=a@example.com", "commit", "-q", "-m", "x")
+    repo.head = repo.git("rev-parse", "HEAD")
+    (tmp_path / "data").mkdir()
+    with ask.open_pull_request(repo.head, tmp_path / "data") as workspace:
+        assert (workspace / MANIM).read_bytes() == text.encode() and not (workspace / name).exists()
 
 
 def test_a_link_in_a_pull_request_becomes_a_plain_file(repo, tmp_path):
@@ -722,10 +814,10 @@ def test_the_steps_run_as_the_workflow_starts_them(github, runs, tmp_path):  # n
         pass
 
     Here.head = head
+    github.answer(f"pulls_{NUMBER}", {"head": {"sha": head}, "labels": []})
     done = start_step(script("docs_prepare", "Decide"), Here, tmp_path, START=head, FITS="true")
     assert done.returncode == 0 and (tmp_path / "output").read_text() == "state=nothing\n", done.stdout + done.stderr
     (tmp_path / "scripts").unlink()
-    github.answer(f"pulls_{NUMBER}", {"head": {"sha": head}})
     github.answer(f"issues_{NUMBER}_comments", [])
     github.answer(f"POST_issues_{NUMBER}_comments", {"id": 40})
     done = start_step(script("docs", "Check the answer"), Here, tmp_path, STATE="")
