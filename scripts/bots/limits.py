@@ -110,11 +110,15 @@ def read_run(run):
     if started or any(item["name"] == "step" for item in artifacts):
         try:
             step = check_step(read_file(artifacts, "step", "step.json"))
+        except Unavailable:
+            raise
         except Exception:
             unreadable.append("step.json")
     if any(conclusion not in (None, "success", "skipped") for conclusion in asks):
         try:
             failure = read_failure(artifacts)
+        except Unavailable:
+            raise
         except Exception:
             failure = "other"
             unreadable.append("failure.json")
