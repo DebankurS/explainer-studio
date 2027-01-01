@@ -18,7 +18,7 @@ from inputs import COMMIT
 from issues import find_new, read_issue, triage_facts, triage_files, why_no_triage
 from limits import WINDOW, History, read_history, read_time, too_many_new_issues
 from plain_report import render_without_claude
-from status import ISSUE, Damaged, find_started, has_no_bots, read_status
+from status import ISSUE, Damaged, find_started, find_statuses, has_no_bots, read_status
 from steps import BOTS, HELD_BACK, OPTIONAL, REASONS, VERSION, check_new_step, is_number, write_step
 
 STRICTNESS = ("off", "dry-run", "on")
@@ -169,12 +169,32 @@ def find_commands(context):
         raise Unavailable
 
 
+class Reports:
+    def __init__(self, issues):
+        self.since = next((issue["created_at"] for issue in issues if issue["comments"]), None)
+        self.numbers, self.failed = None, False
+
+    def has(self, number):
+        if self.numbers is None and not self.failed:
+            self.failed = True
+            self.numbers = {found for found, _ in find_statuses(self.since)}
+            self.failed = False
+        if self.failed:
+            raise Unavailable
+        return number in self.numbers
+
+
+def has_report(number, why, reports):
+    return reports.has(number) or (why is None and read_status(number).comment is not None)
+
+
 def find_new_issues(context):
     unread = False
-    for issue in find_new(read_settings()["triage_from"], int(os.environ["GITHUB_REPOSITORY_OWNER_ID"])):
+    found = find_new(read_settings()["triage_from"], int(os.environ["GITHUB_REPOSITORY_OWNER_ID"]))
+    new = [issue for issue in found if not has_no_bots(issue["labels"])]
+    reports = Reports(new)
+    for issue in new:
         number = issue["number"]
-        if has_no_bots(issue["labels"]):
-            continue
         candidate = Candidate(
             task="triage",
             cause="automatic",
@@ -185,8 +205,10 @@ def find_new_issues(context):
             **for_triage(number, context),
         )
         try:
-            if issue["comments"] and (why_not(candidate, context) not in (None, "tried") or read_status(number).comment is not None):
-                continue
+            if issue["comments"]:
+                why = why_not(candidate, context)
+                if why not in (None, "tried") or has_report(number, why, reports):
+                    continue
         except Unavailable:
             candidate, unread = replace(candidate, blocked="unreadable"), True
         yield candidate
