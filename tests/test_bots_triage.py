@@ -107,6 +107,7 @@ def test_a_drawing_is_left_out_as_a_whole(kind, word):
         ('a<video src="x">HIDDEN</video>b', "a[video]b"),
         ("a<svg><title>HIDDEN</title><text>HIDDEN</text></svg>b", "ab"),
         ("a<later-widget><p>HIDDEN", "a[embedded content]"),
+        ("<ruby>a<rp>HIDDEN <b>HIDDEN</b></rp><rt>top</rt><rp>HIDDEN</rp></ruby>b", "atopb"),
         ('a<img data-json="HIDDEN">b', "a[embedded content]b"),
         ('<section data-footnotes=""><ol><li>note</li></ol></section>', "- note"),
         ('<themed-picture><picture><source srcset="x"><img alt="HIDDEN"></picture></themed-picture>b', "b"),
@@ -115,6 +116,14 @@ def test_a_drawing_is_left_out_as_a_whole(kind, word):
 )
 def test_only_known_content_is_passed_on(page, text):
     assert issues.read_page(page)[0] == text
+
+
+NEVER_SHOWN = "area base basefont datalist dialog head link meta noembed noframes noscript param rp script style template title".split()
+
+
+@pytest.mark.parametrize("tag", NEVER_SHOWN)
+def test_text_that_a_browser_never_shows_isnt_passed_on(tag):
+    assert "HIDDEN" not in issues.read_page(f"<p>a<{tag}>HIDDEN</{tag}>b</p>")[0]
 
 
 QUOTES = [
