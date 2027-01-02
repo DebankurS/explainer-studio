@@ -31,3 +31,7 @@ def test_frames_cover_the_lines_within_the_video(first, last, expected):
 def test_frames_past_the_end_name_the_number_of_lines():
     with pytest.raises(ValueError, match="lines 2-4: this video has 3 lines"):
         frame_range(LINES, 2, 4)
+
+
+def test_live_check():
+    assert line_range
