@@ -392,6 +392,7 @@ jobs:
     permissions:
       actions: read
       contents: read
+      pull-requests: read
     outputs:
       state: ${{ steps.confirm.outputs.state || steps.docs.outputs.state }}
     steps:
@@ -409,7 +410,8 @@ jobs:
           START: ${{ needs.prepare.outputs.start }}
           FITS: ${{ needs.prepare.outputs.fits }}
         run: |
-          python3 scripts/bots/docs_check.py prepare --start "$START" --head "$HEAD_SHA" --fits "$FITS" --out "$RUNNER_TEMP/docs-task"
+          python3 scripts/bots/docs_check.py prepare --start "$START" --head "$HEAD_SHA" --number "$NUMBER" \
+            --fits "$FITS" --out "$RUNNER_TEMP/docs-task"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: steps.docs.outputs.state == 'check'
         with:

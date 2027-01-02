@@ -15,16 +15,16 @@ from inputs import COMMIT, IMAGE_OR_FONT, MAX_DIFF_BYTES, as_text, changed_files
 from issues import LINE_BREAK, clean
 from limits import WINDOW, read_time
 from look_first import code_lines, needs_a_look, our_files
-from status import GITHUB_ACTIONS, issue_path
+from status import GITHUB_ACTIONS, has_no_bots, issue_path
 from triage import count_lines, read_paths
 
 ROOT = Path(__file__).resolve().parents[2]
 TASK = "docs"
 MARKER = "<!-- docs-check -->"
 STARTED = "docs-task"
-REVIEW = ("pull_request_target", ".github/workflows/pr-review.yml")
 PAGE = 100
-MOST_LOOKUPS = 10
+REVIEW = ("pull_request_target", ".github/workflows/pr-review.yml")
+MOST_LOOKUPS = 30
 NOT_COVERED = ("tests", "scripts/review")
 LOCK_FILE = re.compile(r"(?:.*/)?(?:[^/]*\.lock|package-lock\.json)", re.DOTALL)
 DOCUMENTS = re.compile(r"[^/]+\.md|docs/(?:agents/)?[^/]+\.md|skills/[^/]+/SKILL\.md|voice_kit/README\.md")
@@ -63,6 +63,13 @@ LIMIT = (
     "## The documents weren't checked\n\nAt most {most} checks start in 24 hours. That many have, or there is too much to count. That isn't the fault of this "
     "pull request, so the check isn't red. Compare the documents with the change yourself, or run the job `docs_prepare` again later."
 )
+UNREAD = (
+    "## The result isn't shown\n\nGitHub gave no usable answer about the pull request, so it isn't known whether the label `no-bots` is there. "
+    "To try again, run the job `docs` again."
+)
+LEFT_ALONE = (
+    "## The documents weren't checked\n\nThe label `no-bots` keeps the bots away, so Claude wasn't asked or its answer isn't shown."
+)
 FAILED = "## The documents weren't checked\n\n{why} [See the run]({run}). To try again, run the job `docs_prepare` again."
 STALE = (
     "## Lines that no longer fit: {count}\n\nClaude compared the documents with this pull request and can be wrong, so look at each "
@@ -72,10 +79,6 @@ GROUPS = (
     (True, "Documents for agents", "Agents follow these word by word, so the check is red while a line is listed here."),
     (False, "Other documents", "These don't make the check red."),
 )
-
-
-class Outdated(Exception):
-    pass
 
 
 class TooMany(Exception):
@@ -139,49 +142,54 @@ def read_page(path, key=None, **query):
     return found
 
 
+def read_started(now, path="actions/artifacts"):
+    return [item for item in read_page(path, "artifacts", name=STARTED) if read_time(item["created_at"]) >= now - WINDOW]
+
+
 def read_run(number):
     return load_json(read(f"repos/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{number}"))
 
 
-def count_checks(now, most, only_earlier=False):
-    own, count, lookups = int(os.environ["GITHUB_RUN_ID"]), 0, 0
+def ask_each_run(now, runs):
+    if len(runs) >= PAGE and min(read_time(run["created_at"]) for run in runs) >= now - WINDOW:
+        raise TooMany
+    active = [run for run in runs if run["conclusion"] != "skipped" and read_time(run["updated_at"]) >= now - WINDOW]
+    if len(active) > MOST_LOOKUPS:
+        raise TooMany
+    return [item for run in active for item in read_started(now, f"actions/runs/{run['id']}/artifacts")]
+
+
+def count_checks(now, only_earlier=False):
+    own = int(os.environ["GITHUB_RUN_ID"])
     try:
-        started = read_page("actions/artifacts", "artifacts", name=STARTED)
-        recent = [item for item in started if read_time(item["created_at"]) >= now - WINDOW]
-        if len(recent) >= PAGE:
-            raise TooMany
-        if not recent:
+        started = read_started(now)
+        if not started:
             return 0
-        runs = {run["id"]: run for run in read_page("actions/workflows/pr-review.yml/runs", "workflow_runs", event=REVIEW[0])}
-        mine = [item["id"] for item in recent if item["workflow_run"]["id"] == own]
+        newest = read_page("actions/workflows/pr-review.yml/runs", "workflow_runs", event=REVIEW[0])
+        runs = {run["id"]: run for run in newest}
+        unknown = {item["workflow_run"]["id"] for item in started} - set(runs)
+        if len(started) >= PAGE or len(unknown) > MOST_LOOKUPS:
+            started, unknown = ask_each_run(now, newest), set()
+        runs |= {number: read_run(number) for number in unknown}
+        mine = [item["id"] for item in started if item["workflow_run"]["id"] == own]
         if only_earlier and mine:
-            recent = [item for item in recent if item["id"] <= max(mine)]
-        for item in recent:
-            number = item["workflow_run"]["id"]
-            if number not in runs:
-                lookups += 1
-                if lookups > MOST_LOOKUPS:
-                    raise TooMany
-                runs[number] = read_run(number)
-            if (runs[number]["event"], runs[number]["path"]) == REVIEW:
-                count += runs[number]["run_attempt"] - (number == own)
-            if count >= most:
-                break
+            started = [item for item in started if item["id"] <= max(mine)]
+        found = [runs[number] for number in {item["workflow_run"]["id"] for item in started}]
+        return sum(run["run_attempt"] - (run["id"] == own) for run in found if (run["event"], run["path"]) == REVIEW)
     except (KeyError, TypeError, ValueError):
         raise Unavailable from None
-    return count
 
 
 def count_state(now, only_earlier=False):
     most = read_settings()["limits"]["docs_checks_per_day"]
     try:
-        count = count_checks(now, most, only_earlier)
+        count = count_checks(now, only_earlier)
     except TooMany:
         print("There is too much to count, so this check counts as over the limit")
         return "limit"
     except Unavailable:
         return "count_failed"
-    print(f"At least {count} of {most} checks in the last 24 hours, without this one")
+    print(f"{count} of {most} checks in the last 24 hours, without this one")
     return "limit" if count >= most else "check"
 
 
@@ -205,6 +213,8 @@ def write_files(folder, files):
 
 
 def prepare(args):
+    if read_pull(args.number)[1]:
+        return hand_over("no_bots")
     state, files = choose_state(args.start, args.head, args.fits == "true", datetime.now(UTC))
     if files:
         write_files(args.out, files)
@@ -362,16 +372,15 @@ def find_comment(number):
         raise Unavailable from None
 
 
-def is_newest(number, head):
+def read_pull(number):
     try:
-        return load_json(read(f"repos/{os.environ['GITHUB_REPOSITORY']}/pulls/{number}"))["head"]["sha"] == head
+        pull = load_json(read(f"repos/{os.environ['GITHUB_REPOSITORY']}/pulls/{number}"))
+        return pull["head"]["sha"], has_no_bots(pull["labels"])
     except (KeyError, TypeError, ValueError):
         raise Unavailable from None
 
 
-def publish(number, head, text, is_news):
-    if not is_newest(number, head):
-        raise Outdated
+def publish(number, text, is_news):
     old = find_comment(number)
     if old:
         write("PATCH", f"repos/{os.environ['GITHUB_REPOSITORY']}/issues/comments/{old}", {"body": text})
@@ -379,18 +388,31 @@ def publish(number, head, text, is_news):
         write("POST", f"{issue_path(number)}/comments", {"body": text})
 
 
+def show(text):
+    with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as file:
+        file.write(text)
+
+
 def post(args):
     repo = os.environ["GITHUB_REPOSITORY"]
     run = f"https://github.com/{repo}/actions/runs/{os.environ['GITHUB_RUN_ID']}"
+    try:
+        newest, left_alone = read_pull(args.number)
+    except Unavailable:
+        show(f"{UNREAD}\n")
+        print("::error::GitHub gave no usable answer about the pull request, so the result isn't shown. The summary says more.")
+        return 1
+    if left_alone or args.state == "no_bots":
+        show(f"{LEFT_ALONE}\n")
+        return 0
     result = build_result(args.state, args.answer, {"repo": repo, "head": args.head}, run)
     text = f"{result.text}\n\nThis is about commit `{args.head[:7]}`.\n"
-    with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as file:
-        file.write(text)
-    try:
-        publish(args.number, args.head, f"{MARKER}\n{text}", result.is_news)
-    except Outdated:
+    show(text)
+    if newest != args.head:
         print("::error::The pull request has a newer commit, so this result isn't posted.")
         return 1
+    try:
+        publish(args.number, f"{MARKER}\n{text}", result.is_news)
     except Unavailable:
         print("::error::GitHub gave no usable answer, so the comment may be missing or old. The summary has the result.")
         return 1
@@ -415,13 +437,13 @@ def main(argv=None):
     first.set_defaults(run=prepare)
     last = tasks.add_parser("post", help="check Claude's answer again and write the comment")
     last.add_argument("--state", required=True, help="what prepare decided; empty if it didn't finish")
-    last.add_argument("--number", required=True, type=int, help="the pull request")
     last.add_argument("--answer", required=True, type=Path, help="the folder with answer.json or failure.json")
     last.set_defaults(run=post)
     again = tasks.add_parser("confirm", help="count again once this check is recorded, in case others started at the same moment")
     again.set_defaults(run=confirm)
     for task in (first, last):
         task.add_argument("--head", required=True, type=full_commit, help="the newest commit of the pull request")
+        task.add_argument("--number", required=True, type=int, help="the pull request")
     args = parser.parse_args(argv)
     try:
         return args.run(args)

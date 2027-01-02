@@ -23,7 +23,7 @@ TOOLS = ("Read", "Grep", "Glob")
 DATA = "task"
 SELF_TEST = "self-test"
 DOCS = "docs"
-NEVER_SHOWN = {".claude", ".gitignore", ".ignore", ".rgignore", ".mcp.json", "claude.md", "claude.local.md"}
+NEVER_SHOWN = {".claude", ".gitattributes", ".gitignore", ".ignore", ".rgignore", ".mcp.json", "claude.md", "claude.local.md"}
 REASONS = ("sign_in", "plan_used_up", "dollar_limit", "turn_limit", "time_limit", "unusable_answer", "other")
 TYPES = {"object": dict, "array": list, "string": str, "integer": int, "boolean": bool}
 KEYWORDS = {
@@ -142,11 +142,12 @@ def open_pull_request(commit, data):
     with tempfile.TemporaryDirectory() as folder:
         workspace = Path(folder).resolve() / "repo"
         workspace.mkdir()
-        env = {"GIT_INDEX_FILE": f"{folder}/index"}
-        git(live.ROOT, "read-tree", commit, env=env)
+        folder_of_git = os.fsdecode(git(live.ROOT, "rev-parse", "--absolute-git-dir").removesuffix(b"\n"))
+        env = {"GIT_INDEX_FILE": f"{folder}/index", "GIT_DIR": folder_of_git, "GIT_WORK_TREE": str(workspace)}
+        git(workspace, "read-tree", commit, env=env)
         hidden = [os.fsencode(path) + b"\0" for path in triage.read_paths(live.ROOT, commit) if not is_shown(path)]
-        git(live.ROOT, "update-index", "-z", "--force-remove", "--stdin", data=b"".join(hidden), env=env)
-        git(live.ROOT, "-c", "core.symlinks=false", "checkout-index", "-a", f"--prefix={workspace}/", env=env)
+        git(workspace, "update-index", "-z", "--force-remove", "--stdin", data=b"".join(hidden), env=env)
+        git(workspace, "-c", "core.symlinks=false", "-c", "core.autocrlf=false", "checkout-index", "-a", f"--prefix={workspace}/", env=env)
         shutil.copytree(data, workspace / DATA)
         yield workspace
 
