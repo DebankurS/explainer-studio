@@ -30,6 +30,6 @@ For a vertical video, design for it from the start; a landscape layout doesn't f
 
 ## Drafts
 
-A draft of only some lines (`--lines`) has sound for every line that has audio. Each full draft writes `.work/<topic>/timeline.json`; after adding or removing a line, count from your edit or do a full draft first.
+A draft of only some lines (`--lines`) is always silent, also for lines that have audio. Each full draft writes `.work/<topic>/timeline.json`; after adding or removing a line, count from your edit or do a full draft first.
 
 Leave `VOICE` out of the scene, unless the user wants a voice that differs from their settings: a scene that sets it can't use `--publish`.
