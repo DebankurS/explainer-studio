@@ -12,7 +12,8 @@ TEXT = (ROOT / ".github/workflows/pr-review.yml").read_text()
 FLOW = yaml.safe_load(TEXT)
 JOBS = FLOW["jobs"]
 CLAUDE_JOBS = {"review", "security"}
-WRITES = {"mark": {"statuses"}, "comment": {"pull-requests"}, "report": {"statuses"}}
+DOCS_JOBS = {"docs_prepare", "docs_ask", "docs"}
+WRITES = {"mark": {"statuses"}, "comment": {"pull-requests"}, "report": {"statuses"}, "docs": {"pull-requests"}}
 RESULTS = {"prepare", "review", "scan", "security", "approval"}
 
 
@@ -31,6 +32,9 @@ CONDITIONS = {
     "comment": "!cancelled() && !github.event.pull_request.draft",
     "approval": "!cancelled() && needs.comment.result == 'success' && needs.comment.outputs.waiting == 'true'",
     "report": "always() && !github.event.pull_request.draft",
+    "docs_prepare": CLAUDE_IF.format("").replace(" && needs.prepare.outputs.fits == 'true'", ""),
+    "docs_ask": "!cancelled() && needs.docs_prepare.result == 'success' && needs.docs_prepare.outputs.state == 'check'",
+    "docs": "!cancelled() && needs.docs_prepare.result != 'skipped'",
 }
 
 
@@ -63,13 +67,13 @@ def test_only_the_expected_jobs_can_write():
 def test_the_claude_token_never_meets_write_access():
     for name, job in JOBS.items():
         text = json.dumps(job)
-        assert bool(re.search(r"\bsecrets\b", text)) == (name in CLAUDE_JOBS), name
-        if name in CLAUDE_JOBS:
+        assert bool(re.search(r"\bsecrets\b", text)) == (name in CLAUDE_JOBS | {"docs_ask"}), name
+        if name in CLAUDE_JOBS | {"docs_ask"}:
             assert job["environment"] == "claude-token" and job["permissions"] == {"contents": "read"}
             assert not re.search(r"github\.token|github\[|toJSON|GITHUB_TOKEN|GH_TOKEN", text)
             assert re.findall(r"\bsecrets\b[^ ]*", text) == ["secrets.CLAUDE_CODE_OAUTH_TOKEN"]
             (step,) = [step for step in job["steps"] if "secrets" in json.dumps(step)]
-            assert "scripts/review/live.py" in step["run"] and "uses" not in step
+            assert ("scripts/bots/ask.py" if name == "docs_ask" else "scripts/review/live.py") in step["run"] and "uses" not in step
     assert "secrets" not in json.dumps([FLOW["env"], FLOW["defaults"]])
 
 
@@ -91,7 +95,7 @@ def test_pull_request_code_is_never_checked_out():
         assert set(step["with"]) <= {"ref", "persist-credentials", "fetch-depth"}
     for job in JOBS:
         assert not re.search(r"\b(checkout|switch|worktree|archive|bash|sh|source|eval|xargs)\b|gh pr", scripts(job)), job
-        assert job in ("mark", "prepare", "comment", "report") or "HEAD_SHA" not in scripts(job)
+        assert job in ("mark", "prepare", "comment", "report") or job in DOCS_JOBS or "HEAD_SHA" not in scripts(job)
     commands = [line.strip() for line in scripts("prepare").splitlines()]
     assert [line for line in commands if "HEAD_SHA" in line or line.startswith("git")] == [
         'git fetch --quiet --no-tags --no-recurse-submodules origin "$HEAD_SHA"',
@@ -105,7 +109,7 @@ def test_each_job_runs_exactly_when_it_should():
 
 
 def test_the_result_is_always_posted_and_fails_closed():
-    assert set(JOBS["report"]["needs"]) == set(JOBS) - {"report"}
+    assert set(JOBS["report"]["needs"]) == set(JOBS) - {"report"} - DOCS_JOBS
     decide, post = steps("report")[-2:]
     assert decide["id"] == "gate" and decide["continue-on-error"] is True
     assert post["if"] == "always()" and post["env"]["STATE"] == "${{ steps.gate.outputs.state || 'failure' }}"
@@ -113,7 +117,7 @@ def test_the_result_is_always_posted_and_fails_closed():
 
 
 def test_every_output_that_is_read_is_set():
-    printed = {"claude": {"sign_in_failed"}, "gate": {"state", "reason", "waiting"}}
+    printed = {"claude": {"sign_in_failed"}, "gate": {"state", "reason", "waiting"}, "docs": {"state"}, "confirm": {"state"}}
     for name, job in JOBS.items():
         for used, output in re.findall(r"needs\.(\w+)\.outputs\.(\w+)", json.dumps(job)):
             assert output in JOBS[used]["outputs"], (name, used, output)
@@ -121,7 +125,10 @@ def test_every_output_that_is_read_is_set():
             (step,) = [step for step in steps(name) if step.get("id") == step_id]
             assert output in printed.get(step_id, ()) or f"{output}=" in step["run"], (name, output)
         for output, value in job.get("outputs", {}).items():
-            assert re.fullmatch(rf"\$\{{\{{ steps\.\w+\.outputs\.{output} \}}\}}", value), (name, output)
+            assert re.fullmatch(rf"\$\{{\{{ steps\.\w+\.outputs\.{output}( \|\| steps\.\w+\.outputs\.{output})? \}}\}}", value), (
+                name,
+                output,
+            )
 
 
 @pytest.mark.parametrize("job", ["comment", "report"])
@@ -170,6 +177,7 @@ def test_only_reviews_over_the_limit_wait_for_a_click():
         "review": "claude-token",
         "security": "claude-token",
         "approval": "owner-approval",
+        "docs_ask": "claude-token",
     }
     assert all(set(JOBS[job]["needs"]) == {"prepare", "wait"} for job in CLAUDE_JOBS)
     assert FLOW["env"]["OUTSIDE_LIMIT"] == 10
@@ -328,6 +336,52 @@ def test_claude_code_is_checked_before_it_runs():
     for job in CLAUDE_JOBS:
         text = scripts(job)
         assert text.index("sha256sum --check") < text.index("chmod +x") < text.index("live.py")
+    (ours,), (theirs,) = ([step for step in steps(job) if step.get("name") == "Install Claude Code"] for job in ("docs_ask", "review"))
+    assert ours == theirs
+
+
+def test_the_check_of_the_documents_never_touches_the_merge_gate():
+    for name, job in JOBS.items():
+        needed = {job["needs"]} if type(job.get("needs")) is str else set(job.get("needs", ()))
+        assert name in DOCS_JOBS or not needed & DOCS_JOBS, name
+        assert name not in DOCS_JOBS or "statuses" not in json.dumps(job), name
+
+
+def test_the_documents_are_checked_under_the_same_conditions_as_the_review():
+    same = JOBS["review"]["if"].replace("needs.prepare.outputs.fits == 'true' && ", "")
+    assert JOBS["docs_prepare"]["if"] == same and JOBS["docs_prepare"]["needs"] == JOBS["review"]["needs"]
+    assert JOBS["docs_ask"]["needs"] == "docs_prepare" and JOBS["docs"]["needs"] == ["docs_prepare", "docs_ask"]
+
+
+def test_the_pull_requests_files_are_only_fetched_and_only_our_scripts_run():
+    runs = {job: [step["run"] for step in steps(job) if "run" in step] for job in DOCS_JOBS}
+    for job, commands in runs.items():
+        assert commands[0] == 'git fetch --quiet --no-tags --no-recurse-submodules origin "$HEAD_SHA"', job
+        assert "git " not in " ".join(commands[1:]) and "env" not in steps(job)[1]
+        ours = "scripts/bots/docs_check.py"
+        expected = {"docs_prepare": [f"{ours} prepare", f"{ours} confirm"], "docs_ask": ["scripts/bots/ask.py "], "docs": [f"{ours} post"]}
+        assert [found for command in commands for found in re.findall(r"python3 (\S+ ?\w*)", command)] == expected[job]
+    assert JOBS["docs_prepare"]["permissions"] == {"actions": "read", "contents": "read"}
+    assert JOBS["docs"]["permissions"] == {"contents": "read", "pull-requests": "write"}
+
+
+def test_a_check_is_recorded_under_the_counted_name_and_counted_again_before_claude_starts():
+    *_, upload, again = steps("docs_prepare")
+    assert upload["with"]["name"] == "docs-task" and 'STARTED = "docs-task"\n' in (ROOT / "scripts/bots/docs_check.py").read_text()
+    assert again["id"] == "confirm" and upload["if"] == again["if"] == "steps.docs.outputs.state == 'check'"
+    assert JOBS["docs_prepare"]["outputs"]["state"] == "${{ steps.confirm.outputs.state || steps.docs.outputs.state }}"
+
+
+def test_claude_has_time_to_reach_its_own_limit_for_the_documents():
+    minutes = json.loads((ROOT / "scripts/bots/settings.json").read_text())["tasks"]["docs"]["minutes"]
+    assert minutes + 5 <= JOBS["docs_ask"]["timeout-minutes"]
+
+
+def test_the_answer_of_an_earlier_try_is_replaced():
+    for job in ("docs_prepare", "docs_ask"):
+        (upload,) = uses(job, "actions/upload-artifact")
+        assert upload["with"]["overwrite"] is True and upload["with"]["retention-days"] == (2 if job == "docs_prepare" else 1)
+        assert not upload["with"]["name"].startswith("result-")
 
 
 def test_hidden_folders_reach_the_other_jobs():

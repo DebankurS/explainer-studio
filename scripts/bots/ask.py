@@ -2,8 +2,10 @@ import argparse
 import json
 import math
 import os
+import shutil
 import sys
 import tempfile
+from contextlib import contextmanager
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -15,11 +17,13 @@ import reviewer  # noqa: E402
 import run  # noqa: E402
 import triage  # noqa: E402
 from findings import read_output, secret_pieces  # noqa: E402
-from inputs import COMMIT  # noqa: E402
+from inputs import COMMIT, git, inside  # noqa: E402
 
 TOOLS = ("Read", "Grep", "Glob")
 DATA = "task"
 SELF_TEST = "self-test"
+DOCS = "docs"
+NEVER_SHOWN = {".claude", ".gitignore", ".ignore", ".rgignore", ".mcp.json", "claude.md", "claude.local.md"}
 REASONS = ("sign_in", "plan_used_up", "dollar_limit", "turn_limit", "time_limit", "unusable_answer", "other")
 TYPES = {"object": dict, "array": list, "string": str, "integer": int, "boolean": bool}
 KEYWORDS = {
@@ -129,12 +133,34 @@ def read_token():
     return token
 
 
+def is_shown(path):
+    return NEVER_SHOWN.isdisjoint(path.casefold().split("/")) and not inside(path, (DATA, run.ANSWERS))
+
+
+@contextmanager
+def open_pull_request(commit, data):
+    with tempfile.TemporaryDirectory() as folder:
+        workspace = Path(folder).resolve() / "repo"
+        workspace.mkdir()
+        env = {"GIT_INDEX_FILE": f"{folder}/index"}
+        git(live.ROOT, "read-tree", commit, env=env)
+        hidden = [os.fsencode(path) + b"\0" for path in triage.read_paths(live.ROOT, commit) if not is_shown(path)]
+        git(live.ROOT, "update-index", "-z", "--force-remove", "--stdin", data=b"".join(hidden), env=env)
+        git(live.ROOT, "-c", "core.symlinks=false", "checkout-index", "-a", f"--prefix={workspace}/", env=env)
+        shutil.copytree(data, workspace / DATA)
+        yield workspace
+
+
+def open_workspace(task, commit, data):
+    return open_pull_request(commit, data) if task == DOCS else live.open_workspace(commit, data, DATA, rules=())
+
+
 def ask(task, commit, data, limits, seen):
     token = read_token()
     if any(path.is_symlink() for path in (data, *data.rglob("*"))):
         raise Failure("other")
     offered, paths = read_offered(task, data), triage.read_paths(live.ROOT, commit)
-    with live.open_workspace(commit, data, DATA, rules=()) as workspace:
+    with open_workspace(task, commit, data) as workspace:
         step = run.ask_claude(claude_args(task, limits), read_prompt(task), workspace, limits["minutes"] * 60, explain=True)
     seen.update(step)
     if step["output"] is None:

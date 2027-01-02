@@ -50,6 +50,7 @@ CAUSES = {
 NEXT = {
     "our_code": "change our code.",
     "new_package": "either limit the version of {package} in `pyproject.toml`, or change our code so that it works with the new one. "
+    "For Kokoro, and for onnxruntime that it needs, change `gpu/pyproject.toml` in the same way. "
     "The maintainer does this, because the bots don't change dependencies.",
     "outside_service": "wait for the next run of this check. If it fails again, look at the service that the cause names.",
     "unclear": "read the log of the failed run.",

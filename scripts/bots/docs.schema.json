@@ -6,7 +6,7 @@
     "lines": {
       "type": "array",
       "maxItems": 20,
-      "description": "The lines that no longer fit the code, the most harmful first. Empty if there are none.",
+      "description": "The lines that no longer fit the code, those in documents_for_agents first, and each time the most harmful first. Empty if there are none.",
       "items": {
         "type": "object",
         "additionalProperties": false,

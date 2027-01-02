@@ -90,6 +90,7 @@ Claude reviews every pull request that isn't a draft and posts one comment, whic
 - **Some files get an extra security check:** `.github/`, `scripts/review/`, `scripts/bots/`, `scripts/dev.py` (the list of checks), `.claude/`, `AGENTS.md`, `CLAUDE.md` and `CONTRIBUTING.md`. Changes to the first four also need the maintainer's approval.
 - **If you're not the maintainer,** work from a fork. The review starts by itself, unless there have been many that day. If it passes, the maintainer reads it and decides whether to approve your change.
 - **Pull requests from bots aren't reviewed,** so they stay blocked. A person has to make the change in their own pull request.
+- **A second comment names lines in the documents** that your change makes wrong, if there are any. Its check, `docs`, is red while one of them is in `AGENTS.md`, `docs/agents/` or `skills/`. It doesn't block the merge. Correct the line, or say why it is fine.
 - **If you think a finding is wrong,** say so in the pull request. There is no label or comment that skips the review.
 
 For the maintainer: when the review misses a serious bug, or blocks a merge over a false alarm, add it as a new test case ([`docs/PR_REVIEW.md`](docs/PR_REVIEW.md#testing-the-reviewer)).

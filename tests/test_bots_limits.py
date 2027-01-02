@@ -6,6 +6,7 @@ import shlex
 import sys
 import zipfile
 from datetime import UTC, datetime, timedelta
+from importlib import import_module
 from pathlib import Path
 
 import pytest
@@ -15,7 +16,7 @@ sys.path[:0] = [str(ROOT / "scripts/bots"), str(ROOT / "scripts/review")]
 
 import limits  # noqa: E402
 
-NOW = datetime.now(UTC).replace(microsecond=0)
+NOW = datetime(2027, 6, 15, 18, 23, 45, tzinfo=UTC)
 OWNER, STRANGER, REPO = 11, 99, 77
 COMMIT = "a" * 40
 STAND_IN = """
@@ -55,6 +56,12 @@ def an_issue(number, user=STRANGER, hours=5, **fields):
     issue = {"id": number * 100, "number": number, "title": f"Issue {number}", "state": "open", "labels": [], "comments": 0}
     issue |= {"user": {"id": user, "login": "someone", "type": "User"}, "created_at": when(hours), "closed_at": None}
     return issue | {"body_html": f"<p>Text {number}</p>"} | fields
+
+
+class FixedTime(datetime):
+    @classmethod
+    def now(cls, tz=None):
+        return NOW.astimezone(tz)
 
 
 class GitHub:
@@ -130,6 +137,8 @@ class GitHub:
 
 @pytest.fixture
 def github(tmp_path, monkeypatch):
+    for name in ("pick", "docs_check", "reminders"):
+        monkeypatch.setattr(import_module(name), "datetime", FixedTime)
     folder = tmp_path / "github"
     folder.mkdir()
     (folder / "stand_in.py").write_text(STAND_IN)
@@ -146,7 +155,7 @@ def github(tmp_path, monkeypatch):
 
 def some_runs(number, hours=1, **fields):
     created = NOW - timedelta(hours=hours)
-    return [limits.Run(n, created, True, step=a_step(bot="docs", task="docs", state=f"x-{n}", **fields)) for n in range(number)]
+    return [limits.Run(n, created, True, step=a_step(bot="checks", task="checks", state=f"x-{n}", **fields)) for n in range(number)]
 
 
 def read():
@@ -156,7 +165,7 @@ def read():
 @pytest.mark.parametrize(("runs", "held"), [(9, None), (10, "daily_limit"), (11, "daily_limit")])
 def test_the_daily_limit(github, runs, held):
     for _ in range(runs):
-        github.run(step=a_step(bot="docs", task="docs", state="x"))
+        github.run(step=a_step(bot="checks", task="checks", state="x"))
     history = read()
     assert len(history.claude_runs()) == runs and not history.failed
     for cause in ("automatic", "manual"):
@@ -254,6 +263,9 @@ def test_the_next_free_time_comes_from_the_runs_of_the_same_limit(second):
     unknown = limits.Run(200, NOW - timedelta(hours=23), True)
     assert limits.History(NOW, [*commands[:29], unknown]).next_free("command") == after(unknown)
     assert limits.History(NOW, commands, failed=True).next_free("command") is None
+    none_allowed = limits.History(NOW, commands)
+    none_allowed.limits = none_allowed.limits | {"claude_runs_per_day": 0, "claude_runs_by_command_per_day": 0}
+    assert none_allowed.next_free("automatic") is None and none_allowed.next_free("command") is None
 
 
 @pytest.mark.parametrize(
@@ -525,7 +537,7 @@ def test_a_run_without_a_readable_step_counts_for_every_bot(github, files):
     assert {run.unreadable for run in history.runs} == {("step.json",)} and not history.failed
     assert history.hold(a_step(item=8)) == "bot_limit"
     assert history.hold(a_step(item=8, bot="fix", task="fix")) == "bot_limit"
-    assert history.hold(a_step(item=8, bot="docs", task="docs")) is None
+    assert history.hold(a_step(item=8, bot="checks", task="checks")) is None
 
 
 @pytest.mark.parametrize("place", [0, 1])
@@ -579,7 +591,7 @@ def test_failures_pause_only_their_own_bot(github, failures, held):
 def test_a_failed_sign_in_pauses_every_bot(github, reason):
     github.run("failure", a_step(), reason, hours=23)
     history = read()
-    for bot in ("triage", "checks", "docs", "fix", "merge", None):
+    for bot in ("triage", "checks", "fix", "merge", None):
         step = a_step(bot=bot, task="x", item=8)
         assert history.hold(step) == "all_paused"
         assert history.hold(step | {"cause": "command"}) is None
@@ -589,10 +601,10 @@ def test_a_failed_sign_in_pauses_every_bot(github, reason):
 @pytest.mark.parametrize("files", [{}, {"answer": ("failure.json", "oops")}, {"answer": ("failure.json", '{"reason": "made_up"}')}])
 def test_a_failure_without_a_readable_reason_is_another_reason(github, files):
     for _ in range(3):
-        github.run("failure", a_step(bot="docs", task="docs"), files=files)
+        github.run("failure", a_step(bot="checks", task="checks"), files=files)
     history = read()
     assert {(run.failure, run.unreadable) for run in history.runs} == {("other", ("failure.json",))}
-    assert history.hold(a_step(bot="docs", task="docs", item=8)) == "bot_paused"
+    assert history.hold(a_step(bot="checks", task="checks", item=8)) == "bot_paused"
     assert history.hold(a_step(item=8)) is None
 
 

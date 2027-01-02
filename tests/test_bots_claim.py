@@ -4,7 +4,7 @@ import subprocess
 import sys
 
 import pytest
-from test_bots_limits import COMMIT, OWNER, ROOT, STRANGER, a_step, github, when  # noqa: F401
+from test_bots_limits import COMMIT, NOW, OWNER, ROOT, STRANGER, a_step, github, when  # noqa: F401
 
 sys.path[:0] = [str(ROOT / "scripts/bots"), str(ROOT / "scripts/review")]
 
@@ -197,7 +197,7 @@ def test_a_stop_isnt_handled_twice(run, github, tmp_path, monkeypatch):  # noqa:
 
     command = {"id": 7, "body": "/bot stop", "created_at": when(1), "user": {"id": OWNER}}
     github.answer("issues_comments", [[command | {"issue_url": "https://api.github.com/repos/owner/repo/issues/12"}]])
-    context = pick.Context(pick.datetime.now(pick.UTC), "schedule", {None: "on"}, pick.History(pick.datetime.now(pick.UTC)))
+    context = pick.Context(NOW, "schedule", {None: "on"}, pick.History(NOW))
     (found,) = pick.find_commands(context)
     assert run(found.step("on", COMMIT))["code"] == 0
     github.answer("issues_12_comments", [[{"id": 50, "user": {"id": status.GITHUB_ACTIONS}, "body": github.writes()[1][2]["body"]}]])
@@ -254,9 +254,7 @@ def test_only_the_kind_status_is_a_status_comment(github):  # noqa: F811
 
 
 def test_every_result_has_its_texts():
-    assert set(claim.TEXTS) <= set(claim.SUMMARIES) & set(status.RESULTS) and set(claim.WENT_WELL) <= set(claim.SUMMARIES) | set(
-        claim.DOCS_SUMMARIES
-    )
+    assert set(claim.TEXTS) <= set(claim.SUMMARIES) & set(status.RESULTS) and set(claim.WENT_WELL) <= set(claim.SUMMARIES)
 
 
 def test_claim_runs_as_the_workflow_starts_it(run, github, tmp_path):  # noqa: F811

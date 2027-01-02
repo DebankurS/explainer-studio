@@ -56,7 +56,7 @@ def test_it_has_no_secret_no_write_access_and_cant_write_a_cache():
     assert FLOW["permissions"] == {} and FLOW["cache-mode"] == "read"
     rights = {name: job["permissions"] for name, job in JOBS.items()}
     read = {"contents": "read"}
-    assert rights == {"newest-packages": read, "make-a-video": read, "reminders": read | {"actions": "read", "issues": "read"}}
+    assert rights == {"newest-packages": read, "make-a-video": read, "reminders": read | {"actions": "read"}}
     assert not re.search(r"\bsecrets\b", TEXT)
     for name, job in JOBS.items():
         assert not {"environment", "cache-mode"} & set(job) and job["timeout-minutes"] <= 30
@@ -497,8 +497,7 @@ def test_the_settings_are_usable():
 
 def test_the_reminders_run_as_the_workflow_starts_them(github, tmp_path):  # noqa: F811
     (step,) = [step for step in JOBS["reminders"]["steps"] if step.get("id") == "reminders"]
-    switches = {name: f"${{{{ vars.{name} }}}}" for name in ("UPKEEP", "UPKEEP_DOCS")}
-    assert step["env"] == {"GH_TOKEN": "${{ github.token }}"} | switches and tuple(switches) == reminders.DOCS_SWITCHES
+    assert step["env"] == {"GH_TOKEN": "${{ github.token }}"}
     (checkout,) = steps("reminders", "actions/checkout")
     assert checkout["with"]["fetch-depth"] == 0
     env = os.environ | {"RUNNER_TEMP": tmp_path, "GITHUB_STEP_SUMMARY": tmp_path / "summary"}

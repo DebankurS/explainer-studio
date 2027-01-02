@@ -4,49 +4,15 @@ import re
 from dataclasses import dataclass
 
 from github_api import Unavailable, load_json, read, read_list, write
-from inputs import COMMIT
-from steps import NAME, TIME, fits, is_amount, is_command, is_number
+from steps import NAME, fits, is_command, is_number
 
 VERSION = 1
-STATUS, CHECK, DOCS = "status", "check", "docs"
-DOCUMENT = re.compile(r"(?!(?:[\w./-]*/)?\.*/)[\w./-]{1,200}\.md", re.ASCII)
-PLACE = re.compile(rf"({DOCUMENT.pattern}):([1-9][0-9]{{0,6}})", re.ASCII)
-CHECKSUM = re.compile(r"[0-9a-f]{32}")
-LINE_FIELDS = {
-    "place": lambda value: fits(PLACE, value),
-    "added": lambda value: fits(TIME, value),
-    "ticked": lambda value: type(value) is bool,
-    "old": lambda value: fits(CHECKSUM, value),
-    "new": lambda value: fits(CHECKSUM, value),
-}
-
-
-def are_lines(value):
-    if type(value) is not list or not all(type(line) is dict and has_fields(line, LINE_FIELDS) for line in value):
-        return False
-    return len({line["place"] for line in value}) == len(value)
-
-
+STATUS, CHECK = "status", "check"
 KINDS = {
     STATUS: {},
     CHECK: {"check": lambda value: fits(NAME, value), "run": is_number},
-    DOCS: {
-        "result": lambda value: value in ("started", "done", "failed", "full", "room"),
-        "checked": lambda value: fits(COMMIT, value),
-        "started": lambda value: value is None or fits(TIME, value),
-        "amount": is_amount,
-        "next_document": lambda value: value is None or fits(DOCUMENT, value),
-        "lines": are_lines,
-    },
 }
-OPTIONAL = {
-    DOCS: {
-        "half": is_amount,
-        "left_over": lambda value: type(value) is bool,
-        "reminded": lambda value: fits(TIME, value),
-    },
-}
-RESULTS = ("started", "done", "failed", "held_back", "stopped", "passed", "full", "room")
+RESULTS = ("started", "done", "failed", "held_back", "stopped", "passed")
 GITHUB_ACTIONS = 41898282
 NO_BOTS = "no-bots"
 START = "<!-- upkeep "
@@ -100,8 +66,6 @@ def has_fields(marker, fields):
 def check_marker(marker):
     if type(marker) is not dict or not has_fields(marker, FIELDS) or not has_fields(marker, KINDS[marker["kind"]]):
         raise ValueError("not a marker")
-    if not all(check(marker[name]) for name, check in OPTIONAL.get(marker["kind"], {}).items() if name in marker):
-        raise ValueError("the marker has a wrong value")
     return marker
 
 

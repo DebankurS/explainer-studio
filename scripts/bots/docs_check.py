@@ -3,260 +3,400 @@ import json
 import os
 import re
 import sys
-from collections import Counter
+import traceback
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 
-import docs_issue
-from ask import check_shape, read_schema, read_settings
-from docs_issue import checksum, read_documents, visible
-from findings import read_output
-from github_api import load_json
-from inputs import COMMIT, as_text, changed_files, git, inside
-from limits import DOCS_CHECK, PAUSES_ALL
-from status import DOCS, VERSION
+from ask import REASONS, check_shape, read_schema, read_settings
+from findings import MAX_COMMENT, escape, leaks, link, plain, read_output
+from github_api import Unavailable, load_json, read, write
+from inputs import COMMIT, IMAGE_OR_FONT, MAX_DIFF_BYTES, as_text, changed_files, git, inside
+from issues import LINE_BREAK, clean
+from limits import WINDOW, read_time
+from look_first import code_lines, needs_a_look, our_files
+from status import GITHUB_ACTIONS, issue_path
 from triage import count_lines, read_paths
 
-TASK = DOCS_CHECK
-NEEDED = ("from", "until", "document", "amount", "half", "left_over", "given", "all", "names_only")
-START_HOUR = 17
-MOST_BYTES = 400_000
-LEAST_BYTES = 25_000
-MOST_NAMES = 1000
-NOT_COVERED = ("tests", ".github/workflows", "scripts/review")
+ROOT = Path(__file__).resolve().parents[2]
+TASK = "docs"
+MARKER = "<!-- docs-check -->"
+STARTED = "docs-task"
+REVIEW = ("pull_request_target", ".github/workflows/pr-review.yml")
+PAGE = 100
+MOST_LOOKUPS = 10
+NOT_COVERED = ("tests", "scripts/review")
 LOCK_FILE = re.compile(r"(?:.*/)?(?:[^/]*\.lock|package-lock\.json)", re.DOTALL)
 DOCUMENTS = re.compile(r"[^/]+\.md|docs/(?:agents/)?[^/]+\.md|skills/[^/]+/SKILL\.md|voice_kit/README\.md")
 NO_DOCUMENTS = ("CHANGELOG.md", "CLAUDE.md")
+FOR_AGENTS = ("agents.md", "docs/agents", "skills")
 DIFF = ["diff-tree", "-r", "-p", "-M", "--ignore-submodules=none", "--submodule=short", "--no-ext-diff", "--no-textconv", "--no-color"]
-TABLE_START = re.compile(r"<!-- commands: (.+) \(written by scripts/dev\.py docs\) -->")
-TABLE_END = "<!-- end of commands: {} -->"
-REPO = "DebankurS/explainer-studio"
+WITH_TABLES = "README.md"
+TABLES = tuple(
+    (f"<!-- commands: {name} (written by scripts/dev.py docs) -->", f"<!-- end of commands: {name} -->") for name in ("videos", "voice")
+)
+MOST_WHY = 300
+LOOK_FIRST = "**New link or command: check it first.**"
+NOT_CHECKED = {
+    "count_failed": "The checks of the last 24 hours couldn't be counted, so none started.",
+    "too_large": "The change is too large. Split it into smaller pull requests.",
+    "stopped": "The job that prepares the check didn't finish.",
+    "sign_in": "Claude couldn't sign in. The token may need to be renewed.",
+    "plan_used_up": "The Claude plan is used up for now.",
+    "dollar_limit": "Claude reached the cost limit for one check.",
+    "turn_limit": "Claude reached the limit of steps for one check.",
+    "time_limit": "Claude took too long.",
+    "unusable_answer": "Claude's answer didn't pass our checks, so it isn't shown.",
+    "other": "Something else went wrong.",
+}
+FITS = "## No line found that this change makes wrong\n\nClaude found no line that this pull request makes wrong."
+ALL_DROPPED = (
+    "## No line that can be shown\n\nClaude named lines that no longer fit, but none of them passed our checks, for example because the "
+    "old text isn't in the document. So this doesn't say that the documents fit this change. Look at them yourself."
+)
+DROPPED = "**Lines that Claude named but that didn't pass our checks:** {count}. They aren't shown."
+NOTHING = (
+    "## No document has to be checked\n\nThis pull request changes only tests, lock files, images, fonts or `scripts/review/`, "
+    "so Claude wasn't asked."
+)
+LIMIT = (
+    "## The documents weren't checked\n\nAt most {most} checks start in 24 hours. That many have, or there is too much to count. That isn't the fault of this "
+    "pull request, so the check isn't red. Compare the documents with the change yourself, or run the job `docs_prepare` again later."
+)
+FAILED = "## The documents weren't checked\n\n{why} [See the run]({run}). To try again, run the job `docs_prepare` again."
+STALE = (
+    "## Lines that no longer fit: {count}\n\nClaude compared the documents with this pull request and can be wrong, so look at each "
+    "line yourself. No file was changed, and this check doesn't block the merge."
+)
+GROUPS = (
+    (True, "Documents for agents", "Agents follow these word by word, so the check is red while a line is listed here."),
+    (False, "Other documents", "These don't make the check red."),
+)
+
+
+class Outdated(Exception):
+    pass
+
+
+class TooMany(Exception):
+    pass
+
+
+def is_for_agents(path):
+    return inside(path, FOR_AGENTS)
 
 
 @dataclass(frozen=True)
-class Merge:
-    commit: str
-    parent: str
-    names: tuple
-    paths: tuple
-
-
-@dataclass(frozen=True)
-class Share:
-    merges: tuple
-    diffs: tuple
-    size: int
-    is_all: bool
+class Line:
+    document: str
+    number: int
+    old: str
+    new: str
+    why: str
+    path: str
+    line: int
+    look_first: bool
 
     @property
-    def half(self):
-        return self.size // 2 if len(self.merges) > 1 else 0
-
-
-def is_complete(step):
-    return all(name in step for name in NEEDED)
-
-
-def bigger(amount):
-    return min(MOST_BYTES, max(2 * amount, LEAST_BYTES))
+    def is_for_agents(self):
+        return is_for_agents(self.document)
 
 
 def is_covered(path):
-    return not inside(path, NOT_COVERED) and not LOCK_FILE.fullmatch(path)
+    return not (inside(path, NOT_COVERED) or LOCK_FILE.fullmatch(path) or path.casefold().endswith(tuple(IMAGE_OR_FONT)))
 
 
 def list_documents(paths):
     return sorted(path for path in paths if DOCUMENTS.fullmatch(path) and path not in NO_DOCUMENTS)
 
 
-def choose_document(documents, wanted):
-    return next((name for name in documents if wanted is None or name >= wanted), documents[0])
+def build_files(start, head):
+    files = [(name, path) for name, path, _ in changed_files(ROOT, start, head) if is_covered(path)]
+    if not files:
+        return None
+    diff = as_text(git(ROOT, *DIFF, start, head, "--", *(name for name, _ in files)))
+    if len(diff.encode()) > MAX_DIFF_BYTES:
+        raise ValueError("the change is too large")
+    documents = list_documents(read_paths(ROOT, head))
+    return {
+        "check.json": {
+            "documents_for_agents": [path for path in documents if is_for_agents(path)],
+            "other_documents": [path for path in documents if not is_for_agents(path)],
+            "files": [path for _, path in files],
+        },
+        "change.json": {"diff": diff.split("\n")},
+    }
 
 
-def document_after(documents, name):
-    return next((other for other in documents if other > name), documents[0])
-
-
-def is_part_of(commit, head):
+def read_page(path, key=None, **query):
     try:
-        git(docs_issue.ROOT, "merge-base", "--is-ancestor", commit, head)
-    except SystemExit:
-        return False
-    return True
-
-
-def find_merges(start, head):
-    rows = git(docs_issue.ROOT, "rev-list", "--first-parent", "--reverse", "--parents", f"{start}..{head}").decode().splitlines()
-    for row in rows:
-        commit, parent, *_ = row.split()
-        files = [(name, path) for name, path, _ in changed_files(docs_issue.ROOT, parent, commit) if is_covered(path)]
-        if files:
-            yield Merge(commit, parent, *zip(*files, strict=True))
-
-
-def read_diff(merge, most):
-    if sum(len(name) + 1 for name in merge.names) > most:
-        return None
-    text = as_text(git(docs_issue.ROOT, *DIFF, merge.parent, merge.commit, "--", *merge.names))
-    return text if len(text.encode()) <= most else None
-
-
-def take(merges, amount, most=None):
-    most = MOST_BYTES if most is None else most
-    diffs, size = [], 0
-    for merge in merges:
-        diff = read_diff(merge, most) if amount else None
-        more = len(diff.encode()) if diff is not None else sum(len(name) + 1 for name in merge.names[:MOST_NAMES])
-        if diffs and size + more > amount:
-            break
-        diffs.append(diff)
-        size += more
-        if not amount:
-            break
-    return Share(tuple(merges[: len(diffs)]), tuple(diffs), size, len(diffs) == len(merges))
-
-
-def build_files(share, document, documents, lines):
-    changes, files = [], {}
-    for number, (merge, diff) in enumerate(zip(share.merges, share.diffs, strict=True), 1):
-        name = f"change-{number:03}.json"
-        about = {"commit": merge.commit, "files": list(merge.paths[:MOST_NAMES]), "files_not_named": len(merge.paths[MOST_NAMES:])}
-        changes.append(about | {"diff": name if diff is not None else None})
-        if diff is not None:
-            files[name] = {"commit": merge.commit, "diff": diff.split("\n")}
-    listed = [{"document": line.document, "line": line.number, "old": line.old, "new": line.new} for line in lines]
-    check = {"read_in_full": document, "documents": documents, "changes": changes}
-    return {"check.json": check, "open-lines.json": listed} | files
-
-
-def build(start, head, merges, amount, wanted, lines=(), most=None):
-    share = take(merges, amount, most)
-    documents = list_documents(read_paths(docs_issue.ROOT, head))
-    document = choose_document(documents, wanted)
-    until = head if share.is_all else share.merges[-1].commit
-    facts = {"from": start, "until": until, "document": document, "amount": amount, "half": share.half, "left_over": not share.is_all}
-    facts |= {"given": len(share.merges), "all": len(merges), "names_only": share.diffs.count(None)}
-    return build_files(share, document, documents, lines), facts
-
-
-def is_due(context, marker):
-    today = context.now.strftime("%Y-%m-%d")
-    steps = [run.step for run in context.history.runs if run.claude and run.step is not None and f"{run.created:%Y-%m-%d}" == today]
-    started = sum(step["task"] == TASK and step["mode"] == "on" for step in steps)
-    if marker and (marker["started"] or "").startswith(today):
-        started = max(started, 1)
-    more = marker is not None and marker["result"] == "done" and marker.get("left_over", False)
-    most = context.history.limits["docs_checks_per_day_with_merges_left" if more else "docs_checks_per_day"]
-    return context.now.hour >= START_HOUR and started < most
-
-
-def find(context, issue, by_hand=False):
-    marker = issue.marker if issue else None
-    if not by_hand and not is_due(context, marker):
-        return
-    start = marker["checked"] if marker else read_settings()["docs_from"]
-    step = {"task": TASK, "bot": "docs", "cause": "manual" if by_hand else "automatic", "reason": "docs_due", "claude": True}
-    step |= {"item": issue.number if issue else None, "state": f"{context.now:%Y-%m-%d}/{start}"}
-    if start is None:
-        yield step | {"blocked": "no_docs_start"}
-        return
-    if not is_part_of(start, context.commit):
-        yield step | {"blocked": "docs_start_unknown"}
-        return
-    merges = list(find_merges(start, context.commit))
-    if not merges:
-        if by_hand:
-            yield step | {"blocked": "nothing_to_do"}
-        return
-    if issue and (issue.left_alone or marker["result"] == "full"):
-        yield step | {"blocked": "no_bots" if issue.left_alone else "docs_full"}
-        return
-    most = context.history.limits["docs_dry_run_bytes"] if context.modes["docs"] == "dry-run" else MOST_BYTES
-    amount = min(docs_issue.amount_left(marker), most) if marker else most
-    lines = docs_issue.refresh(issue.lines, context.commit) if issue else []
-    wanted = marker["next_document"] if marker else None
-    shown = [line for line in lines if line.is_intact and not line.ticked]
-    files, facts = build(start, context.commit, merges, amount, wanted, shown, most)
-    yield step | {"state": f"{step['state']}/{amount}", "data": lambda: files, "extra": facts}
-
-
-def find_waiting(now, days, branch):
-    issue = docs_issue.find()
-    start = issue.marker["checked"] if issue else read_settings()["docs_from"]
-    head = git(docs_issue.ROOT, "rev-parse", "--verify", f"{branch}^{{commit}}").decode().strip()
-    if start is None or not is_part_of(start, head):
-        raise ValueError("the first commit to check isn't on main")
-    oldest = next(find_merges(start, head), None)
-    if oldest is None:
-        return None
-    seconds = int(git(docs_issue.ROOT, "show", "--no-patch", "--format=%ct", oldest.commit))
-    merged = datetime.fromtimestamp(seconds, UTC)
-    return merged if (now - merged).days >= days else None
-
-
-def generated_lines(lines):
-    found, end = set(), None
-    for number, line in enumerate(lines, 1):
-        start = TABLE_START.fullmatch(line.strip())
-        if start and end is None:
-            end = TABLE_END.format(start[1])
-        if end is not None:
-            found.add(number)
-        if line.strip() == end:
-            end = None
+        found = load_json(read(f"repos/{os.environ['GITHUB_REPOSITORY']}/{path}", per_page=PAGE, **query))
+        found = found[key] if key else found
+    except (KeyError, TypeError, ValueError):
+        raise Unavailable from None
+    if type(found) is not list:
+        raise Unavailable
     return found
 
 
-def is_generated(item, lines):
-    old = checksum(visible(item["old"]))
-    numbers = [number for number, line in enumerate(lines, 1) if checksum(line) == old]
+def read_run(number):
+    return load_json(read(f"repos/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{number}"))
+
+
+def count_checks(now, most, only_earlier=False):
+    own, count, lookups = int(os.environ["GITHUB_RUN_ID"]), 0, 0
+    try:
+        started = read_page("actions/artifacts", "artifacts", name=STARTED)
+        recent = [item for item in started if read_time(item["created_at"]) >= now - WINDOW]
+        if len(recent) >= PAGE:
+            raise TooMany
+        if not recent:
+            return 0
+        runs = {run["id"]: run for run in read_page("actions/workflows/pr-review.yml/runs", "workflow_runs", event=REVIEW[0])}
+        mine = [item["id"] for item in recent if item["workflow_run"]["id"] == own]
+        if only_earlier and mine:
+            recent = [item for item in recent if item["id"] <= max(mine)]
+        for item in recent:
+            number = item["workflow_run"]["id"]
+            if number not in runs:
+                lookups += 1
+                if lookups > MOST_LOOKUPS:
+                    raise TooMany
+                runs[number] = read_run(number)
+            if (runs[number]["event"], runs[number]["path"]) == REVIEW:
+                count += runs[number]["run_attempt"] - (number == own)
+            if count >= most:
+                break
+    except (KeyError, TypeError, ValueError):
+        raise Unavailable from None
+    return count
+
+
+def count_state(now, only_earlier=False):
+    most = read_settings()["limits"]["docs_checks_per_day"]
+    try:
+        count = count_checks(now, most, only_earlier)
+    except TooMany:
+        print("There is too much to count, so this check counts as over the limit")
+        return "limit"
+    except Unavailable:
+        return "count_failed"
+    print(f"At least {count} of {most} checks in the last 24 hours, without this one")
+    return "limit" if count >= most else "check"
+
+
+def choose_state(start, head, fits, now):
+    try:
+        files = build_files(start, head) if fits else None
+    except ValueError:
+        fits = False
+    if not fits:
+        return "too_large", None
+    if files is None:
+        return "nothing", None
+    state = count_state(now)
+    return state, files if state == "check" else None
+
+
+def write_files(folder, files):
+    folder.mkdir(parents=True)
+    for name, content in files.items():
+        (folder / name).write_text(json.dumps(content, indent=2) + "\n", encoding="utf-8")
+
+
+def prepare(args):
+    state, files = choose_state(args.start, args.head, args.fits == "true", datetime.now(UTC))
+    if files:
+        write_files(args.out, files)
+    return hand_over(state)
+
+
+def confirm(args):
+    return hand_over(count_state(datetime.now(UTC), only_earlier=True))
+
+
+def hand_over(state):
+    print(f"Result: {state}")
+    with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as file:
+        file.write(f"state={state}\n")
+    return 0
+
+
+def visible(text):
+    return clean(LINE_BREAK.sub("", text))
+
+
+def holds_credential(text):
+    return any(map(leaks, {text, visible(text), plain(text)}))
+
+
+def generated_lines(name, lines):
+    found = set()
+    for start, end in TABLES if name == WITH_TABLES else ():
+        if lines.count(start) == lines.count(end) == 1:
+            found |= set(range(lines.index(start) + 1, lines.index(end) + 2))
+    return found
+
+
+def read_document(name, commit):
+    return [visible(line) for line in git(ROOT, "cat-file", "blob", f"{commit}:{name}").decode(errors="replace").split("\n")]
+
+
+def check_line(item, documents, paths, commit):
+    place, old, new = item["evidence"], visible(item["old"]), visible(item["new"])
+    if item["document"] not in documents or "\n" in item["old"] + item["new"] or not old.strip() or old == new:
+        return None
+    if place["path"] not in paths or place["line"] > count_lines(ROOT, commit, place["path"]):
+        return None
+    text = read_document(item["document"], commit)
+    numbers = [number for number, line in enumerate(text, 1) if line == old]
     nearest = min(numbers, key=lambda number: (abs(number - item["line"]), number), default=None)
-    return nearest in generated_lines(lines)
+    if nearest is None or nearest in generated_lines(item["document"], text):
+        return None
+    look_first = needs_a_look(old, new, visible(item["why"]), our_files(paths), nearest in code_lines(text))
+    return Line(item["document"], nearest, old, new, item["why"], place["path"], place["line"], look_first)
 
 
-def keep(items, commit):
-    paths = read_paths(docs_issue.ROOT, commit)
+def check_lines(answer, commit):
+    check_shape(answer, read_schema(TASK))
+    paths = read_paths(ROOT, commit)
     documents = list_documents(paths)
-    texts = read_documents({item["document"] for item in items if item["document"] in documents}, commit)
-    kept = []
-    for item in items:
-        place = item["evidence"]
-        if item["document"] not in documents or place["path"] not in paths:
-            continue
-        if place["line"] <= count_lines(docs_issue.ROOT, commit, place["path"]) and not is_generated(item, texts[item["document"]]):
-            kept.append(item)
-    return kept
+    checked = [check_line(item, documents, paths, commit) for item in answer["lines"]]
+    found = {}
+    for line in filter(None, checked):
+        found.setdefault((line.document, line.number), line)
+    return sorted(found.values(), key=lambda line: not line.is_for_agents), checked.count(None)
 
 
-def right_now():
-    return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+def show_block(label, text):
+    fence = "`" * max(3, 1 + max(map(len, re.findall("`+", text)), default=0))
+    return [label, fence, text, fence]
 
 
-def preview(items, commit, until):
-    marker = {"version": VERSION, "kind": DOCS, "command": None, "result": "done", "checked": until, "started": None}
-    marker |= {"amount": 0, "next_document": None}
-    kept = keep(items, commit)
-    lines, left_out, dropped = docs_issue.add(marker, [], kept, right_now(), commit)
-    text = docs_issue.render(marker, lines, commit).split("\n", 1)[1]
-    return text, Counter(added=len(lines), left_out=left_out, dropped=dropped + len(items) - len(kept))
+def show_line(line, place):
+    rows = [LOOK_FIRST] if line.look_first else []
+    rows += [f"**Why:** {escape(line.why, MOST_WHY)} **In the code:** {link(place, line.path, line.line)}", *show_block("Now:", line.old)]
+    rows += show_block("Proposed:", line.new) if line.new.strip() else ["Proposed: delete this line."]
+    return "\n".join([f"- **{link(place, line.document, line.number)}**", *(f"  {row}" for row in rows)])
 
 
-def record(step, number, items, reason):
-    commit = step["commit"]
-    after = document_after(list_documents(read_paths(docs_issue.ROOT, commit)), step["document"])
-    if items is not None:
-        kept = keep(items, commit)
-        fields = {"checked": step["until"], "amount": bigger(step["amount"]), "next_document": after, "left_over": step["left_over"]}
-        try:
-            done, count = docs_issue.finish(number, commit, right_now(), "done", kept, **fields)
-            return done, count + Counter(dropped=len(items) - len(kept)), None
-        except docs_issue.Unfit:
-            reason = "unusable_answer"
-    fields = {"amount": step["amount"] if reason in PAUSES_ALL else step["half"]}
-    if reason not in PAUSES_ALL and not step["amount"]:
-        fields["next_document"] = after
-    return docs_issue.finish(number, commit, right_now(), "failed", **fields)[0], Counter(), reason
+def render_lines(lines, place):
+    parts, left, room = [STALE.format(count=len(lines))], len(lines), MAX_COMMENT - 2_000
+    for for_agents, title, note in GROUPS:
+        group = [line for line in lines if line.is_for_agents == for_agents]
+        shown = []
+        for text in (show_line(line, place) for line in group):
+            room -= len(text.encode())
+            if room < 0:
+                break
+            shown.append(text)
+        left -= len(shown)
+        if group:
+            parts.append("\n\n".join([f"### {title}", note, *shown]))
+    if left:
+        parts.append(f"{left} more aren't shown, because GitHub limits the length of a comment.")
+    return "\n\n".join(parts)
+
+
+def read_reason(folder):
+    try:
+        reason = load_json((folder / "failure.json").read_bytes())["reason"]
+    except (OSError, KeyError, TypeError, ValueError):
+        return "other"
+    return reason if reason in REASONS else "other"
+
+
+def read_lines(folder, commit):
+    if not (folder / "answer.json").exists():
+        return [], 0, read_reason(folder)
+    try:
+        written = load_json(read_output(folder / "answer.json"))
+        if type(written) is not dict or set(written) != {"task", "answer"} or written["task"] != TASK:
+            raise ValueError("not an answer to this task")
+        return *check_lines(written["answer"], commit), None
+    except (OSError, ValueError, RecursionError):
+        return [], 0, "unusable_answer"
+
+
+@dataclass(frozen=True)
+class Result:
+    text: str
+    is_red: bool = False
+    is_news: bool = True
+
+
+def build_result(state, folder, place, run):
+    if state == "nothing":
+        return Result(NOTHING, is_news=False)
+    if state == "limit":
+        return Result(LIMIT.format(most=read_settings()["limits"]["docs_checks_per_day"]))
+    if state == "check":
+        lines, dropped, reason = read_lines(folder, place["head"])
+    else:
+        lines, dropped, reason = [], 0, state if state in NOT_CHECKED else "stopped"
+    if not (lines or dropped or reason):
+        return Result(FITS, is_news=False)
+    text = render_lines(lines, place) if lines else ALL_DROPPED
+    if dropped:
+        text = f"{text}\n\n{DROPPED.format(count=dropped)}"
+    if holds_credential(text):
+        reason = "unusable_answer"
+    if reason:
+        return Result(FAILED.format(why=NOT_CHECKED[reason], run=run), is_red=True)
+    return Result(text, is_red=any(line.is_for_agents for line in lines))
+
+
+def find_comment(number):
+    page = 0
+    try:
+        while True:
+            page += 1
+            comments = read_page(f"issues/{number}/comments", page=page)
+            for comment in comments:
+                by_us = comment["user"] is not None and comment["user"]["id"] == GITHUB_ACTIONS
+                if by_us and comment["body"].startswith(MARKER):
+                    return comment["id"]
+            if len(comments) < PAGE:
+                return None
+    except (AttributeError, KeyError, TypeError):
+        raise Unavailable from None
+
+
+def is_newest(number, head):
+    try:
+        return load_json(read(f"repos/{os.environ['GITHUB_REPOSITORY']}/pulls/{number}"))["head"]["sha"] == head
+    except (KeyError, TypeError, ValueError):
+        raise Unavailable from None
+
+
+def publish(number, head, text, is_news):
+    if not is_newest(number, head):
+        raise Outdated
+    old = find_comment(number)
+    if old:
+        write("PATCH", f"repos/{os.environ['GITHUB_REPOSITORY']}/issues/comments/{old}", {"body": text})
+    elif is_news:
+        write("POST", f"{issue_path(number)}/comments", {"body": text})
+
+
+def post(args):
+    repo = os.environ["GITHUB_REPOSITORY"]
+    run = f"https://github.com/{repo}/actions/runs/{os.environ['GITHUB_RUN_ID']}"
+    result = build_result(args.state, args.answer, {"repo": repo, "head": args.head}, run)
+    text = f"{result.text}\n\nThis is about commit `{args.head[:7]}`.\n"
+    with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as file:
+        file.write(text)
+    try:
+        publish(args.number, args.head, f"{MARKER}\n{text}", result.is_news)
+    except Outdated:
+        print("::error::The pull request has a newer commit, so this result isn't posted.")
+        return 1
+    except Unavailable:
+        print("::error::GitHub gave no usable answer, so the comment may be missing or old. The summary has the result.")
+        return 1
+    if result.is_red:
+        print("::error::A document for agents no longer fits, or the documents weren't checked. The comment and the summary say more.")
+    return int(result.is_red)
 
 
 def full_commit(text):
@@ -265,52 +405,30 @@ def full_commit(text):
     return text
 
 
-def write_data(args):
-    if not is_part_of(args.start, args.until):
-        raise SystemExit("--from isn't part of the history of --until")
-    merges = list(find_merges(args.start, args.until))
-    if not merges:
-        raise SystemExit("nothing that the check covers changed between these commits")
-    files, facts = build(args.start, args.until, merges, MOST_BYTES, args.document)
-    if args.document not in (None, facts["document"]):
-        raise SystemExit("--document isn't one of the documents at --until")
-    args.data.mkdir(parents=True)
-    for name, content in files.items():
-        (args.data / name).write_text(json.dumps(content, indent=2) + "\n", encoding="utf-8")
-    left = f" Only the changes up to {facts['until']} fit." if facts["left_over"] else ""
-    print(f"{len(files)} files in {args.data}, with {len(files['check.json']['changes'])} of {len(merges)} changes.{left}")
-
-
-def show_answer(args):
-    os.environ.setdefault("GITHUB_REPOSITORY", REPO)
-    answer = load_json(read_output(args.answer / "answer.json"))["answer"]
-    check_shape(answer, read_schema(TASK))
-    text, count = preview(answer["lines"], args.until, args.until)
-    print(text)
-    print(f"{count['added']} lines, {count['dropped']} dropped by our checks, {count['left_out']} without room")
-
-
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="Try the check of the documents on this computer. Nothing is written to GitHub.")
+    parser = argparse.ArgumentParser(description="Check the documents in a pull request.")
     tasks = parser.add_subparsers(required=True)
-    data = tasks.add_parser("data", help="write the files that Claude gets for the changes between two commits")
-    data.add_argument("--from", dest="start", required=True, type=full_commit, help="the commit before the first change")
-    data.add_argument("--until", required=True, type=full_commit, help="the last change; its documents are checked")
-    data.add_argument("--data", required=True, type=Path, help="a new folder for the files")
-    data.add_argument("--document", type=lambda text: str(PurePosixPath(text)), help="the document to read in full")
-    data.set_defaults(run=write_data)
-    show = tasks.add_parser("show", help="show what the issue would say about an answer")
-    show.add_argument("--until", required=True, type=full_commit, help="the same commit as before")
-    show.add_argument("--answer", required=True, type=Path, help="the folder with answer.json")
-    show.set_defaults(run=show_answer)
+    first = tasks.add_parser("prepare", help="decide whether Claude is asked, and write the files that Claude gets")
+    first.add_argument("--start", required=True, type=full_commit, help="the commit before the change")
+    first.add_argument("--fits", required=True, help="true if the change is small enough for the review")
+    first.add_argument("--out", required=True, type=Path, help="a new folder for the files")
+    first.set_defaults(run=prepare)
+    last = tasks.add_parser("post", help="check Claude's answer again and write the comment")
+    last.add_argument("--state", required=True, help="what prepare decided; empty if it didn't finish")
+    last.add_argument("--number", required=True, type=int, help="the pull request")
+    last.add_argument("--answer", required=True, type=Path, help="the folder with answer.json or failure.json")
+    last.set_defaults(run=post)
+    again = tasks.add_parser("confirm", help="count again once this check is recorded, in case others started at the same moment")
+    again.set_defaults(run=confirm)
+    for task in (first, last):
+        task.add_argument("--head", required=True, type=full_commit, help="the newest commit of the pull request")
     args = parser.parse_args(argv)
     try:
-        args.run(args)
-    except FileExistsError:
-        raise SystemExit("the folder for the files already exists") from None
-    except (OSError, ValueError) as error:
-        raise SystemExit(f"stopped: {type(error).__name__}") from None
-    return 0
+        return args.run(args)
+    except (Exception, SystemExit) as error:
+        place = traceback.extract_tb(error.__traceback__)[-1]
+        print(f"::error::The check stopped with an error: {type(error).__name__} at {Path(place.filename).name}:{place.lineno}.")
+    return 1
 
 
 if __name__ == "__main__":

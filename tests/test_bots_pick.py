@@ -84,7 +84,7 @@ def test_off_makes_no_calls(start, github, value):  # noqa: F811
 )
 def test_the_stricter_variable_counts(every, own, mode):
     modes = pick.read_modes({"UPKEEP": every, "UPKEEP_FIX": own})
-    assert modes["fix"] == mode and modes["docs"] == "off" and set(modes) == {None, *steps.BOTS}
+    assert modes["fix"] == mode and modes["checks"] == "off" and set(modes) == {None, *steps.BOTS}
 
 
 def test_a_dry_run_names_every_command_and_the_count(start, github):  # noqa: F811
@@ -281,7 +281,7 @@ def test_an_unavailable_fix_doesnt_hold_up_other_work(start, github, monkeypatch
 
 def fill_up(github, runs=10, cause="manual"):  # noqa: F811
     for number in range(runs):
-        github.run(step=a_step(bot="docs", task="docs", cause=cause, state=f"x-{number}"))
+        github.run(step=a_step(bot="checks", task="checks", cause=cause, state=f"x-{number}"))
 
 
 def test_a_command_works_when_the_other_runs_are_used_up(start, github):  # noqa: F811
